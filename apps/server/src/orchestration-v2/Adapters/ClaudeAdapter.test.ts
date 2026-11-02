@@ -8865,6 +8865,52 @@ describe("ClaudeAdapter background tasks, wakes, ScheduleWakeup, Monitor, Stop &
       }).pipe(Effect.provide(layerAdapterTest)),
   );
 
+  // regression: #13978 the artifact live-updates watcher showed as a subagent that never ended
+  it.effect("does not keep the thread busy for Claude's ambient artifact watcher", () =>
+    Effect.gen(function* () {
+      const taskId = "scg05h6s5";
+      const description =
+        "live updates for artifact https://claude.ai/artifact/abc (auto-armed on publish)";
+      const watcherStarted = F.taskStarted({
+        taskId,
+        taskType: "monitor_ws",
+        ambient: true,
+        description,
+      });
+      const h = yield* makeClaudeHarness();
+      yield* h.startTurn("Publish the page.");
+      yield* h.claude.emitAll([
+        F.bgTasksChanged([
+          { task_id: taskId, task_type: "monitor_ws", description, ambient: true },
+        ]),
+        watcherStarted,
+        F.result({ result: "Published." }),
+      ]);
+      assert.equal((yield* h.awaitTerminal(1)).status, "completed");
+      assert.isFalse(yield* h.hasPendingBackgroundWork);
+
+      // Publishing again re-sends the start, also while the thread is idle.
+      yield* h.claude.emitAndWait(watcherStarted);
+      assert.lengthOf(h.continuationRequests, 0);
+
+      // The watcher's later frames name only the task and can arrive during another turn.
+      yield* h.startTurn("Thanks.", { providerTurnOrdinal: 2 });
+      yield* h.claude.emitAll([
+        F.taskProgress({ taskId, description: "comment received" }),
+        F.taskNotification({ taskId, status: "stopped", summary: description }),
+        F.result({ result: "You're welcome." }),
+      ]);
+      assert.equal((yield* h.awaitTerminal(2)).status, "completed");
+      assert.isFalse(yield* h.hasPendingBackgroundWork);
+      assert.deepEqual(h.publishedRoster(), []);
+      assert.lengthOf(h.harness.eventsOf("subagent.updated"), 0);
+
+      // A comment on the artifact wakes Claude with a turn of its own.
+      yield* h.claude.emitAll([wakeTurnInit, wakeAssistant, wakeResult]);
+      yield* h.awaitContinuation(1);
+    }).pipe(Effect.provide(layerAdapterTest)),
+  );
+
   it.effect.each([{ exitsDuringTurn: false }, { exitsDuringTurn: true }] as const)(
     "a pending session cron keeps the idle Claude session alive and is listed until its process ends (exitsDuringTurn=$exitsDuringTurn)",
     ({ exitsDuringTurn }) =>
