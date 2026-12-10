@@ -122,7 +122,7 @@ export function FontFamilyPicker({
 
   const handleOpenChange = (nextOpen: boolean) => {
     setOpen(nextOpen);
-    if (nextOpen) setQuery("");
+    if (!nextOpen) setQuery("");
   };
 
   const families = enumeration.status === "granted" ? enumeration.families : [];
