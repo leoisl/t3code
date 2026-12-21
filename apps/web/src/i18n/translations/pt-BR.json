@@ -8823,6 +8823,16 @@
       }
     ]
   ],
+  "d21784dd45af777c": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " thread reagendada"],
+        "other": [["count"], " threads reagendadas"]
+      }
+    ]
+  ],
   "f7fe3cc2801edda5": [
     [
       "count",
@@ -8866,6 +8876,17 @@
   ],
   "d71cced3cd224ea9": [
     "Adiamento desfeito em ",
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " thread"],
+        "other": [["count"], " threads"]
+      }
+    ]
+  ],
+  "7f93c99245d6e109": [
+    "Reagendamento desfeito em ",
     [
       "count",
       "plural",
@@ -9002,6 +9023,7 @@
   "d1b05dce314d9c1e": "Desafixar a thread \"esta thread\"?",
   "d76787f796274a3c": ["Desafixar a thread \"", ["title"], "\"?"],
   "6695b76e97426e7a": "A thread sairá da seção de fixadas.",
+  "7480840a30a5783b": "Falha ao restaurar o horário anterior de despertar",
   "705d2c620bd5c963": "Thread excluída, mas a navegação falhou",
   "e7948a6f2bea1555": "Falha ao desfazer o arquivamento",
   "99a1e8b0fadf39c2": "Esta é a única thread vinculada a este worktree:",
@@ -21692,6 +21714,16 @@
       }
     ]
   ],
+  "e1ff60d22c7f08f2": [
+    [
+      "count",
+      "plural",
+      {
+        "=1": "Reagendada,",
+        "other": [["count"], " reagendadas,"]
+      }
+    ]
+  ],
   "926bd643c8c1d1a2": [
     [
       "count",
@@ -23551,6 +23583,7 @@
   "f80e32a081fb3147": "Reabrir",
   "afa99739f00a3690": "Compartilhar com convidado…",
   "7e902de2e09b5afc": "Despertar",
+  "98d20fc35db64719": "Reagendar",
   "232e5d23fb153493": "Arquivar",
   "f9849d33b5718e2e": "Desafixar",
   "3929694003d683ca": "Excluir…",

@@ -8795,6 +8795,16 @@
       }
     ]
   ],
+  "d21784dd45af777c": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Se reprogramó ", ["count"], " hilo"],
+        "other": ["Se reprogramaron ", ["count"], " hilos"]
+      }
+    ]
+  ],
   "f7fe3cc2801edda5": [
     [
       "count",
@@ -8842,6 +8852,16 @@
       {
         "one": ["Se deshizo el aplazamiento de ", ["count"], " hilo"],
         "other": ["Se deshizo el aplazamiento de ", ["count"], " hilos"]
+      }
+    ]
+  ],
+  "7f93c99245d6e109": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Se deshizo la reprogramación de ", ["count"], " hilo"],
+        "other": ["Se deshizo la reprogramación de ", ["count"], " hilos"]
       }
     ]
   ],
@@ -8965,6 +8985,7 @@
   "d1b05dce314d9c1e": "¿Desfijar el hilo \"este hilo\"?",
   "d76787f796274a3c": ["¿Desfijar el hilo \"", ["title"], "\"?"],
   "6695b76e97426e7a": "Esto sacará el hilo de tu sección de fijados.",
+  "7480840a30a5783b": "No se pudo restaurar la hora de reactivación anterior",
   "705d2c620bd5c963": "Hilo eliminado, pero falló la navegación",
   "e7948a6f2bea1555": "No se pudo deshacer el archivado",
   "99a1e8b0fadf39c2": "Este hilo es el único vinculado a este worktree:",
@@ -21663,6 +21684,16 @@
       }
     ]
   ],
+  "e1ff60d22c7f08f2": [
+    [
+      "count",
+      "plural",
+      {
+        "=1": "Reprogramado,",
+        "other": ["Reprogramados ", ["count"], ","]
+      }
+    ]
+  ],
   "926bd643c8c1d1a2": [
     [
       "count",
@@ -23542,6 +23573,7 @@
   "f80e32a081fb3147": "Quitar de resueltos",
   "afa99739f00a3690": "Compartir con un invitado…",
   "7e902de2e09b5afc": "Reactivar",
+  "98d20fc35db64719": "Reprogramar",
   "232e5d23fb153493": "Archivar",
   "f9849d33b5718e2e": "Desfijar",
   "3929694003d683ca": "Eliminar…",

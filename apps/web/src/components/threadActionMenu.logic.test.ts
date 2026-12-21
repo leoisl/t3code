@@ -47,6 +47,7 @@ describe("buildThreadActionMenuItems", () => {
             "unpin",
             "unsettle",
             "unsnooze",
+            "snooze",
             "rename",
             "regenerate-title",
             "auto-settle",
@@ -81,6 +82,35 @@ describe("buildThreadActionMenuItems", () => {
     expect(items.find((item) => item.id === "archive")?.disabled).toBe(true);
     expect(items.find((item) => item.id === "turn-into-project")?.disabled).toBe(true);
     expect(items.find((item) => item.id === "continue-elsewhere")?.disabled).toBe(true);
+  });
+});
+
+describe("rescheduling a snoozed thread", () => {
+  it.each([
+    { menu: "header and palette", wake: "Wake thread", build: buildThreadActionMenuItems },
+    {
+      menu: "sidebar",
+      wake: "Wake",
+      build: (state: ThreadActionMenuState) =>
+        buildSidebarThreadMenuItems({ ...state, confirmsDelete: true }),
+    },
+  ])("offers Reschedule right after Wake, and only then ($menu)", ({ wake, build }) => {
+    const snoozed = build({ ...baseState, isSnoozed: true });
+    const wakeIndex = snoozed.findIndex((item) => item.id === "unsnooze");
+    expect(snoozed[wakeIndex]).toMatchObject({ label: wake });
+    expect(snoozed[wakeIndex + 1]).toMatchObject({
+      id: "snooze",
+      label: "Reschedule",
+      disabled: false,
+      children: [{ id: "snooze:hour" }, { id: "snooze:custom" }],
+    });
+
+    const waitingOnUser = build({ ...baseState, isSnoozed: true, canSnoozeNow: false });
+    expect(waitingOnUser.find((item) => item.id === "snooze")?.disabled).toBe(true);
+
+    const awake = build(baseState);
+    expect(awake.find((item) => item.id === "snooze")?.label).toBe("Snooze");
+    expect(awake.some((item) => item.id === "unsnooze")).toBe(false);
   });
 });
 

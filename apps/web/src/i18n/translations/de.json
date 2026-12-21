@@ -8870,6 +8870,17 @@
     ],
     " zurückgestellt"
   ],
+  "d21784dd45af777c": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " Thread"],
+        "other": [["count"], " Threads"]
+      }
+    ],
+    " neu geplant"
+  ],
   "f7fe3cc2801edda5": [
     [
       "count",
@@ -8917,6 +8928,18 @@
   ],
   "d71cced3cd224ea9": [
     "Zurückstellen von ",
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " Thread"],
+        "other": [["count"], " Threads"]
+      }
+    ],
+    " rückgängig gemacht"
+  ],
+  "7f93c99245d6e109": [
+    "Neuplanung von ",
     [
       "count",
       "plural",
@@ -9057,6 +9080,7 @@
   "d1b05dce314d9c1e": "Thread „dieser Thread“ loslösen?",
   "d76787f796274a3c": ["Thread „", ["title"], "“ loslösen?"],
   "6695b76e97426e7a": "Dadurch wird der Thread aus deinem Bereich „Angeheftet“ entfernt.",
+  "7480840a30a5783b": "Vorherige Weckzeit konnte nicht wiederhergestellt werden",
   "705d2c620bd5c963": "Thread gelöscht, aber die Navigation ist fehlgeschlagen",
   "e7948a6f2bea1555": "Archivieren konnte nicht rückgängig gemacht werden",
   "99a1e8b0fadf39c2": "Dieser Thread ist der einzige, der mit diesem Worktree verknüpft ist:",
@@ -21756,6 +21780,16 @@
       }
     ]
   ],
+  "e1ff60d22c7f08f2": [
+    [
+      "count",
+      "plural",
+      {
+        "=1": "Neu geplant,",
+        "other": [["count"], " neu geplant,"]
+      }
+    ]
+  ],
   "926bd643c8c1d1a2": [
     [
       "count",
@@ -23617,6 +23651,7 @@
   "f80e32a081fb3147": "Erledigt aufheben",
   "afa99739f00a3690": "Mit Gast teilen…",
   "7e902de2e09b5afc": "Wecken",
+  "98d20fc35db64719": "Neu planen",
   "232e5d23fb153493": "Archivieren",
   "f9849d33b5718e2e": "Loslösen",
   "3929694003d683ca": "Löschen…",

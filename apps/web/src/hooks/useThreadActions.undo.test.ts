@@ -290,4 +290,45 @@ describe("settle and snooze Undo", () => {
       input: { threadId: target.threadId, reason: "user" },
     });
   });
+
+  describe("after rescheduling", () => {
+    const previousWake = "2026-04-08T10:00:02.000Z";
+
+    const reschedule = async () => {
+      vi.setSystemTime("2026-04-08T10:00:00.000Z");
+      threadShell.snoozedUntil = previousWake;
+      // The local shell shows the new wake time as soon as the command is sent.
+      commands.snooze.mockImplementationOnce(async ({ input }) => {
+        threadShell.snoozedUntil = input.snoozedUntil;
+        return { _tag: "Success", value: undefined };
+      });
+      await useThreadActions().snoozeThread(target, "2026-04-08T13:00:00.000Z");
+      expect(useThreadUndoNotice.getState().notice).toMatchObject({
+        action: "Rescheduled",
+        count: 1,
+      });
+      commands.snooze.mockClear();
+    };
+
+    it("restores the previous wake time", async () => {
+      await reschedule();
+      await currentUndo()();
+      expect(commands.unsnooze).not.toHaveBeenCalled();
+      expect(commands.snooze).toHaveBeenCalledExactlyOnceWith({
+        environmentId: target.environmentId,
+        input: { threadId: target.threadId, snoozedUntil: previousWake },
+      });
+    });
+
+    it("wakes the thread once the previous wake time has passed", async () => {
+      await reschedule();
+      vi.setSystemTime("2026-04-08T10:00:03.000Z");
+      await currentUndo()();
+      expect(commands.snooze).not.toHaveBeenCalled();
+      expect(commands.unsnooze).toHaveBeenCalledExactlyOnceWith({
+        environmentId: target.environmentId,
+        input: { threadId: target.threadId, reason: "user" },
+      });
+    });
+  });
 });

@@ -1155,7 +1155,11 @@ export function useThreadActions() {
     });
   };
 
-  const snoozeThread = async (target: ScopedThreadRef, snoozedUntil: string) => {
+  const snoozeThread = async (
+    target: ScopedThreadRef,
+    snoozedUntil: string,
+    opts: { bulk?: boolean } = {},
+  ) => {
     if (!readEnvironmentServerConfigLoaded(target.environmentId)) {
       return AsyncResult.failure(
         Cause.fail(
@@ -1177,6 +1181,9 @@ export function useThreadActions() {
         ),
       );
     }
+    // Planned before the command, which replaces the shell's wake time as soon as it is sent.
+    const undoPlan = ThreadUndo.planThreadUndo("snooze", resolved?.thread);
+    const wasSnoozed = undoPlan[0].action === "snooze";
     const action = ThreadUndo.begin("snooze", scopedThreadKey(target));
     const result = await snoozeThreadMutation({
       environmentId: target.environmentId,
@@ -1187,10 +1194,13 @@ export function useThreadActions() {
       return result;
     }
     showThreadUndoNotice({
-      action: "Snoozed",
+      // A batch can mix snoozed and awake threads; one label keeps it one notice with one Undo.
+      action: wasSnoozed && !opts.bulk ? "Rescheduled" : "Snoozed",
       claim: action,
-      undo: () => runUndoPlan(target, ThreadUndo.planThreadUndo("snooze")),
-      failureTitle: msg("Failed to wake thread"),
+      undo: () => runUndoPlan(target, undoPlan),
+      failureTitle: wasSnoozed
+        ? msg("Failed to restore the previous wake time")
+        : msg("Failed to wake thread"),
     });
     return result;
   };

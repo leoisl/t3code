@@ -8845,6 +8845,16 @@
       }
     ]
   ],
+  "d21784dd45af777c": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " fil replanifié"],
+        "other": [["count"], " fils replanifiés"]
+      }
+    ]
+  ],
   "f7fe3cc2801edda5": [
     [
       "count",
@@ -8888,6 +8898,17 @@
   ],
   "d71cced3cd224ea9": [
     "Report annulé pour ",
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " fil"],
+        "other": [["count"], " fils"]
+      }
+    ]
+  ],
+  "7f93c99245d6e109": [
+    "Replanification annulée pour ",
     [
       "count",
       "plural",
@@ -9021,6 +9042,7 @@
   "d1b05dce314d9c1e": "Désépingler le fil « ce fil » ?",
   "d76787f796274a3c": ["Désépingler le fil « ", ["title"], " » ?"],
   "6695b76e97426e7a": "Le fil sera retiré de votre section des épinglés.",
+  "7480840a30a5783b": "Échec de la restauration de l’heure de réveil précédente",
   "705d2c620bd5c963": "Fil supprimé, mais la navigation a échoué",
   "e7948a6f2bea1555": "Échec de l’annulation de l’archivage",
   "99a1e8b0fadf39c2": "Ce fil est le seul associé à ce worktree :",
@@ -21784,6 +21806,16 @@
       }
     ]
   ],
+  "e1ff60d22c7f08f2": [
+    [
+      "count",
+      "plural",
+      {
+        "=1": "Replanifié,",
+        "other": [["count"], " replanifiés,"]
+      }
+    ]
+  ],
   "926bd643c8c1d1a2": [
     [
       "count",
@@ -23650,6 +23682,7 @@
   "f80e32a081fb3147": "Rouvrir",
   "afa99739f00a3690": "Partager avec un invité…",
   "7e902de2e09b5afc": "Réveiller",
+  "98d20fc35db64719": "Replanifier",
   "232e5d23fb153493": "Archiver",
   "f9849d33b5718e2e": "Désépingler",
   "3929694003d683ca": "Supprimer…",
