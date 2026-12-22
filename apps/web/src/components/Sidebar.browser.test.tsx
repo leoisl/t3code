@@ -886,6 +886,65 @@ describe("sidebar thread click", () => {
   });
 });
 
+describe("sidebar thread groups", () => {
+  // regression: #51232 Boring sidebar listed active group members loose in their project folder
+  it("lists active group members under their group with Boring sidebar folders", async () => {
+    using stack = new DisposableStack();
+    const previousSettings = getClientSettings();
+    stack.defer(() => __setClientSettingsForTests(previousSettings));
+    __setClientSettingsForTests({ ...DEFAULT_CLIENT_SETTINGS, boringSidebarEnabled: true });
+    const workspace = project("inbox");
+    const release = { id: "release-checks", name: "Release checks" };
+    const docs = { id: "docs-refresh", name: "Docs refresh" };
+    const thread = (id: string, sentMinute: number, group: typeof release | null) =>
+      makeThreadFixture({
+        environmentId: workspace.environmentId,
+        projectId: workspace.id,
+        id: ThreadId.make(id),
+        title: id,
+        latestUserAuthoredMessageAt: `2026-01-02T00:0${sentMinute}:00.000Z`,
+        group,
+      });
+    vi.mocked(useProjects).mockReturnValue([workspace]);
+    // Folders sort by send time, and these sends alternate between the groups.
+    vi.mocked(useQuietThreadShells).mockReturnValue([
+      thread("release-new", 5, release),
+      thread("docs-new", 4, docs),
+      thread("ungrouped", 3, null),
+      thread("release-old", 2, release),
+      thread("docs-old", 1, docs),
+    ]);
+    vi.mocked(useServerConfigEnvironmentIds).mockReturnValue(new Set([workspace.environmentId]));
+    vi.mocked(useThreadRouteTarget).mockReturnValue(null);
+    await using screen = await render(
+      <SidebarProvider>
+        <Sidebar routeReveal={{ observedKey: null, pendingKey: null }} />
+      </SidebarProvider>,
+    );
+    await expect.element(screen.getByText("ungrouped", { exact: true })).toBeVisible();
+
+    const threadRow = (id: string) =>
+      scopedThreadKey(scopeThreadRef(workspace.environmentId, ThreadId.make(id)));
+    const folder = `folder:local:/projects/${workspace.id}`;
+    const rows = Array.from(
+      screen.container.querySelectorAll<HTMLElement>(
+        '[data-sidebar-row]:not([data-sidebar-row^="shelf:"])',
+      ),
+      (row) => [row.dataset.sidebarRow, row.dataset.sidebarParent ?? null],
+    );
+    expect(rows).toEqual([
+      [folder, null],
+      [threadRow("ungrouped"), folder],
+      ["group:active:release-checks", null],
+      [threadRow("release-new"), "group:active:release-checks"],
+      [threadRow("release-old"), "group:active:release-checks"],
+      ["group:active:docs-refresh", null],
+      [threadRow("docs-new"), "group:active:docs-refresh"],
+      [threadRow("docs-old"), "group:active:docs-refresh"],
+    ]);
+  });
+});
+
 describe("sidebar settled pagination", () => {
   it("retries a failed page without revealing another one", async () => {
     // Threads below `loaded` are listed; a page past them fails while `failing` is set.
