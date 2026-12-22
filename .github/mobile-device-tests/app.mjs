@@ -150,6 +150,17 @@ export class App {
     const text = lines.join("\n");
     NodeFS.writeFileSync(NodePath.join(this.out, `${file}.txt`), `${text}\n`);
     console.log(`::group::Screen: ${file}\n${text}\n::endgroup::`);
+    // TEMPORARY: a small copy in the log, to look at from where artifacts cannot be downloaded.
+    const small = NodePath.join(this.out, `${file}-small.png`);
+    await this.agent(
+      "screenshot",
+      small,
+      ...(this.platform === "android" ? ["--scale", "0.3"] : []),
+    );
+    const encoded = NodeFS.readFileSync(small)
+      .toString("base64")
+      .replace(/.{1,4000}/g, "$&\n");
+    console.log(`::group::Image: ${file}\n${encoded}::endgroup::`);
   }
 
   /** Saves the failing screen and, in the Nitro client, the errors behind its error badge. */
