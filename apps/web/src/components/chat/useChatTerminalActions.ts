@@ -74,6 +74,12 @@ export interface TerminalLaunchContext {
   worktreePath: string | null;
 }
 
+type DrawerTerminalTyping =
+  | { readonly status: "typed"; readonly terminalId: string; readonly threadRef: ScopedThreadRef }
+  | { readonly status: "failed"; readonly reason: string }
+  | { readonly status: "unavailable" }
+  | { readonly status: "interrupted" };
+
 interface ChatTerminalActionsInput {
   readonly environmentId: EnvironmentId;
   readonly composerRef: ComposerHandleRef;
@@ -216,36 +222,26 @@ export function useChatTerminalActions(input: ChatTerminalActionsInput) {
     storeCloseTerminal(activeThreadRef, terminalId);
     focusActiveDrawerTerminal(activeThreadRef);
   };
-  const runProjectScript = async (
-    script: ProjectScript,
-    options?: {
-      cwd?: string;
-      env?: Record<string, string>;
-      worktreePath?: string | null;
-      preferNewTerminal?: boolean;
-      rememberAsLastInvoked?: boolean;
-      shellHistory?: "preserve" | "suppress";
-      /** Passes over a terminal that something else is just starting in. */
-      skipStartingTerminals?: boolean;
-      /** Takes the reason instead of the thread's error banner. */
-      onFailure?: (reason: string) => void;
-    },
-  ) => {
-    const reportUnavailable = () => options?.onFailure?.(m(msg("Terminal drawer is unavailable")));
+  /** Types into an idle drawer terminal, or a new one. */
+  const typeInDrawerTerminal = async ({
+    input: text,
+    name,
+    stopOnSettle = false,
+    skipStartingTerminals = false,
+  }: {
+    readonly input: string;
+    /** Names the run in the failure reason. */
+    readonly name: string;
+    readonly stopOnSettle?: boolean;
+    /** Passes over a terminal that something else is just starting in. */
+    readonly skipStartingTerminals?: boolean;
+  }): Promise<DrawerTerminalTyping> => {
     if (!hasTerminalWriteAccess() || !activeThreadId || !activeProject || !activeThread) {
-      reportUnavailable();
-      return;
+      return { status: "unavailable" };
     }
-    if (options?.rememberAsLastInvoked !== false) {
-      setLastInvokedScriptByProjectId((current) => {
-        if (current[activeProject.id] === script.id) return current;
-        return { ...current, [activeProject.id]: script.id };
-      });
-    }
-    const targetCwd = options?.cwd ?? gitCwd ?? activeProject.workspaceRoot;
+    const targetCwd = gitCwd ?? activeProject.workspaceRoot;
     const reusableTerminalId =
-      script.stopOnSettle ||
-      options?.preferNewTerminal ||
+      stopOnSettle ||
       !canReuseTerminal ||
       !readEnvironmentScope(environmentId, AuthTerminalReadScope)
         ? null
@@ -259,7 +255,7 @@ export function useChatTerminalActions(input: ChatTerminalActionsInput) {
                 !activeThreadRef ||
                 !(
                   isTerminalStarting(activeThreadRef, id) &&
-                  (options?.skipStartingTerminals || isShellCommandWatched(activeThreadRef, id))
+                  (skipStartingTerminals || isShellCommandWatched(activeThreadRef, id))
                 ),
             ),
             activeTerminalId: terminalUiState.activeTerminalId,
@@ -267,7 +263,7 @@ export function useChatTerminalActions(input: ChatTerminalActionsInput) {
             runningTerminalIds,
             closingTerminalIds: activeThreadRef ? closingTerminalIds(activeThreadRef) : [],
           });
-    const targetWorktreePath = options?.worktreePath ?? activeThread.worktreePath ?? null;
+    const targetWorktreePath = activeThread.worktreePath ?? null;
 
     setTerminalUiLaunchContext({
       threadId: activeThreadId,
@@ -275,7 +271,7 @@ export function useChatTerminalActions(input: ChatTerminalActionsInput) {
       worktreePath: targetWorktreePath,
     });
     if (!activeThreadRef) {
-      return;
+      return { status: "interrupted" };
     }
 
     const launched = terminalActions.launchTerminal({
@@ -289,51 +285,67 @@ export function useChatTerminalActions(input: ChatTerminalActionsInput) {
         ? { size: { cols: SCRIPT_TERMINAL_COLS, rows: SCRIPT_TERMINAL_ROWS } }
         : { terminalId: reusableTerminalId }),
       location: { cwd: targetCwd, worktreePath: targetWorktreePath },
-      stopOnSettle: script.stopOnSettle ?? false,
-      ...(options?.env ? { extraEnv: options.env } : {}),
+      stopOnSettle,
     });
     if (!launched) {
-      reportUnavailable();
-      return;
+      return { status: "unavailable" };
     }
     const targetTerminalId = launched.terminalId;
     markTerminalStart(activeThreadRef, targetTerminalId);
     focusTerminal(activeThreadRef, targetTerminalId);
-    const reportFailure = (error?: unknown) =>
-      (options?.onFailure ?? ((reason: string) => setThreadError(activeThreadId, reason)))(
-        thrownErrorMessage(error, m) ?? m(msg`Failed to run script "${{ name: script.name }}".`),
-      );
+    const failed = (error?: unknown): DrawerTerminalTyping => ({
+      status: "failed",
+      reason: thrownErrorMessage(error, m) ?? m(msg`Failed to run script "${{ name }}".`),
+    });
     const openResult = await launched.result;
     if (openResult._tag === "Failure") {
-      if (!isAtomCommandInterrupted(openResult))
-        reportFailure(squashAtomCommandFailure(openResult));
-      return;
+      return isAtomCommandInterrupted(openResult)
+        ? { status: "interrupted" }
+        : failed(squashAtomCommandFailure(openResult));
     }
 
+    let blocked = false;
     const writeResult = await terminalActions.writeToTerminal(
       targetTerminalId,
-      options?.shellHistory === "preserve"
-        ? `${script.command}\r`
-        : projectScriptTerminalInput(script.command),
-      reportFailure,
+      text,
+      () => {
+        blocked = true;
+      },
       // By now another thread, with its own terminals, can be on screen.
       activeThreadRef,
     );
     markTerminalStart(activeThreadRef, targetTerminalId);
-    if (!writeResult) return;
+    if (!writeResult) return blocked ? failed() : { status: "interrupted" };
     if (writeResult._tag === "Failure") {
-      if (!isAtomCommandInterrupted(writeResult))
-        reportFailure(squashAtomCommandFailure(writeResult));
-      return;
+      return isAtomCommandInterrupted(writeResult)
+        ? { status: "interrupted" }
+        : failed(squashAtomCommandFailure(writeResult));
     }
+    return { status: "typed", terminalId: targetTerminalId, threadRef: activeThreadRef };
+  };
+
+  const runProjectScript = async (script: ProjectScript) => {
+    if (!hasTerminalWriteAccess() || !activeThreadId || !activeProject || !activeThread) return;
+    setLastInvokedScriptByProjectId((current) => {
+      if (current[activeProject.id] === script.id) return current;
+      return { ...current, [activeProject.id]: script.id };
+    });
+    const typing = await typeInDrawerTerminal({
+      input: projectScriptTerminalInput(script.command),
+      name: script.name,
+      stopOnSettle: script.stopOnSettle ?? false,
+    });
+    if (typing.status === "failed") setThreadError(activeThreadId, typing.reason);
+    if (typing.status !== "typed") return;
+    const { threadRef } = typing;
     if (
       script.autoOpenPreview &&
       script.previewUrl &&
-      isPreviewAvailableFor(activeThreadRef.environmentId)
+      isPreviewAvailableFor(threadRef.environmentId)
     ) {
       const previewResult = await openUrlInPreview({
-        threadRef: activeThreadRef,
-        url: resolveDiscoveredServerUrl(activeThreadRef.environmentId, script.previewUrl),
+        threadRef,
+        url: resolveDiscoveredServerUrl(threadRef.environmentId, script.previewUrl),
         openPreview,
       });
       if (previewResult._tag === "Failure" && !isAtomCommandInterrupted(previewResult)) {
@@ -347,44 +359,30 @@ export function useChatTerminalActions(input: ChatTerminalActionsInput) {
         );
       }
     }
-    return targetTerminalId;
   };
   const runProjectScriptStable = useStableCallback(runProjectScript);
 
   const runShellCommand = (command: string) => {
-    void runProjectScript(
-      {
-        id: "chat-code-block",
-        name: m(msg("Chat code block")),
-        command,
-        icon: "play",
-        runOnWorktreeCreate: false,
+    void typeInDrawerTerminal({ input: `${command}\r`, name: m(msg("Chat code block")) }).then(
+      (typing) => {
+        if (typing.status === "failed") setThreadError(activeThreadId, typing.reason);
       },
-      { rememberAsLastInvoked: false, shellHistory: "preserve" },
     );
   };
   const runShellCommandStable = useStableCallback(runShellCommand);
 
   const runComposerCommand: RunComposerCommand = async (run) => {
     const token = randomUUID().slice(0, 8);
-    const failures: string[] = [];
-    const terminalId = await runProjectScript(
-      {
-        id: "composer-command",
-        name: run.command,
-        command: wrapShellCommand(run.command, token),
-        icon: "play",
-        runOnWorktreeCreate: false,
-      },
-      {
-        rememberAsLastInvoked: false,
-        shellHistory: "preserve",
-        skipStartingTerminals: true,
-        onFailure: (reason) => failures.push(reason),
-      },
-    );
-    if (!activeThreadRef || terminalId === undefined) return failures[0];
-    void watchShellCommand({ ...run, threadRef: activeThreadRef, terminalId, token });
+    const typing = await typeInDrawerTerminal({
+      input: `${wrapShellCommand(run.command, token)}\r`,
+      name: run.command,
+      skipStartingTerminals: true,
+    });
+    if (typing.status === "failed") return typing.reason;
+    if (typing.status === "unavailable") return m(msg("Terminal drawer is unavailable"));
+    if (typing.status === "interrupted") return undefined;
+    const { threadRef, terminalId } = typing;
+    void watchShellCommand({ ...run, threadRef, terminalId, token });
     return null;
   };
   const runComposerCommandStable = useStableCallback(runComposerCommand);
