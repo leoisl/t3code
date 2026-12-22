@@ -25,7 +25,9 @@ export async function waitForPort(port, label, timeoutMs = 120_000) {
   throw new Error(`${label} did not listen on ${port} within ${timeoutMs / 1000}s`);
 }
 
-/** Starts a long-running child in its own group, so stopping it also stops what it spawned. */
+const children = [];
+
+/** Starts a long-running child in its own group, so `stopAll` also stops what it spawned. */
 export function start(command, args, { log, ...options }) {
   const output = NodeFS.openSync(log, "a");
   const child = NodeChildProcess.spawn(command, args, {
@@ -36,11 +38,15 @@ export function start(command, args, { log, ...options }) {
   child.on("exit", (code) => {
     if (code) console.error(`${args[0]} exited with ${code}; see ${log}`);
   });
-  return () => {
+  children.push(child);
+}
+
+export function stopAll() {
+  for (const child of children) {
     try {
       process.kill(-child.pid, "SIGTERM");
     } catch {}
-  };
+  }
 }
 
 export async function startEnvironment({ repo, root, out }) {
@@ -86,7 +92,9 @@ export async function startEnvironment({ repo, root, out }) {
   };
   const json = (text) => JSON.parse(text.slice(text.indexOf("{"), text.lastIndexOf("}") + 1));
 
-  const stop = start(
+  // Before the server starts: the CLI refuses while a server is still registering itself.
+  await cli(["project", "add", project]);
+  start(
     process.execPath,
     [
       "apps/server/src/bin.ts",
@@ -98,21 +106,23 @@ export async function startEnvironment({ repo, root, out }) {
       "--base-dir",
       base,
       "--no-browser",
-      project,
     ],
     { cwd: repo, log: NodePath.join(out, "server.log") },
   );
   const origin = `http://127.0.0.1:${PORT}`;
   await waitForPort(PORT, "The T3 Code server");
-  await cli(["project", "add", project]).catch((error) => {
-    if (!/already/i.test(error.message)) throw error;
-  });
-  const { environmentId } = await (await fetch(`${origin}/.well-known/t3/environment`)).json();
+  // It listens before it has loaded its own id.
+  let environmentId;
+  for (let attempt = 0; !environmentId; attempt++) {
+    if (attempt === 60) throw new Error("The T3 Code server never reported its environment id");
+    if (attempt > 0) await delay(1_000);
+    const response = await fetch(`${origin}/.well-known/t3/environment`).catch(() => undefined);
+    if (response?.ok) ({ environmentId } = await response.json());
+  }
 
   return {
     port: PORT,
     environmentId,
-    stop,
     /** Starts a turn that asks to run a command and returns once it waits for an answer. */
     async askToRun(title, script) {
       const prompt = `${title} [[command: ${JSON.stringify(script)}]]`;

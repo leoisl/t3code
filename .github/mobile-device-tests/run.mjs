@@ -11,7 +11,7 @@ import * as NodeOS from "node:os";
 import * as NodePath from "node:path";
 import * as NodeUtil from "node:util";
 import { App, CLIENTS } from "./app.mjs";
-import { start, startEnvironment, waitForPort } from "./environment.mjs";
+import { start, startEnvironment, stopAll, waitForPort } from "./environment.mjs";
 
 const execute = NodeUtil.promisify(NodeChildProcess.execFile);
 const METRO_PORT = 8081;
@@ -75,17 +75,15 @@ async function approveScheme() {
   await execute("xcrun", [...defaults, domain, key, "-string", app.bundleId]);
 }
 
-const stops = [];
 try {
   let environment;
   await step("Start the server and Metro", async () => {
-    stops.push(startMetro());
+    startMetro();
     environment = await startEnvironment({
       repo,
       out,
       root: NodeFS.mkdtempSync(NodePath.join(NodeOS.tmpdir(), "t3-")),
     });
-    stops.push(environment.stop);
     await waitForPort(METRO_PORT, "Metro");
     if (client === "expo") {
       const bundle = `index.bundle?platform=${platform}&dev=true&minify=false`;
@@ -122,7 +120,7 @@ try {
   process.exitCode = 1;
 } finally {
   await app.agent("close").catch(() => undefined);
-  for (const stop of stops) stop();
+  stopAll();
 }
 
 const summary = [

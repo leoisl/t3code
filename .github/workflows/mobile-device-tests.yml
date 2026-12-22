@@ -32,14 +32,14 @@ permissions:
   contents: read
 
 concurrency:
-  group: mobile-device-tests-${{ inputs.ref || github.ref }}-${{ inputs.platform }}-${{ inputs.client }}-${{ inputs.flows }}
+  group: mobile-device-tests-${{ github.event_name }}-${{ inputs.ref || github.ref }}-${{ inputs.platform }}-${{ inputs.client }}-${{ inputs.flows }}
   cancel-in-progress: true
 
 jobs:
   test:
     name: ${{ matrix.client }} on ${{ matrix.platform }}
-    # Nitro UI needs the Swift tools in Xcode 27.
-    runs-on: ${{ matrix.platform == 'ios' && 'xcode-27' || 'ubuntu-24.04' }}
+    # Nitro UI needs the Swift tools in Xcode 27, which the regular macOS image lacks.
+    runs-on: ${{ matrix.platform == 'android' && 'ubuntu-24.04' || matrix.client == 'nitro' && 'xcode-27' || 'macos-26' }}
     timeout-minutes: 120
     strategy:
       fail-fast: false
