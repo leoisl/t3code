@@ -578,9 +578,7 @@ function approvalCommandSummary(
   const live = matched
     ? []
     : cmds.filter(
-        (c) =>
-          ["pending", "running", "waiting"].includes(c.status) &&
-          (!detail || c.input.trim() === detail),
+        (c) => ["pending", "running", "waiting"].includes(c.status) && c.input.trim() === detail,
       );
   const raw = (matched ?? (live.length === 1 ? live[0] : undefined))?.description;
   let summary = raw?.replace(VT_ESCAPES, "").trim();

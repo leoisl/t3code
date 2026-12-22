@@ -748,6 +748,12 @@ describe("pending command approval summaries", () => {
       ],
     });
     expect("commandSummary" in otherInput.approvals[0]!).toBe(false);
+
+    const unknownPrompt = derivePendingThreadRequests({
+      runtimeRequests: [request()],
+      turnItems: [commandItem("cmd-1", { description: "Start dev server" })],
+    });
+    expect("commandSummary" in unknownPrompt.approvals[0]!).toBe(false);
   });
 
   it("omits summaries matching detail or reason and caps at 512 UTF-16 units without splitting surrogates", () => {
