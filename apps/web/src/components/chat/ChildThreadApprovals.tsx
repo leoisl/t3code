@@ -36,7 +36,7 @@ function ChildApproval({ entry }: { entry: ChildThreadApproval }) {
           Approval needed from <Var>{entry.title}</Var>
         </T>
       </p>
-      {!approval.pushHooks && approval.commandSummary ? (
+      {approval.commandSummary ? (
         <p className="mb-2 text-muted-foreground select-text wrap-anywhere">
           {approval.commandSummary}
         </p>
