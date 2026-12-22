@@ -288,12 +288,15 @@ export function collectComposerContextReferences(
     }
     const parsed = parseComposerContextHref(match[3]!);
     if (!parsed) continue;
+    const image = match[1] === "!" && parsed.kind === "image";
+    // In front of any other chip, a `!` is the user's text.
+    const typed = image ? 0 : match[1]!.length;
     occurrences.push({
       ...parsed,
       label: sanitizeComposerContextLabel(match[2]!, parsed.kind),
-      image: match[1] === "!",
-      source: match[0],
-      start,
+      image,
+      source: match[0].slice(typed),
+      start: start + typed,
       end,
     });
   }

@@ -180,6 +180,10 @@ export function useComposerSendHeld(targetKey: string): boolean {
   return useHeldSendStore((state) => state.targetKeys[targetKey] === true);
 }
 
+export function isComposerSendHeld(targetKey: string): boolean {
+  return heldSends.has(targetKey);
+}
+
 export function cancelHeldComposerSend(targetKey: string): void {
   heldSends.get(targetKey)?.({ status: "cancelled" });
 }

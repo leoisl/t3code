@@ -147,6 +147,7 @@ import {
   markOpenToPermissions,
 } from "./composerEventScope";
 import {
+  type ComposerContextInsertionHandler,
   type ComposerFileAttachment,
   type ComposerImageAttachment,
   type DraftId,
@@ -216,7 +217,6 @@ import {
   type TerminalContextDraft,
   type TerminalContextSelection,
 } from "../../lib/terminalContext";
-import { readShellCommand } from "../../lib/shellCommand";
 import {
   environmentContextRecord,
   formatComposerContextReference,
@@ -337,6 +337,7 @@ import { usePendingUserInputDraft } from "./usePendingThreadRequests";
 import type { PendingApproval, PendingUserInput } from "../../session-logic";
 import {
   composerRunsDraftLocally,
+  readShellCommand,
   resolveComposerDispatchMode,
   type ComposerDispatchMode,
   type ForkLatest,
@@ -1367,11 +1368,13 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
     selectedModel,
     m,
   );
+  const runsShellCommands = !activePendingProgress && !isEditingQueuedMessage;
   const readsAsShellCommand = (text: string) =>
-    !activePendingProgress && !isEditingQueuedMessage && readShellCommand(text) !== null;
+    runsShellCommands && readShellCommand(text) !== null;
   // `!command` runs in the terminal, so nothing about the provider stops it.
   const isShellCommand = readsAsShellCommand(prompt);
-  const richTextEnabled = settings.composerRichTextEnabled && !isShellCommand;
+  // Plain text from a lone `!` on: a later switch would break up a character being composed.
+  const richTextEnabled = settings.composerRichTextEnabled && !readsAsShellCommand(`${prompt}x`);
   const sendDisabledReason =
     externalSendDisabledReason ??
     (multipleModelSelections?.length === 0 ? gt`Select at least one model.` : null) ??
@@ -3519,13 +3522,14 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
       incomingPendingUserInputs.length === 0 &&
       !composerDraftHasNonPromptContent(composerDraft),
     freshSession: props.onFreshSession !== undefined,
+    shellCommand: runsShellCommands,
   });
   // `/feedback` runs with a pending reply too, which then stays in the bar.
   const feedbackRunsLocally =
     codexFeedbackOffered &&
     holdsNoAttachedContext &&
     parseCodexFeedbackCommand(composerSendState.trimmedPrompt) !== null;
-  const draftRunsLocally = commandRunsLocally || feedbackRunsLocally || isShellCommand;
+  const draftRunsLocally = commandRunsLocally || feedbackRunsLocally;
   const replyBannerItems: readonly ComposerBannerStackItem[] = replyTo
     ? [
         {
@@ -4294,15 +4298,16 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
   };
   const routeComposerPasteStable = useStableCallback(routeComposerPaste);
 
-  /** Keeps a pasted `!command` as it is; the editor would rewrite it as Markdown. */
-  const insertPastedShellCommand = (text: string) => {
-    const { start, end } = readLiveComposerSelection();
-    const current = promptRef.current;
-    return (
-      readsAsShellCommand(current.slice(0, start) + text + current.slice(end)) &&
-      applyPromptReplacement(start, end, text)
-    );
+  /** Adds text to a `!command` as it is; the editor would rewrite it as Markdown. */
+  const insertShellCommandText = (text: string, range = readLiveComposerSelection()) => {
+    const next = replaceTextRange(promptRef.current, range.start, range.end, text);
+    if (!text || !readsAsShellCommand(next.text)) return false;
+    const cursor = collapseExpandedComposerCursor(next.text, next.cursor);
+    // As typed text does, this drops the data of the chips it replaced.
+    onPromptChange(next.text, cursor, next.cursor, false, collectInlineContextIds(next.text), true);
+    return true;
   };
+  const insertShellCommandTextStable = useStableCallback(insertShellCommandText);
 
   const onComposerPaste = (
     event: React.ClipboardEvent<HTMLElement>,
@@ -4324,7 +4329,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
     if (routed.paste.context?.records.length) return;
     if (
       !foldPastedText(routed.paste.text, bypassAutoAttachment) &&
-      !insertPastedShellCommand(readPastedPlainText(event.clipboardData))
+      !insertShellCommandText(readPastedPlainText(event.clipboardData))
     ) {
       return;
     }
@@ -4335,20 +4340,27 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
   // The editor is memoized; fresh closures here re-render it on every parent
   // render, which during a stream is every delta.
   const onComposerPasteStable = useStableCallback(onComposerPaste);
-  const insertContextReferencesAtCaret = (
-    references: ReadonlyArray<ComposerContextReference>,
-  ): boolean =>
-    insertComposerText(`${references.map(formatInlineContextReference).join(" ")} `, "cursor", {
-      ensureLeadingBoundary: true,
-    });
-  const insertContextReferencesAtCaretStable = useStableCallback(insertContextReferencesAtCaret);
+  const insertContextReferences: ComposerContextInsertionHandler = (references, atEnd) => {
+    if (!atEnd)
+      return insertComposerText(
+        `${references.map(formatInlineContextReference).join(" ")} `,
+        "cursor",
+        { ensureLeadingBoundary: true },
+      );
+    // Behind the references, which the draft store adds where the editor cannot.
+    if (atEnd === "focus") queueMicrotask(() => composerEditorRef.current?.focusAtEnd());
+    // An open question or a queued message has the editor; the draft waits in the store.
+    if (attachmentTargetKeyRef.current !== composerTargetKey(composerDraftTarget)) return false;
+    return composerEditorRef.current?.captureAttachmentInsertion(true)?.insert(references) ?? false;
+  };
+  const insertContextReferencesStable = useStableCallback(insertContextReferences);
   const setContextInsertionHandler = useComposerDraftStore(
     (store) => store.setContextInsertionHandler,
   );
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- registers this composer's context insertion handler in the draft store for the current target
   useEffect(() => {
-    return setContextInsertionHandler(composerDraftTarget, insertContextReferencesAtCaretStable);
-  }, [composerDraftTarget, insertContextReferencesAtCaretStable, setContextInsertionHandler]);
+    return setContextInsertionHandler(composerDraftTarget, insertContextReferencesStable);
+  }, [composerDraftTarget, insertContextReferencesStable, setContextInsertionHandler]);
 
   // Capture drops before the editor; mention handlers own native propagation and moves.
   const composerMentionDragHandlers = makeComposerMentionDragHandlers({
@@ -4650,12 +4662,10 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
         if (paste.context?.records.length) {
           return insertComposerTextAtEndStable(paste.text, { clipboardPaste: paste });
         }
-        const promptLength = promptRef.current.length;
+        const end = promptRef.current.length;
         if (
-          foldPastedText(paste.text, bypassAutoAttachment, {
-            start: promptLength,
-            end: promptLength,
-          })
+          foldPastedText(paste.text, bypassAutoAttachment, { start: end, end }) ||
+          insertShellCommandTextStable(readPastedPlainText(clipboardData), { start: end, end })
         ) {
           focusComposer();
           return true;
@@ -5365,6 +5375,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
                     onCitationDraftSave={saveCitationDraftToPromptStable}
                     citationVoiceDraft={citationVoiceDraft}
                     onPaste={onComposerPasteStable}
+                    insertShellCommandText={insertShellCommandTextStable}
                     placeholder={
                       isComposerApprovalState
                         ? activePendingApproval?.supportsFeedback

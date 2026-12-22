@@ -9185,6 +9185,8 @@
   "de1be67854b45646": "Raccourci clavier non valide.",
   "d8c1d99f74954d77": "Aucun environnement n’est sélectionné.",
   "68a71b09cb86bb87": "Cette connexion ne peut pas redémarrer le moniteur de ressources.",
+  "fed1640301ea2a80": "Commande non confirmée",
+  "e76ef269a99ec175": "Le terminal n’a pas signalé son démarrage. Vérifiez dans le terminal avant de la relancer.",
   "1a7617a039b685ae": ["Fermer le terminal « ", ["label"], " » ?"],
   "6d38a02add68cecc": "Cela arrête le processus en cours et efface son historique.",
   "856b41668d12d886": [
@@ -13320,6 +13322,7 @@
   "c3d8d2c3bec5635f": "Configurer",
   "5efc72c86adec3f5": "Cette connexion ne peut pas contrôler les terminaux.",
   "91eddbece3751315": "Les commandes nécessitent zsh ou bash, et cette machine est sous Windows.",
+  "972f92d8eb5c7552": "Retirez les pièces jointes, les liens vers des fichiers et le contexte, puis renvoyez.",
   "441292fac46ad155": "Cette connexion ne peut pas gérer les agents.",
   "ee4d104c54e60bd3": "Agents",
   "179565d65b7426ab": "Ajouter d’autres agents",

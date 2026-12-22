@@ -2185,31 +2185,39 @@ function replaySavedLine(
 
 /**
  * What to type into an interactive zsh or bash, before Enter, to run a command between invisible
- * OSC 133 marks. The first keys empty the prompt, or Enter would run what was left there. Quotes,
- * brackets, `!` and non-ASCII are octal because line editors and locales change them, and `typeset`
- * keeps zsh from expanding an alias. One line, because macOS zsh can hang on several long ones.
+ * OSC 133 marks. One line, because macOS zsh can hang on several long ones.
  */
 export function wrapShellCommand(command: string, token: string): string {
+  // Line editors and locales change quotes, brackets, `!` and non-ASCII, so those go in as octal.
+  // So do `;&|<>` and a leading space: a plain sh has no `$'…'`, and must not run part of the text.
   const octal = (char: string) =>
     [...new TextEncoder().encode(char)].map((b) => `\\${b.toString(8).padStart(3, "0")}`).join("");
-  const quoted = command.replace(/\r\n?/g, "\n").replace(/[^ -~]|[!"'()[\]\\`{}]/gu, octal);
-  return `\u0015\u001bS\u0018\u000b\u0005\u0015 typeset T3_RUN=$'${quoted}'; printf '\\33]133;C;${token}\\7'; (eval "$T3_RUN"); printf '\\33]133;D;${token};%s\\7' "$?"`;
+  const quoted = command.replace(/\r\n?/g, "\n").replace(/[^ -~]|[!"&'();<>[\]\\`{|}]/gu, octal);
+  // Says no to what the shell may be asking, such as zsh after `rm *`, and empties the prompt. For
+  // zsh's vi command mode, where `S` clears a line, `B999b999J` joins those of a recalled command.
+  const clearPrompt = "\u0015\u001bB999b999JSSn\u0018\u000b\u0005\u0015";
+  // `((:;)` is an error behind an unfinished line that ends in `\`, so nothing runs by halves.
+  // The trap keeps the end mark when a script stops everything it started with `kill 0`.
+  const run = `((:;); set '+e'; trap : TERM; printf '\\33]133;C;${token}\\7'; (eval $'\\040${quoted}'); printf '\\33]133;D;${token};%s\\7' "$?")`;
+  // Last, a mark without an exit code, for when the shell is back before the end, as after Ctrl+Z.
+  return `${clearPrompt} ${run}; printf '\\33]133;%s;${token}\\7' 'D'`;
 }
 
 /**
- * The command, its plain output and its exit code, or null until a wrapped command has ended.
- * Keeps the end of long output, and says so when the start is gone.
+ * The command, its plain output and its exit code once a wrapped command has ended: undefined before
+ * it starts, null while it runs, and empty once Ctrl+Z pauses it or Ctrl+C ends it. Keeps the end of
+ * long output, and says so when the start is gone.
  */
 export function shellCommandTranscript(input: {
   readonly terminalText: string;
   readonly command: string;
   readonly token: string;
   readonly maxChars: number;
-}): string | null {
+}): string | null | undefined {
   const { terminalText, token } = input;
-  const end = new RegExp(`${ESC}\\]133;D;${token};(\\d+)\u0007`).exec(terminalText);
-  if (!end) return null;
   const startMark = `${ESC}]133;C;${token}\u0007`;
+  const end = new RegExp(`${ESC}\\]133;D;${token}(?:;(\\d+))?\u0007`).exec(terminalText);
+  if (!end?.[1]) return terminalText.includes(startMark) ? end && "" : undefined;
   const start = terminalText.lastIndexOf(startMark, end.index);
   // Without the start mark, a full-screen program may have lost its own start as well.
   const from =

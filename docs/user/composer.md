@@ -190,12 +190,13 @@ With Codex, Claude, and OpenCode 2.2.5+, send `/goal <criteria>` (for example, `
 
 On web and desktop, start a message with `!` to run the rest in the thread's terminal, such as `!git status`. You can do this while the agent is working without affecting its turn.
 
-When the command ends, its output and exit code join your draft as a [chip](#context-in-your-message). Nothing goes to the agent until you send the draft, so you can check the chip or remove it first.
+When the command ends, its output and exit code are added to the end of your draft as a [chip](#context-in-your-message). Nothing goes to the agent until you send the draft, so you can check the chip or remove it first.
 
 - Commands run in a real terminal, so sign-ins, prompts, and `Ctrl+C` work. A command you stop with `Ctrl+C` may not add a chip.
 - A command that keeps running, such as `!npm run dev`, stays in the terminal and adds no chip.
 - `cd` and `export` last only for that command.
-- Commands need zsh or bash.
+- If the terminal still waits for the rest of a line you typed, press `Ctrl+C` there before you run a command.
+- Commands need zsh or bash, and do not run on a Windows machine, even with Git Bash.
 
 ## Context in your message
 

@@ -203,7 +203,8 @@ export interface ComposerPromptEditorHandle {
   focusAtEnd: () => void;
   pasteAtCodeBlockEnd: (text: string) => boolean;
   readSelectionRange: () => { start: number; end: number };
-  captureAttachmentInsertion: () => ComposerAttachmentInsertion | undefined;
+  /** Holds the caret's place, or the end of the text, for references to come. */
+  captureAttachmentInsertion: (atEnd?: boolean) => ComposerAttachmentInsertion | undefined;
   waitForComposition: (signal: AbortSignal) => Promise<void> | undefined;
   requestSelectionRange: (value: string, range: { start: number; end: number }) => void;
   requestCitationComment: (request: ComposerCitationCommentRequest) => void;
@@ -269,6 +270,8 @@ export interface ComposerPromptEditorProps {
     event: React.ClipboardEvent<HTMLElement>,
     readClipboard: (plainTextOnly: boolean) => PastedComposerClipboard,
   ) => void;
+  /** Takes dropped text that belongs to a `!command`, or returns false to insert it as usual. */
+  insertShellCommandText?: (text: string) => boolean;
   editorRef: React.RefObject<ComposerPromptEditorHandle | null>;
 }
 
@@ -1394,6 +1397,7 @@ function ComposerPromptEditorTiptapInner(
     onCitationDraftSave,
     citationVoiceDraft,
     onPaste,
+    insertShellCommandText,
     editorRef,
     restoreFocusRef,
   } = props;
@@ -1413,6 +1417,7 @@ function ComposerPromptEditorTiptapInner(
     onPageScrollRelease,
     isPathQueryActive,
     importContextFragment,
+    insertShellCommandText,
   }));
 
   const { environmentId } = use(ComposerContextActionsContext);
@@ -2117,12 +2122,25 @@ function ComposerPromptEditorTiptapInner(
               // Between list items a paragraph does not fit; ProseMirror's drop adds an item there.
               if (!$target.parent.canReplaceWith(index, index, paragraph)) return false;
               view.focus();
+              // Not with rich text, where moving the caret shows Markdown marks and so shifts `pos`.
+              if (!richText) {
+                const near = Selection.near($target, -1);
+                const text = readPastedPlainText(data);
+                view.dispatch(view.state.tr.setSelection(near));
+                if (
+                  readCallbacks().insertShellCommandText?.(
+                    near.from > pos ? `${text}\n` : `\n${text}`,
+                  )
+                )
+                  return true;
+              }
               return insertClipboardText(view, readPastedComposerClipboard(data, literalText), pos);
             }
           }
           view.dispatch(view.state.tr.setSelection(TextSelection.create(view.state.doc, pos)));
           // Handling the drop skips ProseMirror's own focus call.
           view.focus();
+          if (readCallbacks().insertShellCommandText?.(readPastedPlainText(data))) return true;
           return insertClipboardText(
             view,
             readPastedComposerClipboard(data, literalText || isInCode(view)),
@@ -2319,6 +2337,14 @@ function ComposerPromptEditorTiptapInner(
           mode: editorMode,
           expectedValue: value,
           serialize: (state) => serializeEditorDoc(state.doc).value,
+          buildDoc: (text) => {
+            const build = (styling: boolean) =>
+              buildDocJson(text, skillLabelFor, { styling, literalText, isKnownModel });
+            const doc = build(richText);
+            // Styling can add blank lines, as behind a list, and this may be a script.
+            const isExact = serializeEditorDoc(editor.schema.nodeFromJSON(doc)).value === text;
+            return isExact ? doc : build(false);
+          },
           targetSchema: editor.schema,
           targetPlugins: editor.state.plugins,
         });
@@ -2478,7 +2504,7 @@ function ComposerPromptEditorTiptapInner(
       isPersistentDraftKey(outgoingKey) ? "state" : "none",
     );
     if (isPersistentDraftKey(outgoingKey)) {
-      saveComposerDraftEditorState(outgoingKey, outgoingState, editorMode);
+      saveComposerDraftEditorState(outgoingKey, outgoingState, editorMode, true);
     }
   });
 
@@ -2599,9 +2625,9 @@ function ComposerPromptEditorTiptapInner(
         readSnapshot();
         return selectionRangeRef.current;
       },
-      captureAttachmentInsertion: () =>
+      captureAttachmentInsertion: (atEnd) =>
         editor
-          ? captureComposerAttachmentInsertion(editor, () => appliedDraftKeyRef.current)
+          ? captureComposerAttachmentInsertion(editor, () => appliedDraftKeyRef.current, atEnd)
           : undefined,
       waitForComposition: (signal) => {
         if (!editor || editor.isDestroyed || !editor.view.composing || signal.aborted) return;

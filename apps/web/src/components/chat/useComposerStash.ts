@@ -32,6 +32,7 @@ import type { PendingUserInputProgress } from "../../pendingUserInput";
 import { type PendingUserInput } from "../../session-logic";
 import { type ReviewCommentContext } from "../../reviewCommentContext";
 import { collapseExpandedComposerCursor } from "../../composer-logic";
+import { appendToDraft } from "@t3tools/client-runtime/state/composer-dispatch";
 import { restoreTrailingTokenSpace } from "@t3tools/shared/composerInlineTokens";
 import { collectComposerPromptInlineTokens } from "@t3tools/client-runtime/composer-editor/mentions";
 import { readResizeImageAttachments } from "../../hooks/useResizeImageAttachments";
@@ -368,7 +369,7 @@ export function useComposerStash(input: {
       restoredPrompt.length === 0
         ? currentPrompt
         : currentPrompt.trim().length
-          ? `${currentPrompt.trimEnd()}\n\n${restoredPrompt}`
+          ? appendToDraft(currentPrompt.trimEnd(), restoredPrompt)
           : restoredPrompt;
     let promptChanged = nextPrompt !== currentPrompt;
     if (promptChanged) {

@@ -8983,6 +8983,8 @@
   "de1be67854b45646": "Invalid keybinding.",
   "d8c1d99f74954d77": "No environment is selected.",
   "68a71b09cb86bb87": "This connection cannot restart the resource monitor.",
+  "fed1640301ea2a80": "Command not confirmed",
+  "e76ef269a99ec175": "The terminal did not report that it started. Check there before you run it again.",
   "1a7617a039b685ae": ["Close terminal \"", ["label"], "\"?"],
   "6d38a02add68cecc": "This stops the running process and clears its history.",
   "856b41668d12d886": [
@@ -13032,6 +13034,7 @@
   "c3d8d2c3bec5635f": "Set up",
   "5efc72c86adec3f5": "This connection cannot control terminals.",
   "91eddbece3751315": "Commands need zsh or bash, and this machine runs Windows.",
+  "972f92d8eb5c7552": "Remove the attachments, file links and context, then send it again.",
   "441292fac46ad155": "This connection cannot manage agents.",
   "ee4d104c54e60bd3": "Agents",
   "179565d65b7426ab": "Add more agents",

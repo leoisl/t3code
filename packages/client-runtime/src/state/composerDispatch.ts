@@ -1,11 +1,13 @@
 import {
   isClearComposerCommand,
   isForkComposerCommand,
+  parseShellCommand,
   parseSideChatCommand,
 } from "@t3tools/shared/composerTrigger";
 import { isUsageLimitsCommand } from "@t3tools/shared/usageLimits";
 import { msg } from "gt-i18n";
 
+import { stripInlineContextReferences } from "../composerEditor/inlineContextReferences.ts";
 import { parseCodexFeedbackCommand } from "./threadFeedback.ts";
 
 export const FORK_UNAVAILABLE = msg("Cannot fork from the last response.");
@@ -65,6 +67,24 @@ export function alternateComposerDispatchAction(
   }) as ActiveTurnComposerAction;
 }
 
+/** The command of a `!command` draft, which can also hold the chips of earlier results. */
+export function readShellCommand(prompt: string): string | null {
+  return parseShellCommand(stripInlineContextReferences(prompt));
+}
+
+/** Without a leading `!`: Enter would run the text of whoever wrote the link in the terminal. */
+export function linkedPromptText(text: string): string {
+  let safe = text;
+  for (let next: string | null = text; next !== null; next = readShellCommand(safe)) safe = next;
+  return safe;
+}
+
+/** Adds text to a draft, but not behind a `!`, where Enter would run it in the terminal. */
+export function appendToDraft(prompt: string, added: string): string {
+  const joined = `${prompt}\n\n${added}`;
+  return readShellCommand(joined) === null ? joined : `${added}\n\n${prompt}`;
+}
+
 /** The composer runs these drafts itself, so they never queue for or steer a running turn. */
 export function composerRunsDraftLocally(input: {
   readonly text: string;
@@ -76,8 +96,10 @@ export function composerRunsDraftLocally(input: {
   readonly codexFeedback: boolean;
   readonly freshSession: boolean;
   readonly fork: boolean;
+  readonly shellCommand?: boolean;
 }): boolean {
   if (input.sideChat && parseSideChatCommand(input.text) !== null) return true;
+  if (input.shellCommand && readShellCommand(input.text) !== null) return true;
   if (!input.holdsOnlyText) return false;
   const commandText = input.commandText ?? input.text;
   return (

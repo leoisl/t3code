@@ -179,6 +179,26 @@ describe("queued message file edits", () => {
     },
   );
 
+  it("keeps an edit in front of a !command result that landed meanwhile", () => {
+    const store = useComposerDraftStore.getState();
+    const result = {
+      id: "run-1",
+      threadId: threadTarget.threadId,
+      createdAt: "2026-01-01T00:00:00.000Z",
+      terminalId: "term-1",
+      terminalLabel: "$ git status",
+      lineStart: 1,
+      lineEnd: 2,
+      text: "$ git status\n[exit code 0]",
+    };
+    store.addTerminalContexts(threadTarget, [result], { atEnd: true });
+    store.setPrompt(editTarget, "Edited message");
+    expect(recoverQueuedMessageEdit(originalMessage)).toBe("kept");
+    const draft = store.getComposerDraft(threadTarget);
+    expect(draft?.prompt).toMatch(/^Edited message \[\$ git status\]\(\S+\) ?$/);
+    expect(draft?.terminalContexts).toMatchObject([result]);
+  });
+
   it("does not overwrite a separate draft when the queued run leaves", () => {
     const store = useComposerDraftStore.getState();
     store.setPrompt(threadTarget, "Separate draft");

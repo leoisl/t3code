@@ -37,7 +37,7 @@ describe("href codec", () => {
 describe("labels and reference links", () => {
   it("collects occurrences in document order with offsets, sharing a payload", () => {
     const text =
-      "See ![a.png](t3-context://v1/image/ctx_1) then [T1](t3-context://v1/terminal/ctx_2) and again [a](t3-context://v1/image/ctx_1).";
+      "See ![a.png](t3-context://v1/image/ctx_1) then this![T1](t3-context://v1/terminal/ctx_2) and again [a](t3-context://v1/image/ctx_1).";
     const occurrences = collectComposerContextReferences(text);
     expect(occurrences.map((o) => [o.kind, o.contextId, o.label, o.image])).toEqual([
       ["image", "ctx_1", "a.png", true],

@@ -514,6 +514,23 @@ function subscribeRegistry(listener: () => void): () => void {
   return () => registryListeners.delete(listener);
 }
 
+/** Resolves once no submitted dictation still waits for its transcript. */
+export async function dictatedSendsReleased(): Promise<void> {
+  const isWaiting = (session: VoiceInputSession) =>
+    sessions.has(session) && session.getSnapshot().sendPending;
+  for (const session of [...sessions.keys()].filter(isWaiting)) {
+    await new Promise<void>((resolve) => {
+      const check = () => {
+        if (isWaiting(session)) return;
+        for (const stop of stops) stop();
+        resolve();
+      };
+      const stops = [session.subscribe(check), subscribeRegistry(check)];
+      check();
+    });
+  }
+}
+
 // A raw recording and its error belong to the draft until it finishes or is dismissed.
 function activeRecording() {
   for (const session of sessions.keys()) {

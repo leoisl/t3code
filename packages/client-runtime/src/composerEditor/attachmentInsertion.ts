@@ -1,5 +1,5 @@
 import type { Editor, EditorEvents } from "@tiptap/core";
-import { Selection } from "@tiptap/pm/state";
+import { AllSelection, Selection, TextSelection } from "@tiptap/pm/state";
 import {
   flatToMarkdown,
   flatToPm,
@@ -18,12 +18,18 @@ import { markAsClipboardEdit } from "./undoGrouping.ts";
 const INSERTION_ORDER_META = "composerAttachmentInsertionOrder";
 let nextInsertionOrder = 0;
 
-export function captureComposerAttachmentInsertion(editor: Editor, readDraftKey: () => string) {
+export function captureComposerAttachmentInsertion(
+  editor: Editor,
+  readDraftKey: () => string,
+  atEnd = false,
+) {
   const order = nextInsertionOrder++;
   const draftKey = readDraftKey();
-  let { from, to } = editor.state.selection;
+  const { doc: capturedDoc, selection } = editor.state;
+  let from = atEnd ? Selection.atEnd(capturedDoc).to : selection.from;
+  let to = atEnd ? from : selection.to;
   let lost = false;
-  let doc = editor.state.doc;
+  let doc = capturedDoc;
   // Switching threads swaps the draft without a transaction, so positions follow only this
   // draft's edits and carry across a swap back through its unchanged Markdown.
   const followDraft = (current: typeof doc) => {
@@ -84,6 +90,7 @@ export function captureComposerAttachmentInsertion(editor: Editor, readDraftKey:
       const { parent } = editor.state.doc.resolve(from);
       const acceptsReference =
         !parent.isTextblock || parent.type.contentMatch.matchType(nodeType) !== null;
+      if (atEnd && !acceptsReference) return false;
       // Inside shown Markdown source, keep the reference in the source so its delimiters still pair.
       const sourceMarks = editor.state.doc
         .resolve(from)
@@ -106,7 +113,15 @@ export function captureComposerAttachmentInsertion(editor: Editor, readDraftKey:
       if (parent.isTextblock && acceptsReference && edit.text.startsWith("\n")) tr.split(from);
       tr.replaceWith(tr.mapping.map(from), tr.mapping.map(replaceEnd), content);
       const end = tr.mapping.map(replaceEnd, 1);
-      if (editor.state.selection.from === from && editor.state.selection.to === to) {
+      if (atEnd && map.value !== "") {
+        // What is being typed or replaced stays in front of the reference, all of it after Ctrl+A.
+        const { selection } = editor.state;
+        tr.setSelection(
+          selection instanceof AllSelection
+            ? TextSelection.between(tr.doc.resolve(0), tr.doc.resolve(from))
+            : Selection.fromJSON(tr.doc, selection.toJSON()),
+        );
+      } else if (editor.state.selection.from === from && editor.state.selection.to === to) {
         tr.setSelection(Selection.near(tr.doc.resolve(end), -1));
       }
       editor.view.dispatch(

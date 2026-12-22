@@ -1,6 +1,11 @@
 import { expect, it } from "vite-plus/test";
 
-import { compactionBlocksSteering, composerRunsDraftLocally } from "./composerDispatch.ts";
+import {
+  appendToDraft,
+  compactionBlocksSteering,
+  composerRunsDraftLocally,
+  readShellCommand,
+} from "./composerDispatch.ts";
 
 it("blocks steering for explicit compaction, and for automatic compaction unless the provider takes steers then", () => {
   const during = (
@@ -64,12 +69,22 @@ it("treats only the commands the composer runs itself as local", () => {
     codexFeedback: true,
     freshSession: true,
     fork: true,
+    shellCommand: true,
   };
-  for (const text of ["/btw why?", "/usage-limits", "/feedback slow", "/clear", "/fork"]) {
+  for (const text of ["/btw why?", "/usage-limits", "/feedback slow", "/clear", "/fork", "!ls"]) {
     expect(composerRunsDraftLocally({ ...all, text })).toBe(true);
     expect(composerRunsDraftLocally({ ...none, text })).toBe(false);
   }
   expect(composerRunsDraftLocally({ ...all, text: "fix the bug" })).toBe(false);
   expect(composerRunsDraftLocally({ ...all, holdsOnlyText: false, text: "/clear" })).toBe(false);
   expect(composerRunsDraftLocally({ ...all, holdsOnlyText: false, text: "/side why?" })).toBe(true);
+});
+
+it("never adds text to a draft where a ! would run it", () => {
+  const chip = "[$ ls](t3-context://v1/terminal/terminal_1)";
+  expect(readShellCommand(`!${chip} git diff`)).toBe("git diff");
+  expect(appendToDraft("why this?", "Fix it.")).toBe("why this?\n\nFix it.");
+  for (const draft of ["!", "!npm inst", `${chip} !true`, `!${chip} true`]) {
+    expect(readShellCommand(appendToDraft(draft, "Fix it."))).toBeNull();
+  }
 });

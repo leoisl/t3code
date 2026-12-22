@@ -3,7 +3,7 @@ import { TerminalIcon } from "lucide-react";
 
 import type { ContextPresentationCapability } from "../contextPresentationRegistry";
 import { ContextChipPopover, ContextChipShell } from "../contextChipParts";
-import { terminalContextDisplayLabel } from "~/lib/terminalContext";
+import { isShellCommandResult, terminalContextDisplayLabel } from "~/lib/terminalContext";
 
 interface TerminalContextInlineChipProps {
   terminalLabel: string;
@@ -34,11 +34,13 @@ export function TerminalContextInlineChip(props: TerminalContextInlineChipProps)
             <span className="min-w-0 truncate text-sm font-medium text-foreground">
               {terminalLabel}
             </span>
-            <span className="ml-auto shrink-0 text-secondary-label text-xs">
-              {lineStart === lineEnd
-                ? gt`Line ${{ lineStart }}`
-                : gt`Lines ${{ lineStart }}–${{ lineEnd }}`}
-            </span>
+            {isShellCommandResult(props) ? null : (
+              <span className="ml-auto shrink-0 text-secondary-label text-xs">
+                {lineStart === lineEnd
+                  ? gt`Line ${{ lineStart }}`
+                  : gt`Lines ${{ lineStart }}–${{ lineEnd }}`}
+              </span>
+            )}
           </div>
           <pre
             className="max-h-80 overflow-auto whitespace-pre bg-muted p-3 font-mono text-foreground text-xs leading-relaxed outline-none [tab-size:4] focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"

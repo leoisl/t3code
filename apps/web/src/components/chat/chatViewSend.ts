@@ -16,6 +16,7 @@ import {
   squashAtomCommandFailure,
   type AtomCommandResult,
 } from "@t3tools/client-runtime/state/runtime";
+import { appendToDraft } from "@t3tools/client-runtime/state/composer-dispatch";
 import { readLocalApi } from "../../localApi";
 import {
   getUploadedAttachments,
@@ -351,7 +352,7 @@ export async function rewindToMessage(input: {
       restoredPrompt.length === 0
         ? currentPrompt
         : currentPrompt.length > 0
-          ? `${currentPrompt}\n\n${restoredPrompt}`
+          ? appendToDraft(currentPrompt, restoredPrompt)
           : restoredPrompt;
     store.setPrompt(draftTarget, nextPrompt);
     // The restored prompt already carries the chips; these add only their records.
@@ -404,7 +405,7 @@ export function restoreComposerDraft(
   const images = snapshot.images.map(cloneComposerImageForRetry);
   store.setPrompt(
     draftTarget,
-    current?.prompt.trim() ? `${current.prompt}\n\n${snapshot.draftText}` : snapshot.draftText,
+    current?.prompt.trim() ? appendToDraft(current.prompt, snapshot.draftText) : snapshot.draftText,
   );
   store.setReplyTo(draftTarget, current?.replyTo ?? snapshot.replyTo);
   store.addImages(draftTarget, images);

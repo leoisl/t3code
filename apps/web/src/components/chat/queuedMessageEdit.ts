@@ -19,6 +19,8 @@ import {
   type ComposerImageAttachment,
   type ComposerThreadTarget,
 } from "../../composerDraftStore";
+import { isShellCommandResult } from "../../lib/terminalContext";
+import { toKindScopedComposerContextId } from "@t3tools/shared/composerContextReferences";
 import { getMessages, msg } from "gt-react";
 
 import { movePendingKeys } from "./pendingKeys";
@@ -118,6 +120,18 @@ export function recoverQueuedMessageEdit(input: {
     : undefined;
   const modelChanged =
     modelSelection !== undefined && !Equal.equals(modelSelection, input.originalModelSelection);
+  const threadDraft = store.getComposerDraft(input.threadTarget);
+  // Results of `!commands` that ended during the edit go behind it instead of taking its place.
+  const results = threadDraft?.terminalContexts.filter(isShellCommandResult) ?? [];
+  const threadDraftWithoutResults = threadDraft && {
+    ...threadDraft,
+    prompt: results.reduce(
+      (prompt, { id }) =>
+        removeInlineContextReference(prompt, toKindScopedComposerContextId("terminal", id)).prompt,
+      threadDraft.prompt,
+    ),
+    terminalContexts: threadDraft.terminalContexts.filter((entry) => !isShellCommandResult(entry)),
+  };
   const recovery = resolveQueuedEditExit({
     editChanged:
       modelChanged ||
@@ -128,7 +142,7 @@ export function recoverQueuedMessageEdit(input: {
     // A cleared edit has nothing to put back, so it can only be discarded.
     threadDraftEmpty:
       composerDraftHasUserContent(recoveredDraft) &&
-      !composerDraftHasUserContent(store.getComposerDraft(input.threadTarget)),
+      !composerDraftHasUserContent(threadDraftWithoutResults),
   });
   // Keys can join an occupied draft without copying the original queued message back into it.
   const movedKeys = movePendingKeys(
@@ -139,7 +153,9 @@ export function recoverQueuedMessageEdit(input: {
     if (draft && strippedPrompt !== undefined && strippedPrompt !== draft.prompt) {
       store.setPrompt(input.editTarget, strippedPrompt);
     }
+    for (const { id } of results) store.removeTerminalContext(input.threadTarget, id);
     store.moveComposerContent(input.editTarget, input.threadTarget);
+    store.addTerminalContexts(input.threadTarget, results, { insertAtCaret: false });
     if (modelChanged)
       store.setModelSelection(input.threadTarget, modelSelection, {
         explicit: true,

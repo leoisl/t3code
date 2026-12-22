@@ -264,14 +264,12 @@ describe("parseShellCommand", () => {
 
   it.each([
     "!",
-    " !\n",
-    "git status",
     "Run !git status",
     "![shot.png](t3-context://v1/image/image_1) what is this?",
     "![](a.png)",
-    "![a [b] c](https://example.com/a.png)",
+    "![a [b [c]] `]` \\] d](a.png)",
     "![logo][ref]",
-    "![a \\] b](a.png)",
+    "![logo]\n\n[logo]: a.png",
   ])("leaves %j an ordinary message", (draft) => {
     expect(parseShellCommand(draft)).toBeNull();
   });

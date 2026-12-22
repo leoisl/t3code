@@ -5,6 +5,7 @@ import {
   resolvePullRequestReviewAnchor,
 } from "@t3tools/shared/pullRequestAnchor";
 import { stripInlineContextReferences } from "@t3tools/client-runtime/composer-editor/inline-context-references";
+import { appendToDraft } from "@t3tools/client-runtime/state/composer-dispatch";
 import type { PullRequestDetailTab } from "~/rightPanelStore";
 import type { Nodes } from "hast";
 import { GITHUB_ALERT_MARKER } from "@t3tools/shared/markdownGithubAlerts";
@@ -1150,7 +1151,7 @@ export function appendHandoff(
         ? existing.prompt
         : kept.length === 0
           ? added
-          : `${kept}\n\n${added}`,
+          : appendToDraft(kept, added),
     // Same-id chips take the newer copy, so a re-fixed thread carries its latest replies.
     reviewComments: [
       ...existing.reviewComments.map((comment) => {

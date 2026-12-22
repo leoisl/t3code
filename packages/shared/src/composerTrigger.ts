@@ -1,3 +1,4 @@
+import { markdownLinkExclusionRanges } from "./composerContextReferences.ts";
 import { parseMarkdownFileLink, SCRIPT_PUNCTUATION } from "./markdownLinks.ts";
 import { trimMessageText } from "./model.ts";
 
@@ -260,12 +261,13 @@ export function parseSideChatCommand(text: string): { prompt: string } | null {
   return match ? { prompt: trimMessageText(match[1] ?? "") } : null;
 }
 
-// `![alt](…` or `![alt][…`, where the alt text may itself hold one level of brackets.
-const LEADING_MARKDOWN_IMAGE = /^!\[(?:\\.|[^[\]\\]|\[(?:\\.|[^\]\\])*\])*\][([]/s;
-
 /** The command of a `!command` message, which runs in the thread's terminal instead of sending. */
 export function parseShellCommand(text: string): string | null {
   const trimmed = text.trim();
-  if (!trimmed.startsWith("!") || LEADING_MARKDOWN_IMAGE.test(trimmed)) return null;
-  return trimmed.slice(1).trim() || null;
+  if (!trimmed.startsWith("!")) return null;
+  const opensWithImage =
+    /^!\[[^\]]*\][([]/.test(trimmed) ||
+    (trimmed.startsWith("![") &&
+      markdownLinkExclusionRanges(trimmed).some(({ start }) => start === 0));
+  return opensWithImage ? null : trimmed.slice(1).trim() || null;
 }

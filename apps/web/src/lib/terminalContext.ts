@@ -63,7 +63,7 @@ function formatTerminalContextRange(selection: { lineStart: number; lineEnd: num
 
 /** A `!command` result, labeled `$ command`. It holds the whole run, so it shows no line range. */
 export function isShellCommandResult(context: { terminalLabel: string }): boolean {
-  return context.terminalLabel.startsWith("$ ");
+  return /^\$( |$)/.test(context.terminalLabel);
 }
 
 export function formatTerminalContextLabel(selection: {
@@ -71,7 +71,8 @@ export function formatTerminalContextLabel(selection: {
   lineStart: number;
   lineEnd: number;
 }): string {
-  if (isShellCommandResult(selection)) return selection.terminalLabel;
+  // A backtick would pair up with one in the message and hide the chip once it is sent.
+  if (isShellCommandResult(selection)) return selection.terminalLabel.replaceAll("`", "'");
   return `${selection.terminalLabel} ${formatTerminalContextRange(selection)}`;
 }
 

@@ -264,7 +264,7 @@ import { COLLAPSED_SIDEBAR_TITLEBAR_INSET_CLASS } from "~/workspaceTitlebar";
 import { toastManager } from "./ui/toast";
 import { projectScriptIdFromCommand } from "~/projectScripts";
 import { newMessageId } from "~/lib/utils";
-import { readShellCommand, type RunComposerCommand } from "~/lib/shellCommand";
+import type { RunComposerCommand } from "~/lib/shellCommand";
 import {
   isInSideChatPane,
   resolveThreadOpenRoute,
@@ -313,7 +313,7 @@ import {
   useComposerDraftStore,
   DraftId,
 } from "../composerDraftStore";
-import { type TerminalContextDraft } from "../lib/terminalContext";
+import { isShellCommandResult, type TerminalContextDraft } from "../lib/terminalContext";
 import { collectInlineContextIds } from "@t3tools/client-runtime/composer-editor/inline-context-references";
 import { selectThreadTerminalUiState, useTerminalUiStateStore } from "../terminalUiStateStore";
 import { useKnownTerminalSessions, useThreadRunningTerminalIds } from "../state/terminalSessions";
@@ -328,7 +328,10 @@ import {
 } from "../state/server";
 import { holdBrowserTraceUploads } from "../state/browserTraceUpload";
 import { hostEnvironmentIdAtom } from "../state/primaryEnvironment";
-import { FORK_UNAVAILABLE } from "@t3tools/client-runtime/state/composer-dispatch";
+import {
+  FORK_UNAVAILABLE,
+  readShellCommand,
+} from "@t3tools/client-runtime/state/composer-dispatch";
 import { environmentThreadDetails, threadEnvironment } from "../state/threads";
 import {
   resolveProviderMentionSkillsForCwd,
@@ -3897,8 +3900,10 @@ export default function ChatView(props: ChatViewProps) {
     ) : null;
   const resendAfterWorkLocally = () => {
     setWorkLocallyResendDraftId(null);
-    // A `!command` typed during the setup waits for its own Enter.
-    if (readShellCommand(promptRef.current) === null) void onComposerSendStable();
+    // A `!command` typed during the setup waits for its own Enter, as does its unseen output.
+    const results = composerTerminalContextsRef.current.filter(isShellCommandResult);
+    if (readShellCommand(promptRef.current) === null && results.length === 0)
+      void onComposerSendStable();
   };
   const resendAfterWorkLocallyStable = useStableCallback(resendAfterWorkLocally);
   const workLocallyResendReady =

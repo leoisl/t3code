@@ -193,4 +193,16 @@ describe("withdrawDisplacedCustomAnswerFromPrompt", () => {
       withdrawDisplacedCustomAnswerFromPrompt(between, "first answer", ["second answer"]),
     ).toBe("draft\n\nsecond answer");
   });
+
+  it("never leaves an answer behind a `!`, where Enter would run it", () => {
+    const front = carryDisplacedCustomAnswerIntoPrompt("!git push", "first answer");
+    expect(front).toBe("first answer\n\n!git push");
+    expect(withdrawDisplacedCustomAnswerFromPrompt(front, "first answer")).toBe("!git push");
+
+    const both = carryDisplacedCustomAnswerIntoPrompt(front, "second answer");
+    expect(withdrawDisplacedCustomAnswerFromPrompt(both, "second answer")).toBe(front);
+    expect(withdrawDisplacedCustomAnswerFromPrompt(both, "first answer", ["second answer"])).toBe(
+      "second answer\n\n!git push",
+    );
+  });
 });

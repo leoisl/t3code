@@ -14,6 +14,7 @@ import {
   pickPromptLinkPullRequestThread,
   resolvePromptLinkModelSelection,
 } from "@t3tools/client-runtime/prompt-links";
+import { linkedPromptText } from "@t3tools/client-runtime/state/composer-dispatch";
 import {
   isAtomCommandInterrupted,
   squashAtomCommandFailure,
@@ -56,7 +57,7 @@ import { SidebarInset } from "../ui/sidebar";
 import { stackedThreadToast, toastManager } from "../ui/toast";
 import { suggestAppAccessForRemote } from "../sourceControlAppAccessToast";
 import { WorkspacePageHeader } from "../WorkspacePageHeader";
-import { linkedPromptText, placeLinkedPrompt, warnAboutHiddenCharacters } from "./linkedPrompt";
+import { placeLinkedPrompt, warnAboutHiddenCharacters } from "./linkedPrompt";
 
 type LinkState =
   | { readonly status: "opening" }
@@ -445,7 +446,7 @@ function PullRequestLinkCheckout({
           openedLinkKeys.add(locationKey);
           const result = await startHandoff(
             "prompt-link",
-            link.prompt === null ? null : { prompt: linkedPromptText(link.prompt) },
+            link.prompt === null ? null : { prompt: linkedPromptText(link.prompt.text) },
           );
           if (result === "failed") openedLinkKeys.delete(locationKey);
         }}

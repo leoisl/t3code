@@ -9082,6 +9082,8 @@
   "de1be67854b45646": "Ogiltigt kortkommando.",
   "d8c1d99f74954d77": "Ingen miljö är vald.",
   "68a71b09cb86bb87": "Den här anslutningen kan inte starta om resursövervakaren.",
+  "fed1640301ea2a80": "Kommandot är inte bekräftat",
+  "e76ef269a99ec175": "Terminalen rapporterade inte att det startade. Kontrollera där innan du kör det igen.",
   "1a7617a039b685ae": ["Stäng terminalen ”", ["label"], "”?"],
   "6d38a02add68cecc": "Det här stoppar den körande processen och rensar dess historik.",
   "856b41668d12d886": [
@@ -13183,6 +13185,7 @@
   "c3d8d2c3bec5635f": "Konfigurera",
   "5efc72c86adec3f5": "Den här anslutningen kan inte styra terminaler.",
   "91eddbece3751315": "Kommandon kräver zsh eller bash, och den här datorn kör Windows.",
+  "972f92d8eb5c7552": "Ta bort bilagorna, fillänkarna och kontexten och skicka sedan igen.",
   "441292fac46ad155": "Den här anslutningen kan inte hantera agenter.",
   "ee4d104c54e60bd3": "Agenter",
   "179565d65b7426ab": "Lägg till fler agenter",

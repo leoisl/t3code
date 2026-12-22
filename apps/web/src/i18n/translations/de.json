@@ -9221,6 +9221,8 @@
   "de1be67854b45646": "Ungültiges Tastenkürzel.",
   "d8c1d99f74954d77": "Keine Umgebung ausgewählt.",
   "68a71b09cb86bb87": "Diese Verbindung kann den Ressourcenmonitor nicht neu starten.",
+  "fed1640301ea2a80": "Befehl nicht bestätigt",
+  "e76ef269a99ec175": "Das Terminal hat den Start nicht gemeldet. Sieh dort nach, bevor du ihn erneut ausführst.",
   "1a7617a039b685ae": ["Terminal „", ["label"], "“ schließen?"],
   "6d38a02add68cecc": "Dadurch wird der laufende Prozess gestoppt und sein Verlauf gelöscht.",
   "856b41668d12d886": [
@@ -13388,6 +13390,7 @@
   "c3d8d2c3bec5635f": "Einrichten",
   "5efc72c86adec3f5": "Diese Verbindung kann keine Terminals steuern.",
   "91eddbece3751315": "Befehle brauchen zsh oder bash, und auf diesem Rechner läuft Windows.",
+  "972f92d8eb5c7552": "Entferne die Anhänge, Dateilinks und den Kontext und sende dann erneut.",
   "441292fac46ad155": "Diese Verbindung kann keine Agenten verwalten.",
   "ee4d104c54e60bd3": "Agenten",
   "179565d65b7426ab": "Weitere Agenten hinzufügen",

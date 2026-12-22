@@ -10100,6 +10100,8 @@
   "de1be67854b45646": "Nieprawidłowy skrót klawiszowy.",
   "d8c1d99f74954d77": "Nie wybrano środowiska.",
   "68a71b09cb86bb87": "To połączenie nie może ponownie uruchomić monitora zasobów.",
+  "fed1640301ea2a80": "Nie potwierdzono polecenia",
+  "e76ef269a99ec175": "Terminal nie zgłosił jego uruchomienia. Sprawdź to w terminalu, zanim uruchomisz je ponownie.",
   "1a7617a039b685ae": ["Zamknąć terminal \\\"", ["label"], "\\\"?"],
   "6d38a02add68cecc": "To zatrzyma uruchomiony proces i wyczyści jego historię.",
   "856b41668d12d886": [
@@ -14359,6 +14361,7 @@
   "c3d8d2c3bec5635f": "Skonfiguruj",
   "5efc72c86adec3f5": "To połączenie nie może sterować terminalami.",
   "91eddbece3751315": "Polecenia wymagają zsh lub bash, a ten komputer działa w systemie Windows.",
+  "972f92d8eb5c7552": "Usuń załączniki, linki do plików i kontekst, a potem wyślij ponownie.",
   "441292fac46ad155": "To połączenie nie może zarządzać agentami.",
   "ee4d104c54e60bd3": "Agenci",
   "179565d65b7426ab": "Dodaj więcej agentów",

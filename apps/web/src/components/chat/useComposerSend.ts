@@ -101,7 +101,7 @@ import {
   useComposerDraftStore,
   DraftId,
 } from "../../composerDraftStore";
-import { readShellCommand, type RunComposerCommand } from "../../lib/shellCommand";
+import { type RunComposerCommand, reportUnconfirmedCommand } from "../../lib/shellCommand";
 import { isShellCommandResult, type TerminalContextDraft } from "../../lib/terminalContext";
 import { keepWaitingTerminalFocus } from "../../lib/terminalFocus";
 import {
@@ -136,6 +136,7 @@ import { useMultipleModelSend } from "./useMultipleModelSend";
 import type { SideChatMessage } from "./useSideChat";
 import {
   FORK_UNAVAILABLE,
+  readShellCommand,
   type ComposerDispatchMode,
   type ForkLatest,
 } from "@t3tools/client-runtime/state/composer-dispatch";
@@ -253,14 +254,7 @@ function shellCommandDraftHasOtherContent(target: ComposerThreadTarget) {
   );
 }
 
-// Out here, so that a command that runs for hours does not keep the render it came from in memory.
-const composerFocuser =
-  (composerRef: ComposerHandleRef, shownKeyRef: { readonly current: string | null }, key: string) =>
-  () => {
-    if (shownKeyRef.current === key) composerRef.current?.focusAtEnd();
-  };
-
-// Threads whose `!command` has not reached its terminal yet, so a second Enter does not repeat it.
+// Each `!command` that has not reached its terminal yet, so a second Enter does not repeat it.
 const startingShellCommands = new Set<string>();
 
 type PendingThreadRequests = ReturnType<typeof usePendingThreadRequests>;
@@ -530,18 +524,18 @@ export function useComposerSend(input: ComposerSendInput) {
     if (config?.environment.platform.os === "windows")
       return refuse(m(msg("Commands need zsh or bash, and this machine runs Windows.")));
     if (shellCommandDraftHasOtherContent(composerDraftTarget))
-      return refuse(m(msg("Remove the attachments and context, then send it again.")));
-    const isCurrentRouteThread = () => currentRouteThreadKeyRef.current === routeThreadKey;
+      return refuse(m(msg("Remove the attachments, file links and context, then send it again.")));
     // A dictated draft can arrive here after the user opened another thread, with its own terminals.
-    if (!runComposerCommand || !isCurrentRouteThread())
+    if (!runComposerCommand || currentRouteThreadKeyRef.current !== routeThreadKey)
       return refuse(m(msg("Terminal drawer is unavailable")));
-    if (startingShellCommands.has(routeThreadKey)) return;
-    startingShellCommands.add(routeThreadKey);
+    const starting = `${routeThreadKey}\u0000${command}`;
+    if (startingShellCommands.has(starting)) return;
+    startingShellCommands.add(starting);
     const failure = await runComposerCommand({
       command,
       draftTarget: composerDraftTarget,
-      focusComposer: composerFocuser(composerRef, currentRouteThreadKeyRef, routeThreadKey),
-    }).finally(() => startingShellCommands.delete(routeThreadKey));
+    }).finally(() => startingShellCommands.delete(starting));
+    if (failure === undefined) return reportUnconfirmedCommand();
     if (failure !== null) return refuse(failure);
     const target = resolveLiveComposerDraftTarget(composerDraftTarget);
     const { clearComposerPromptAndImages, getComposerDraft } = useComposerDraftStore.getState();
@@ -549,7 +543,9 @@ export function useComposerSend(input: ComposerSendInput) {
     if (!target || readShellCommand(getComposerDraft(target)?.prompt ?? "") !== command) return;
     if (shellCommandDraftHasOtherContent(target)) return;
     keepWaitingTerminalFocus(() => clearComposerPromptAndImages(target));
-    if (isCurrentRouteThread()) composerRef.current?.resetCursorState({ cursor: Infinity });
+    // By now the composer can show another thread, a queued message or a question.
+    if (composerRef.current?.getAttachmentTargetKey() === composerTargetKey(target))
+      composerRef.current.resetCursorState({ cursor: Infinity });
   };
 
   const onSend = async (

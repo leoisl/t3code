@@ -376,9 +376,8 @@ describe("shell commands run for the composer", () => {
     shellCommandTranscript({ terminalText, command, token, maxChars });
 
   it.each([
-    ["true", "$ true\n[exit code 0]"],
     ["exit 3", "$ exit 3\n[exit code 3]"],
-    ["echo 'it'\\''s' # done", "$ echo 'it'\\''s' # done\nit's\n[exit code 0]"],
+    ["2>&1 echo 'it'\\''s' # done", "$ 2>&1 echo 'it'\\''s' # done\nit's\n[exit code 0]"],
     ['echo "hi!" "\\$HOME" \\\\n', '$ echo "hi!" "\\$HOME" \\\\n\nhi! $HOME \\n\n[exit code 0]'],
     ["cat <<'EOF'\n\t$x `y`\nEOF", "$ cat <<'EOF'\n\t$x `y`\nEOF\n        $x `y`\n[exit code 0]"],
     [`echo ${"é1".repeat(400)}`, `$ echo ${"é1".repeat(400)}\n${"é1".repeat(400)}\n[exit code 0]`],
@@ -390,11 +389,14 @@ describe("shell commands run for the composer", () => {
     expect(read(`~ % ${typed}\r\n${stdout}~ % `, command)).toBe(transcript);
   });
 
-  it("waits for the whole end marker, however the output is split", () => {
+  it("waits for each whole marker, however the output is split", () => {
     const output = `${start}a\r\n${end}`;
-    for (let cut = 0; cut < output.length; cut += 1) expect(read(output.slice(0, cut))).toBeNull();
+    for (let cut = 0; cut < output.length; cut += 1)
+      expect(read(output.slice(0, cut))).toBe(cut < start.length ? undefined : null);
     expect(read(output)).toBe("$ ls\na\n[exit code 0]");
-    expect(read(output.replaceAll(token, "ffffffff"))).toBeNull();
+    expect(read(output.replaceAll(token, "ffffffff"))).toBeUndefined();
+    // Back at the prompt without an exit code: Ctrl+Z paused it. What `fg` prints later stays out.
+    expect(read(`${start}a\r\n^Z\u001b]133;D;${token}\u0007$ fg\r\n${end}`)).toBe("");
   });
 
   it("drops colors and keeps the final state of a redrawn line", () => {

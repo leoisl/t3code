@@ -26,6 +26,7 @@ import {
   bindAudioGrant,
   pendingCloudAudioChoice,
 } from "./voiceConsent";
+import { dictatedSendsReleased } from "./voiceInputSession";
 import { writeBrowserClientSettings } from "../clientPersistenceStorage";
 
 const mocks = vi.hoisted(() => ({
@@ -782,6 +783,19 @@ it("delivers a queued submission for a persistent draft after switching owners",
   await vi.waitFor(() => expect(submit).toHaveBeenCalledExactlyOnceWith("dictated"));
   expect(staleSubmit).not.toHaveBeenCalled();
   expect(mocks.storedDraft).toBe("dictated");
+});
+
+it("releases a `!command` result only after a queued submission took its text", async () => {
+  setup({ destination: "env-a" });
+  const order: string[] = [];
+  await using _screen = await render(<Probe persistent />);
+  await act(() => mocks.voice.start());
+  await act(async () => {
+    mocks.voice.submitAfterDictation(() => order.push("sent"));
+    await dictatedSendsReleased();
+    order.push("released");
+  });
+  expect(order).toEqual(["sent", "released"]);
 });
 
 it("cancels a persistent recording immediately on owner switch when the stored draft is gone", async () => {

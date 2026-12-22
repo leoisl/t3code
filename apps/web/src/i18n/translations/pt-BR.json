@@ -9166,6 +9166,8 @@
   "de1be67854b45646": "Atalho de teclado inválido.",
   "d8c1d99f74954d77": "Nenhum ambiente selecionado.",
   "68a71b09cb86bb87": "Esta conexão não pode reiniciar o monitor de recursos.",
+  "fed1640301ea2a80": "Comando não confirmado",
+  "e76ef269a99ec175": "O terminal não informou que ele foi iniciado. Verifique no terminal antes de executá-lo novamente.",
   "1a7617a039b685ae": ["Fechar o terminal \"", ["label"], "\"?"],
   "6d38a02add68cecc": "Isso encerra o processo em execução e apaga o histórico dele.",
   "856b41668d12d886": [
@@ -13282,6 +13284,7 @@
   "c3d8d2c3bec5635f": "Configurar",
   "5efc72c86adec3f5": "Esta conexão não pode controlar terminais.",
   "91eddbece3751315": "Os comandos precisam do zsh ou do bash, e esta máquina usa Windows.",
+  "972f92d8eb5c7552": "Remova os anexos, os links de arquivos e o contexto e envie novamente.",
   "441292fac46ad155": "Esta conexão não pode gerenciar agentes.",
   "ee4d104c54e60bd3": "Agentes",
   "179565d65b7426ab": "Adicionar mais agentes",

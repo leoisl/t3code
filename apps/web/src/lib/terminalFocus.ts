@@ -261,22 +261,19 @@ export function keepWaitingTerminalFocus(update: () => void): void {
     pendingFocus = focusMountedTarget(waiting.threadKey, waiting.terminalId) ? null : waiting;
 }
 
-/** Calls `focusNext` if a terminal whose work is done holds the focus, or was about to get it. */
-export function releaseTerminalFocus(
-  threadRef: ScopedThreadRef,
-  terminalId: string,
-  focusNext: () => void,
-): void {
+/** Whether a terminal that is done has the focus, or was about to get it and now will not. */
+export function releaseTerminalFocus(threadRef: ScopedThreadRef, terminalId: string): boolean {
   const threadKey = scopedThreadKey(threadRef);
-  const waiting = isPending(threadKey, terminalId);
-  if (waiting) pendingFocus = null;
-  const focused = Array.from(focusTargets).some(
+  if (isPending(threadKey, terminalId)) {
+    pendingFocus = null;
+    return true;
+  }
+  return Array.from(focusTargets).some(
     ({ element, ...target }) =>
       target.terminalId === terminalId &&
       scopedThreadKey(target.threadRef) === threadKey &&
       element?.contains(element.ownerDocument.activeElement) === true,
   );
-  if (waiting || focused) focusNext();
 }
 
 function cancelTerminalFocus(threadRef: ScopedThreadRef): void {

@@ -9128,6 +9128,8 @@
   "de1be67854b45646": "Atajo de teclado no válido.",
   "d8c1d99f74954d77": "No hay ningún entorno seleccionado.",
   "68a71b09cb86bb87": "Esta conexión no puede reiniciar el monitor de recursos.",
+  "fed1640301ea2a80": "Comando sin confirmar",
+  "e76ef269a99ec175": "La terminal no informó de que se iniciara. Compruébalo allí antes de volver a ejecutarlo.",
   "1a7617a039b685ae": ["¿Cerrar la terminal \"", ["label"], "\"?"],
   "6d38a02add68cecc": "Esto detiene el proceso en ejecución y borra su historial.",
   "856b41668d12d886": [
@@ -13240,6 +13242,7 @@
   "c3d8d2c3bec5635f": "Configurar",
   "5efc72c86adec3f5": "Esta conexión no puede controlar terminales.",
   "91eddbece3751315": "Los comandos necesitan zsh o bash, y esta máquina usa Windows.",
+  "972f92d8eb5c7552": "Quita los adjuntos, los enlaces a archivos y el contexto, y vuelve a enviarlo.",
   "441292fac46ad155": "Esta conexión no puede gestionar agentes.",
   "ee4d104c54e60bd3": "Agentes",
   "179565d65b7426ab": "Añadir más agentes",

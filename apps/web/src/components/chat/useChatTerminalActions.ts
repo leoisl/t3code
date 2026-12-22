@@ -43,7 +43,8 @@ import { confirmTerminalClose } from "../../lib/terminalCloseConfirm";
 import { findReusableProjectScriptTerminal } from "../../lib/projectScriptTerminal";
 import { closingTerminalIds } from "../terminal/closingTerminals";
 import {
-  isShellCommandStarting,
+  isTerminalStarting,
+  markTerminalStart,
   type RunComposerCommand,
   watchShellCommand,
 } from "../../lib/shellCommand";
@@ -224,11 +225,17 @@ export function useChatTerminalActions(input: ChatTerminalActionsInput) {
       preferNewTerminal?: boolean;
       rememberAsLastInvoked?: boolean;
       shellHistory?: "preserve" | "suppress";
+      /** Passes over a terminal that something else is just starting in. */
+      skipStartingTerminals?: boolean;
       /** Takes the reason instead of the thread's error banner. */
       onFailure?: (reason: string) => void;
     },
-  ): Promise<string | undefined> => {
-    if (!hasTerminalWriteAccess() || !activeThreadId || !activeProject || !activeThread) return;
+  ) => {
+    const reportUnavailable = () => options?.onFailure?.(m(msg("Terminal drawer is unavailable")));
+    if (!hasTerminalWriteAccess() || !activeThreadId || !activeProject || !activeThread) {
+      reportUnavailable();
+      return;
+    }
     if (options?.rememberAsLastInvoked !== false) {
       setLastInvokedScriptByProjectId((current) => {
         if (current[activeProject.id] === script.id) return current;
@@ -247,7 +254,11 @@ export function useChatTerminalActions(input: ChatTerminalActionsInput) {
             // another window started; the helper drops panel-owned and setup-script shells.
             drawerTerminalIds: [
               ...new Set([...terminalUiState.terminalIds, ...activeServerOrderedTerminalIds]),
-            ].filter((id) => !activeThreadRef || !isShellCommandStarting(activeThreadRef, id)),
+            ].filter(
+              (id) =>
+                !activeThreadRef ||
+                !isTerminalStarting(activeThreadRef, id, !options?.skipStartingTerminals),
+            ),
             activeTerminalId: terminalUiState.activeTerminalId,
             panelTerminalIds,
             runningTerminalIds,
@@ -278,8 +289,12 @@ export function useChatTerminalActions(input: ChatTerminalActionsInput) {
       stopOnSettle: script.stopOnSettle ?? false,
       ...(options?.env ? { extraEnv: options.env } : {}),
     });
-    if (!launched) return;
+    if (!launched) {
+      reportUnavailable();
+      return;
+    }
     const targetTerminalId = launched.terminalId;
+    markTerminalStart(activeThreadRef, targetTerminalId);
     focusTerminal(activeThreadRef, targetTerminalId);
     const reportFailure = (error?: unknown) =>
       (options?.onFailure ?? ((reason: string) => setThreadError(activeThreadId, reason)))(
@@ -301,6 +316,7 @@ export function useChatTerminalActions(input: ChatTerminalActionsInput) {
       // By now another thread, with its own terminals, can be on screen.
       activeThreadRef,
     );
+    markTerminalStart(activeThreadRef, targetTerminalId);
     if (!writeResult) return;
     if (writeResult._tag === "Failure") {
       if (!isAtomCommandInterrupted(writeResult))
@@ -360,11 +376,11 @@ export function useChatTerminalActions(input: ChatTerminalActionsInput) {
       {
         rememberAsLastInvoked: false,
         shellHistory: "preserve",
+        skipStartingTerminals: true,
         onFailure: (reason) => failures.push(reason),
       },
     );
-    if (!activeThreadRef || terminalId === undefined)
-      return failures[0] ?? m(msg("Terminal drawer is unavailable"));
+    if (!activeThreadRef || terminalId === undefined) return failures[0];
     void watchShellCommand({ ...run, threadRef: activeThreadRef, terminalId, token });
     return null;
   };

@@ -38,7 +38,7 @@ Opening a link on `app.t3.codes` asks whether to use the desktop/mobile app, the
 
 T3 Code strips invisible characters (such as zero-width and hidden tag characters) and warns you if a prompt contained them.
 
-It also drops a leading `!`, so a link never fills in a [shell command](./composer.md#run-a-shell-command).
+On web and desktop, it also drops a leading `!`, so a link never fills in a [shell command](./composer.md#run-a-shell-command).
 
 ## Share a thread
 

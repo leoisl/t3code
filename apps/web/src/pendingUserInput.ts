@@ -10,6 +10,7 @@ import {
   replaceComposerContextReferences,
 } from "@t3tools/shared/composerContextReferences";
 import { formatThreadLink } from "@t3tools/shared/threadLinks";
+import { appendToDraft } from "@t3tools/client-runtime/state/composer-dispatch";
 import {
   buildPendingUserInputAnswers,
   normalizeSelectedOptionValues,
@@ -101,7 +102,7 @@ export function carryDisplacedCustomAnswerIntoPrompt(
   if (prompt.trim().length === 0) {
     return displaced;
   }
-  return `${prompt.trimEnd()}${DISPLACED_ANSWER_SEPARATOR}${displaced}`;
+  return appendToDraft(prompt.trimEnd(), displaced);
 }
 
 /**
@@ -118,9 +119,15 @@ export function withdrawDisplacedCustomAnswerFromPrompt(
   if (text.length === 0) return prompt;
   const later = laterDisplaced.map((entry) => entry.trim()).filter((entry) => entry.length > 0);
   const suffix = [text, ...later].join(DISPLACED_ANSWER_SEPARATOR);
-  if (!prompt.endsWith(suffix)) return prompt;
-  const before = prompt.slice(0, prompt.length - suffix.length);
   const after = later.join(DISPLACED_ANSWER_SEPARATOR);
+  if (!prompt.endsWith(suffix)) {
+    // It went in front of a `!command`, where what was set aside later has to go now.
+    const rest = prompt.slice(text.length + DISPLACED_ANSWER_SEPARATOR.length);
+    if (appendToDraft(rest, text) !== prompt) return prompt;
+    const tail = `${DISPLACED_ANSWER_SEPARATOR}${after}`;
+    return after && rest.endsWith(tail) ? appendToDraft(rest.slice(0, -tail.length), after) : rest;
+  }
+  const before = prompt.slice(0, prompt.length - suffix.length);
   if (before.length === 0) return after;
   if (!before.endsWith(DISPLACED_ANSWER_SEPARATOR)) return prompt;
   return after.length === 0 ? before.slice(0, -DISPLACED_ANSWER_SEPARATOR.length) : before + after;

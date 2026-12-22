@@ -22,9 +22,11 @@ function hasComposerHistory(state: EditorState): boolean {
   return undoDepth(state) > 0 || redoDepth(state) > 0;
 }
 
-function snapshotOf(state: EditorState): HistorySnapshot {
+type DocJson = Record<string, unknown>;
+
+function snapshotOf(state: EditorState, docOf: (state: EditorState) => DocJson): HistorySnapshot {
   return {
-    doc: state.doc.toJSON() as Record<string, unknown>,
+    doc: docOf(state),
     selection: state.selection.toJSON() as Record<string, unknown>,
   };
 }
@@ -46,6 +48,8 @@ function rehydrateEditorState(
   savedState: EditorState,
   targetSchema: Schema,
   targetPlugins: readonly Plugin[],
+  docOf: (state: EditorState) => DocJson,
+  changedDoc: DocJson | null,
 ): EditorState | null {
   const collapsed = collapseDetachedMarkdownSource(savedState);
   // Tiptap's appendTransaction hooks crash once the saved state's editor is destroyed.
@@ -64,7 +68,7 @@ function rehydrateEditorState(
     });
     if (!applied || !next) break;
     cursor = next;
-    past.push(snapshotOf(cursor));
+    past.push(snapshotOf(cursor, docOf));
   }
 
   cursor = cleanState;
@@ -76,10 +80,16 @@ function rehydrateEditorState(
     });
     if (!applied || !next) break;
     cursor = next;
-    future.push(snapshotOf(cursor));
+    future.push(snapshotOf(cursor, docOf));
   }
 
-  const timeline = [...past.reverse(), snapshotOf(cleanState), ...future];
+  let current = snapshotOf(cleanState, docOf);
+  if (changedDoc) {
+    past.unshift(current);
+    future.length = 0;
+    current = { ...current, doc: changedDoc };
+  }
+  const timeline = [...past.reverse(), current, ...future];
   const [first, ...rest] = timeline;
   if (!first || rest.length === 0) return null;
 
@@ -127,9 +137,11 @@ export function saveComposerDraftEditorState(
   draftKey: string,
   state: EditorState,
   mode: ComposerEditorMode,
+  /** The editor goes away, maybe only to come back in another mode with other text. */
+  unmounts = false,
 ): void {
   if (draftKey.length === 0) return;
-  if (!hasComposerHistory(state)) {
+  if (!unmounts && !hasComposerHistory(state)) {
     deleteEntry(draftKey);
     return;
   }
@@ -149,6 +161,8 @@ export function restoreComposerDraftEditorState(input: {
   mode: ComposerEditorMode;
   expectedValue: string;
   serialize: (state: EditorState) => string;
+  /** The document that shows a value in `mode`. */
+  buildDoc: (value: string) => DocJson;
   targetSchema: Schema;
   targetPlugins: readonly Plugin[];
 }): EditorState | null {
@@ -160,10 +174,10 @@ export function restoreComposerDraftEditorState(input: {
   }
 
   const savedState = entry.editorState;
-  const matchesDraft =
-    (entry.mode === "literal") === (input.mode === "literal") &&
-    input.serialize(savedState) === input.expectedValue;
-  if (!matchesDraft) {
+  const matchesDraft = input.serialize(savedState) === input.expectedValue;
+  // A change to the draft can also change its mode: a `!command` shows as plain text.
+  const changesMode = entry.mode !== input.mode;
+  if (!matchesDraft && !changesMode) {
     // Drop the stale state and release old chip payloads in place while keeping the active slot attached.
     entry.editorState = null;
     entry.mode = null;
@@ -172,11 +186,19 @@ export function restoreComposerDraftEditorState(input: {
   }
 
   touchEntry(input.draftKey, entry);
-  if (savedState.schema === input.targetSchema) {
+  if (matchesDraft && savedState.schema === input.targetSchema) {
     return savedState.reconfigure({ plugins: input.targetPlugins });
   }
 
-  const rehydrated = rehydrateEditorState(savedState, input.targetSchema, input.targetPlugins);
+  const rehydrated = rehydrateEditorState(
+    savedState,
+    input.targetSchema,
+    input.targetPlugins,
+    changesMode
+      ? (state) => input.buildDoc(input.serialize(state))
+      : (state) => state.doc.toJSON() as DocJson,
+    matchesDraft ? null : input.buildDoc(input.expectedValue),
+  );
   if (!rehydrated) {
     entry.editorState = null;
     entry.mode = null;
@@ -184,5 +206,6 @@ export function restoreComposerDraftEditorState(input: {
     return null;
   }
   entry.editorState = rehydrated;
+  entry.mode = input.mode;
   return rehydrated;
 }

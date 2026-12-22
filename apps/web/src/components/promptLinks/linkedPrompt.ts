@@ -1,3 +1,4 @@
+import { linkedPromptText } from "@t3tools/client-runtime/state/composer-dispatch";
 import type { LinkedPrompt } from "@t3tools/shared/promptLinks";
 import { type M, mSource, msg, plural, part } from "gt-react";
 
@@ -9,7 +10,6 @@ import {
   useComposerDraftStore,
 } from "~/composerDraftStore";
 import { discardComposerDraftContent } from "~/lib/discardComposerDraft";
-import { readShellCommand } from "~/lib/shellCommand";
 
 import { hasPendingKeys } from "../chat/pendingKeys";
 import { countPreparingComposerImages } from "../chat/preparingComposerImages";
@@ -33,13 +33,6 @@ export function warnAboutHiddenCharacters(prompt: LinkedPrompt, m: M): void {
   });
 }
 
-/** Without a leading `!`: Enter would run the text of whoever wrote the link in the terminal. */
-export function linkedPromptText({ text }: LinkedPrompt): string {
-  let safe = text;
-  for (let next: string | null = text; next !== null; next = readShellCommand(safe)) safe = next;
-  return safe;
-}
-
 export function placeLinkedPrompt(
   target: ComposerThreadTarget,
   prompt: LinkedPrompt,
@@ -47,7 +40,7 @@ export function placeLinkedPrompt(
   m: M = mSource,
 ): void {
   warnAboutHiddenCharacters(prompt, m);
-  const text = linkedPromptText(prompt);
+  const text = linkedPromptText(prompt.text);
   const place = () => {
     useComposerDraftStore.getState().setPrompt(target, text);
     toastManager.add({

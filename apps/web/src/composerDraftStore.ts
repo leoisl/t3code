@@ -531,10 +531,13 @@ export interface ComposerContextAddOptions {
   allowDuplicateReference?: boolean;
   /** `false` to append synchronously instead of asking a mounted editor for its current caret. */
   insertAtCaret?: boolean;
+  /** Adds the reference behind the text. A mounted editor keeps its caret, or takes the focus. */
+  atEnd?: boolean | "focus";
 }
 
 export type ComposerContextInsertionHandler = (
   references: ReadonlyArray<ComposerContextReference>,
+  atEnd?: ComposerContextAddOptions["atEnd"],
 ) => boolean;
 const contextInsertionHandlers = new Map<string, ComposerContextInsertionHandler>();
 
@@ -2364,10 +2367,12 @@ function normalizePersistedDraftsByThreadId(
       }
     }
     const migratedPrompt = promptCandidate.replace(
-      /!?\[([^\]\r\n]*)\]\(t3-context:\/\/v1\/([a-z-]+)\/([^/()\r\n]+)\)/g,
-      (source, label: string, kind: string, id: string) => {
+      /(!?)\[([^\]\r\n]*)\]\(t3-context:\/\/v1\/([a-z-]+)\/([^/()\r\n]+)\)/g,
+      (source, bang: string, label: string, kind: string, id: string) => {
         const contextId = contextIds.get(`${kind}/${id}`);
-        return contextId ? formatInlineContextReference({ kind, contextId, label }) : source;
+        if (!contextId) return source;
+        const reference = formatInlineContextReference({ kind, contextId, label });
+        return kind === "image" ? reference : bang + reference;
       },
     );
     const prompt = ensureInlineContextReferences(
@@ -4271,7 +4276,10 @@ const composerDraftStore = create<ComposerDraftStoreState>()(
           const placedAtCaret =
             options?.appendReference !== false &&
             options?.insertAtCaret !== false &&
-            (contextInsertionHandlers.get(threadKey)?.(incoming.map(terminalContextReference)) ??
+            (contextInsertionHandlers.get(threadKey)?.(
+              incoming.map(terminalContextReference),
+              options?.atEnd,
+            ) ??
               false);
           set((state) => {
             const existing = state.draftsByThreadKey[threadKey] ?? createEmptyThreadDraft();
@@ -4287,8 +4295,9 @@ const composerDraftStore = create<ComposerDraftStoreState>()(
                 ...state.draftsByThreadKey,
                 [threadKey]: {
                   ...existing,
+                  // An editor that is just taking over the draft's text does not report its own change.
                   prompt:
-                    placedAtCaret || options?.appendReference === false
+                    (placedAtCaret && !options?.atEnd) || options?.appendReference === false
                       ? existing.prompt
                       : ensureInlineContextReferences(
                           existing.prompt,
