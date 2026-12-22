@@ -84,7 +84,11 @@ try {
   await step("Install the app", async () => {
     const install = ["scripts/mobile-native-client.ts", "ensure", platform, device];
     await execute(process.execPath, [...install, "--app", client], { cwd: repo });
-    if (platform === "ios") return approveScheme();
+    if (platform === "ios") {
+      await approveScheme();
+      await app.prepareSimulator();
+      return;
+    }
     for (const port of [METRO_PORT, environment.port])
       await execute("adb", ["-s", device, "reverse", `tcp:${port}`, `tcp:${port}`]);
   });
@@ -100,10 +104,12 @@ try {
       autoConnect: "1",
     });
     await app.open(`connections/new?${query}`);
-    // The Nitro client fills the form in and leaves adding it to the person.
+    // The Nitro client only fills the form in, and returns to Settings once it is submitted.
     if (client === "nitro") {
       await app.waitFor("Or enter the address and code");
       await app.press("Add environment");
+      await app.waitFor("Environments");
+      await app.press("Chats");
     }
     await app.waitFor("Paired with the server", 120_000);
     await app.screenshot("paired");

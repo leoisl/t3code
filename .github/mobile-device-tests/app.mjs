@@ -40,7 +40,11 @@ export class App {
         this.device,
         "--json",
       ],
-      { cwd: this.repo, maxBuffer: 64 * 1024 * 1024, timeout: 300_000 },
+      {
+        cwd: this.repo,
+        maxBuffer: 64 * 1024 * 1024,
+        timeout: args[0] === "prepare" ? 1_200_000 : 300_000,
+      },
     ).catch((error) => error);
     let reply;
     try {
@@ -50,6 +54,11 @@ export class App {
     }
     if (!reply.success) throw new Error(`agent-device ${args[0]}: ${reply.error?.message}`);
     return reply.data ?? {};
+  }
+
+  /** Builds the helper that drives a simulator, which takes minutes on a fresh Mac. */
+  prepareSimulator() {
+    return this.agent("prepare", "ios-runner", "--timeout", "1080000");
   }
 
   async launch(metro) {
@@ -88,6 +97,10 @@ export class App {
       return;
     }
     await execute("xcrun", ["simctl", "openurl", this.device, url]);
+    // iOS can ask before it opens an app link.
+    await delay(1_500);
+    const asked = await this.agent("alert", "accept").catch(() => undefined);
+    if (asked) console.log(`Accepted an alert: ${JSON.stringify(asked)}`);
   }
 
   openThread(environmentId, threadId) {
