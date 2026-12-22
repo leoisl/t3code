@@ -1,6 +1,5 @@
 import { terminalOutputText } from "@t3tools/client-runtime/state/terminal";
 import { COMPOSER_CONTEXT_TERMINAL_TEXT_MAX_CHARS, type ScopedThreadRef } from "@t3tools/contracts";
-import { sanitizeComposerContextLabel } from "@t3tools/shared/composerContextReferences";
 import { shellCommandTranscript } from "@t3tools/shared/terminalOutput";
 import { getMessages, msg } from "gt-react";
 import { flushSync } from "react-dom";
@@ -18,6 +17,7 @@ import { appAtomRegistry } from "../rpc/atomRegistry";
 import { dictatedSendsReleased } from "../speech/voiceInputSession";
 import { terminalEnvironment } from "../state/terminal";
 import { waitForQuerySettled } from "../state/waitForQuerySettled";
+import { shellCommandResultLabel } from "./terminalContext";
 import { releaseTerminalFocus } from "./terminalFocus";
 import { randomUUID } from "./utils";
 
@@ -110,7 +110,7 @@ export async function watchShellCommand(run: ShellCommandRun): Promise<void> {
       createdAt: new Date().toISOString(),
       // The draft drops a chip that repeats another's terminal and text, so each run needs its own.
       terminalId: `${terminalId}:${token}`,
-      terminalLabel: sanitizeComposerContextLabel(`$ ${command}`, "terminal"),
+      terminalLabel: shellCommandResultLabel(command),
       lineStart: 1,
       lineEnd: text.split("\n").length,
       text,

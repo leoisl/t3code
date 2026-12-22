@@ -2,6 +2,7 @@ import type { ThreadId } from "@t3tools/contracts";
 import { msg } from "gt-react";
 import {
   formatComposerContextReference,
+  sanitizeComposerContextLabel,
   toKindScopedComposerContextId,
 } from "@t3tools/shared/composerContextReferences";
 import type { MessageResolver } from "~/i18n/messages";
@@ -61,9 +62,18 @@ function formatTerminalContextRange(selection: { lineStart: number; lineEnd: num
     : `lines ${selection.lineStart}-${selection.lineEnd}`;
 }
 
+const SHELL_COMMAND_LABEL_PREFIX = "$";
+
+export function shellCommandResultLabel(command: string): string {
+  return sanitizeComposerContextLabel(`${SHELL_COMMAND_LABEL_PREFIX} ${command}`, "terminal");
+}
+
 /** A `!command` result, labeled `$ command`. It holds the whole run, so it shows no line range. */
-export function isShellCommandResult(context: { terminalLabel: string }): boolean {
-  return /^\$( |$)/.test(context.terminalLabel);
+export function isShellCommandResult({ terminalLabel }: { terminalLabel: string }): boolean {
+  return (
+    terminalLabel === SHELL_COMMAND_LABEL_PREFIX ||
+    terminalLabel.startsWith(`${SHELL_COMMAND_LABEL_PREFIX} `)
+  );
 }
 
 export function formatTerminalContextLabel(selection: {
