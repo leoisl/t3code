@@ -26,6 +26,8 @@ import {
 } from "../platform/threadTriageOutboxStore.ts";
 import { EnvironmentRpcUnavailableError, isRpcClientError } from "../rpc/client.ts";
 import { EMPTY_SHELL_STATE, type EnvironmentShells } from "./environmentShells.ts";
+import { presentThreadShell } from "./models.ts";
+import { effectiveSnoozed } from "./threadSettled.ts";
 import * as ThreadShellUpdates from "./threadShellUpdates.ts";
 
 const isUnavailable = Schema.is(EnvironmentRpcUnavailableError);
@@ -390,8 +392,10 @@ export const makeThreadTriageOutbox = Effect.fn("ThreadTriageOutbox.make")(funct
     // Dropping a queued reschedule would not wake a thread the server still holds as snoozed.
     const stillSnoozed =
       cancels === "snooze" &&
-      row?.snoozedUntil != null &&
-      DateTime.isGreaterThan(row.snoozedUntil, yield* DateTime.now);
+      row !== undefined &&
+      effectiveSnoozed(presentThreadShell(thread.environmentId, row), {
+        now: DateTime.formatIso(yield* DateTime.now),
+      });
     const isTarget = (entry: PendingThreadTriage) =>
       entry.environmentId === thread.environmentId &&
       entry.threadId === thread.threadId &&
