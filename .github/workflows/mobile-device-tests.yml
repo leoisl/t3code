@@ -44,7 +44,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        platform: ${{ fromJSON((inputs.platform || 'android') == 'both' && '["android","ios"]' || format('["{0}"]', inputs.platform || 'android')) }}
+        platform: ${{ fromJSON((inputs.platform || 'both') == 'both' && '["android","ios"]' || format('["{0}"]', inputs.platform || 'both')) }}
         client: ${{ fromJSON((inputs.client || 'both') == 'both' && '["expo","nitro"]' || format('["{0}"]', inputs.client)) }}
     env:
       PLATFORM: ${{ matrix.platform }}
@@ -149,7 +149,7 @@ jobs:
         shell: bash
         run: |
           device="$(xcrun simctl list devices available -j | jq -r '[.devices | to_entries | sort_by(.key)[] | .value[] | select(.name == "iPhone 17")] | last | .udid')"
-          xcrun simctl bootstatus "$device" -b
+          xcrun simctl bootstatus "$device" -b > /dev/null
           node .device-tests/.github/mobile-device-tests/run.mjs --repo . --platform ios --client "$CLIENT" --device "$device" --out device-test-results --flows "$FLOWS"
 
       - name: Upload screenshots and logs

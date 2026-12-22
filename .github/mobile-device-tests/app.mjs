@@ -97,10 +97,6 @@ export class App {
       return;
     }
     await execute("xcrun", ["simctl", "openurl", this.device, url]);
-    // iOS can ask before it opens an app link.
-    await delay(1_500);
-    const asked = await this.agent("alert", "accept").catch(() => undefined);
-    if (asked) console.log(`Accepted an alert: ${JSON.stringify(asked)}`);
   }
 
   openThread(environmentId, threadId) {
