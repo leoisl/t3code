@@ -24,8 +24,9 @@ export function wrapShellCommand(command: string, token: string): string {
 
 /**
  * The command, its plain output and its exit code once a wrapped command has ended: undefined before
- * it starts, null while it runs, and empty once Ctrl+Z pauses it or Ctrl+C ends it. Keeps the end of
- * long output, and says so when the start is gone.
+ * it starts, null while it runs, and empty once Ctrl+Z pauses it. Ctrl+C usually leaves it at null,
+ * because the shell drops the rest of the typed line, end marks included. Keeps the end of long
+ * output, and says so when the start is gone.
  */
 export function shellCommandTranscript(input: {
   readonly terminalText: string;
