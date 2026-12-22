@@ -72,8 +72,11 @@ import { buildThreadRouteParams, resolveThreadRouteRef } from "../threadRoutes";
 import { formatWorktreePathForDisplay, getOrphanedWorktreePathForThread } from "../worktreeCleanup";
 import { stackedThreadToast, toastManager } from "../components/ui/toast";
 import { useClientSettings } from "./useSettings";
+import type { SettleWait } from "@t3tools/client-runtime/state/thread-settle-waits";
 import * as ThreadUndo from "@t3tools/client-runtime/state/thread-undo";
+import type { SnoozeChoice } from "../components/customSnoozeDialogStore";
 import { showThreadUndoNotice } from "./showThreadUndoNotice";
+import { readSettleWaits, saveSettleWait } from "../state/settleWaits";
 import { useAtomCommand } from "../state/use-atom-command";
 import { threadTriagePermitted, useOrchestrationCommand } from "../state/use-orchestration-command";
 import { useAtomQueryRunner } from "../state/use-atom-query-runner";
@@ -1006,6 +1009,7 @@ export function useThreadActions() {
     }
     const thread = readThreadShell(target);
     const undoPlan = ThreadUndo.planThreadUndo("unpin", thread);
+    const previousWait = readSettleWaits()[scopedThreadKey(target)];
     const action = ThreadUndo.begin("pin", scopedThreadKey(target));
     const result = await unpinThreadMutation({
       environmentId: target.environmentId,
@@ -1015,7 +1019,7 @@ export function useThreadActions() {
       showThreadUndoNotice({
         action: "Unpinned",
         claim: action,
-        undo: () => runUndoPlan(target, undoPlan),
+        undo: () => runUndoPlan(target, undoPlan, previousWait),
         failureTitle: msg("Failed to undo unpin"),
       });
     } else {
@@ -1039,6 +1043,7 @@ export function useThreadActions() {
     const nowIso = new Date().toISOString();
     const wokeAt = resolved ? threadWokeAt(resolved.thread, { now: nowIso }) : null;
     const undoPlan = ThreadUndo.planThreadUndo("settle", resolved?.thread);
+    const previousWait = readSettleWaits()[scopedThreadKey(target)];
     // An older unpin/snooze Undo would re-pin or re-snooze, and the server
     // treats either as a promotion that un-settles; settling supersedes them.
     ThreadUndo.invalidate("pin", scopedThreadKey(target));
@@ -1058,7 +1063,7 @@ export function useThreadActions() {
     showThreadUndoNotice({
       action: "Settled",
       claim: action,
-      undo: () => runUndoPlan(target, undoPlan),
+      undo: () => runUndoPlan(target, undoPlan, previousWait),
       failureTitle: msg("Failed to undo settle"),
     });
     return result;
@@ -1173,7 +1178,11 @@ export function useThreadActions() {
     });
   };
 
-  const snoozeThread = async (target: ScopedThreadRef, snoozedUntil: string) => {
+  const snoozeThread = async (
+    target: ScopedThreadRef,
+    snoozedUntil: string,
+    opts: Pick<SnoozeChoice, "wait"> = {},
+  ) => {
     if (!readEnvironmentServerConfigLoaded(target.environmentId)) {
       return AsyncResult.failure(
         Cause.fail(
@@ -1197,6 +1206,7 @@ export function useThreadActions() {
     }
     // Read before the snooze replaces it: Undo puts an earlier wake time back.
     const undoPlan = ThreadUndo.planThreadUndo("snooze", resolved?.thread);
+    const previousWait = readSettleWaits()[scopedThreadKey(target)];
     const action = ThreadUndo.begin("snooze", scopedThreadKey(target));
     const result = await snoozeThreadMutation({
       environmentId: target.environmentId,
@@ -1206,10 +1216,11 @@ export function useThreadActions() {
       action.finish();
       return result;
     }
+    saveSettleWait(target, opts.wait && { ...opts.wait, sequence: result.value.sequence });
     showThreadUndoNotice({
       action: "Snoozed",
       claim: action,
-      undo: () => runUndoPlan(target, undoPlan),
+      undo: () => runUndoPlan(target, undoPlan, previousWait),
       failureTitle:
         undoPlan[0].action === "snooze"
           ? msg("Failed to undo snooze")
@@ -1218,7 +1229,11 @@ export function useThreadActions() {
     return result;
   };
 
-  const runUndoPlan = (target: ScopedThreadRef, plan: ThreadUndo.ThreadUndoPlan) => {
+  const runUndoPlan = (
+    target: ScopedThreadRef,
+    plan: ThreadUndo.ThreadUndoPlan,
+    previousWait: SettleWait | undefined,
+  ) => {
     let cancelledOnDevice = false;
     return ThreadUndo.executeThreadUndo(
       plan,
@@ -1250,7 +1265,12 @@ export function useThreadActions() {
               }),
             );
             if (result === "wake") return unsnoozeThread(target);
-            return result === "skip" ? AsyncResult.success(undefined) : result;
+            if (result === "skip") return AsyncResult.success(undefined);
+            if (result._tag === "Success") {
+              const { sequence } = result.value;
+              saveSettleWait(target, previousWait && { ...previousWait, sequence });
+            }
+            return result;
           }
         }
       },

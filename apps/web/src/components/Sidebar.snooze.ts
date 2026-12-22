@@ -7,11 +7,16 @@ import {
   snoozeWakeLabel,
   type SnoozePreset,
 } from "@t3tools/client-runtime/state/thread-settled";
+import { settleWaitPresets } from "@t3tools/client-runtime/state/thread-settle-waits";
+import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/shell";
 
 import type { MessageResolver } from "../i18n/messages";
 import { getFormattingLocale } from "../i18n/runtime";
 import { appAtomRegistry } from "../rpc/atomRegistry";
+import { readVisibleThreadShells } from "../state/entities";
 import { serverEnvironment } from "../state/server";
+import { readSettleWaits } from "../state/settleWaits";
+import { liveShellEnvironmentIdsAtom } from "../state/shell";
 import { formatShortTimestamp } from "../timestampFormat";
 import { toastManager } from "./ui/toast";
 
@@ -23,8 +28,17 @@ export function resolveSnoozePresets(
   timestampFormat: TimestampFormat,
   environmentId: EnvironmentId,
   resolve: MessageResolver = mSource,
+  /** Adds the threads it can sleep until. */
+  thread?: EnvironmentThreadShell,
 ): ReadonlyArray<SnoozePreset> {
-  return resolveSharedSnoozePresets(now, snoozeOptions(timestampFormat, environmentId), resolve);
+  const options = snoozeOptions(timestampFormat, environmentId);
+  const times = resolveSharedSnoozePresets(now, options, resolve);
+  if (!thread) return times;
+  const live = appAtomRegistry.get(liveShellEnvironmentIdsAtom);
+  return [
+    ...times,
+    ...settleWaitPresets(thread, readVisibleThreadShells(), readSettleWaits(), live),
+  ];
 }
 
 /** A shown menu choice as picked; see the shared `pickSnoozePreset`. */

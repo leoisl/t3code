@@ -615,7 +615,7 @@ export function filterCommandPaletteGroups(
     /** Submenu options join the root search, and a submenu with no match falls back to it. */
     allOptions?: {
       readonly rootGroups: ReadonlyArray<CommandPaletteGroup>;
-      readonly nestedItems: ReadonlyArray<CommandPaletteActionItem>;
+      readonly nestedItems: ReadonlyArray<CommandPaletteActionItem | CommandPaletteSubmenuItem>;
     };
     projectSearchItems: ReadonlyArray<CommandPaletteActionItem>;
     settingsSearchItems?: ReadonlyArray<CommandPaletteActionItem>;
@@ -770,7 +770,7 @@ export function filterCommandPaletteGroups(
 export function buildNestedSearchItems(
   items: ReadonlyArray<CommandPaletteActionItem | CommandPaletteSubmenuItem>,
   query: string,
-): CommandPaletteActionItem[] {
+): Array<CommandPaletteActionItem | CommandPaletteSubmenuItem> {
   const nameOf = (item: CommandPaletteItem) =>
     typeof item.title === "string" ? item.title : item.searchTitle;
   const topLevelNames = new Set(items.map(nameOf));
@@ -784,7 +784,7 @@ export function buildNestedSearchItems(
     return parent.groups.flatMap((group) =>
       group.items.flatMap((child) => {
         const name = nameOf(child);
-        if (child.kind !== "action" || name === undefined) return [];
+        if (name === undefined) return [];
         const title = `${prefix}${name}`;
         if (topLevelNames.has(title)) return [];
         const { searchTitle: _searchTitle, ...rest } = child;
