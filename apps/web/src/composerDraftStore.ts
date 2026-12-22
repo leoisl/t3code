@@ -531,13 +531,16 @@ export interface ComposerContextAddOptions {
   allowDuplicateReference?: boolean;
   /** `false` to append synchronously instead of asking a mounted editor for its current caret. */
   insertAtCaret?: boolean;
+}
+
+export interface TerminalContextAddOptions extends ComposerContextAddOptions {
   /** Adds the reference behind the text. A mounted editor keeps its caret, or takes the focus. */
   atEnd?: boolean | "focus";
 }
 
 export type ComposerContextInsertionHandler = (
   references: ReadonlyArray<ComposerContextReference>,
-  atEnd?: ComposerContextAddOptions["atEnd"],
+  atEnd?: TerminalContextAddOptions["atEnd"],
 ) => boolean;
 const contextInsertionHandlers = new Map<string, ComposerContextInsertionHandler>();
 
@@ -821,7 +824,7 @@ interface ComposerDraftStoreState {
   addTerminalContexts: (
     threadRef: ComposerThreadTarget,
     contexts: TerminalContextDraft[],
-    options?: ComposerContextAddOptions,
+    options?: TerminalContextAddOptions,
   ) => void;
   removeTerminalContext: (threadRef: ComposerThreadTarget, contextId: string) => void;
   clearTerminalContexts: (threadRef: ComposerThreadTarget) => void;
