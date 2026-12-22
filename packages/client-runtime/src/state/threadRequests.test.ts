@@ -781,7 +781,7 @@ describe("pending command approval summaries", () => {
     });
     expect("commandSummary" in sameAsReason.approvals[0]!).toBe(false);
 
-    const longSummary = `${"a".repeat(511)}🚀tail`;
+    const longSummary = `${"a".repeat(510)}🚀tail`;
     const truncated = derivePendingThreadRequests({
       runtimeRequests: [request({ nativeRequestRef: nativeRef })],
       turnItems: [
@@ -789,6 +789,6 @@ describe("pending command approval summaries", () => {
         approvalItem({ nativeItemRef: nativeRef }),
       ],
     });
-    expect(truncated.approvals[0]?.commandSummary).toBe(`${"a".repeat(511)}…`);
+    expect(truncated.approvals[0]?.commandSummary).toBe(`${"a".repeat(510)}…`);
   });
 });
