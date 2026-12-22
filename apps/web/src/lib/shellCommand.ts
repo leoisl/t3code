@@ -1,6 +1,10 @@
-import { terminalOutputText } from "@t3tools/client-runtime/state/terminal";
+import {
+  combineTerminalSessionState,
+  terminalOutputText,
+} from "@t3tools/client-runtime/state/terminal";
 import { COMPOSER_CONTEXT_TERMINAL_TEXT_MAX_CHARS, type ScopedThreadRef } from "@t3tools/contracts";
 import { shellCommandTranscript } from "@t3tools/shared/shellCommand";
+import { AsyncResult, Atom } from "effect/reactivity";
 import { getMessages, msg } from "gt-react";
 import { flushSync } from "react-dom";
 
@@ -16,6 +20,7 @@ import {
 import { appAtomRegistry } from "../rpc/atomRegistry";
 import { dictatedSendsReleased } from "../speech/voiceInputSession";
 import { terminalEnvironment } from "../state/terminal";
+import { knownTerminalSessionsAtom } from "../state/terminalSessions";
 import { waitForQuerySettled } from "../state/waitForQuerySettled";
 import { shellCommandResultLabel } from "./terminalContext";
 import { releaseTerminalFocus } from "./terminalFocus";
@@ -67,18 +72,25 @@ export const reportUnconfirmedCommand = (): Promise<void> =>
  */
 export async function watchShellCommand(run: ShellCommandRun): Promise<void> {
   const { threadRef, terminalId, command, token } = run;
+  const { environmentId, threadId } = threadRef;
   const key = terminalKey(threadRef, terminalId);
   watches.get(key)?.abort();
   const watch = new AbortController();
   watches.set(key, watch);
   const startTimer = setTimeout(() => void reportUnconfirmedCommand(), START_TIMEOUT_MS);
   let started = false;
+  let ran = false;
+  let stopped = false;
   let pid: number | null = null;
   const text = await waitForQuerySettled({
     registry: appAtomRegistry,
-    atom: terminalEnvironment.observe({
-      environmentId: threadRef.environmentId,
-      input: { threadId: threadRef.threadId, terminalId },
+    atom: Atom.make((get) => {
+      const sessions = get(knownTerminalSessionsAtom(environmentId, threadId));
+      const known = sessions?.find(({ target }) => target.terminalId === terminalId);
+      return AsyncResult.map(
+        get(terminalEnvironment.observe({ environmentId, input: { threadId, terminalId } })),
+        (buffer) => combineTerminalSessionState(known?.state.summary ?? null, buffer),
+      );
     }),
     settle: (terminal) => {
       if (terminal === null || terminal.version === 0) return undefined;
@@ -88,6 +100,7 @@ export async function watchShellCommand(run: ShellCommandRun): Promise<void> {
         token,
         maxChars: COMPOSER_CONTEXT_TERMINAL_TEXT_MAX_CHARS,
       });
+      // Seen once is enough: long output pushes the start mark out again.
       if (transcript !== undefined) {
         clearTimeout(startTimer);
         started = true;
@@ -96,8 +109,14 @@ export async function watchShellCommand(run: ShellCommandRun): Promise<void> {
       pid ??= terminal.pid;
       const alive = terminal.status === "starting" || terminal.status === "running";
       if (!alive) return "";
-      // Null for a replaced shell, which can no longer report the end.
-      return terminal.pid === pid ? undefined : null;
+      // A replaced shell can no longer report the end.
+      if (terminal.pid !== pid) return null;
+      // No end mark comes after Ctrl+C, but the server then reports the shell as idle again.
+      if (started && terminal.summary?.pid === pid) {
+        ran ||= terminal.hasRunningSubprocess;
+        stopped ||= ran && !terminal.hasRunningSubprocess;
+      }
+      return undefined;
     },
     signal: watch.signal,
   });
@@ -106,7 +125,7 @@ export async function watchShellCommand(run: ShellCommandRun): Promise<void> {
     clearTerminalStart(threadRef, terminalId);
   } else clearTimeout(startTimer);
   // A failed query resolves undefined, as an abort does. Before the start, the timer reports it.
-  if (started && (text === null || (text === undefined && !watch.signal.aborted)))
+  if (ran && !stopped && (text === null || (text === undefined && !watch.signal.aborted)))
     return warn(
       msg("Command result not added"),
       msg(
