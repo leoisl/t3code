@@ -1,12 +1,14 @@
-import { EnvironmentId, ThreadId } from "@t3tools/contracts";
+import { EnvironmentId, MessageId, ThreadId } from "@t3tools/contracts";
 import { scopeThreadRef } from "@t3tools/client-runtime/environment";
 import { describe, expect, it } from "vite-plus/test";
 import type { ComposerThreadDraftState } from "../../composerDraftStore";
 import { threadContextRecord } from "@t3tools/shared/composerContextReferences";
+import { serializeAssistantCitation } from "@t3tools/shared/assistantCitations";
 import {
   composerDraftContentChanged,
   environmentsReadingEveryThread,
   multipleModelSendBlock,
+  shellCommandDraftHasOtherContent,
 } from "./composerSend.logic";
 
 const local = EnvironmentId.make("local");
@@ -124,5 +126,56 @@ describe("environmentsReadingEveryThread", () => {
     expect(readers([localThread, remoteThread], local, [remote])).toEqual([local]);
     expect(readers([localThread, remoteThread], local, [])).toEqual([]);
     expect(readers([localThread, remoteThread], remote, [])).toEqual([]);
+  });
+});
+
+describe("shellCommandDraftHasOtherContent", () => {
+  const chip = (terminalLabel: string) => ({
+    id: terminalLabel,
+    threadId: ThreadId.make("a"),
+    createdAt: "2026-01-01T00:00:00.000Z",
+    terminalId: "term-1",
+    terminalLabel,
+    lineStart: 1,
+    lineEnd: 1,
+    text: "output",
+  });
+  const citation = serializeAssistantCitation({
+    version: 1,
+    environmentId: local,
+    threadId: ThreadId.make("a"),
+    messageId: MessageId.make("source"),
+    text: "hello",
+    start: 0,
+    end: 5,
+    prefix: "",
+    suffix: "",
+  });
+
+  it.each([
+    { holds: "typed $ and @ names", prompt: "!echo $HOME @me ", labels: [], other: false },
+    { holds: "a file link", prompt: "!cat [a.ts](/repo/a.ts) ", labels: [], other: true },
+    { holds: "an earlier result", prompt: "!ls", labels: ["$ ls"], other: false },
+    { holds: "a terminal selection", prompt: "!ls", labels: ["$ ls", "Terminal 1"], other: true },
+    { holds: "a citation", prompt: `!echo ${citation} `, labels: [], other: true },
+  ])("is $other for a draft with $holds", ({ prompt, labels, other }) => {
+    const draft: ComposerThreadDraftState = {
+      prompt,
+      images: [],
+      files: [],
+      nonPersistedImageIds: [],
+      persistedAttachments: [],
+      terminalContexts: labels.map(chip),
+      previewAnnotations: [],
+      reviewComments: [],
+      threadContexts: [],
+      environmentContexts: [],
+      replyTo: null,
+      modelSelectionByProvider: {},
+      activeProvider: null,
+      runtimeMode: null,
+      interactionMode: null,
+    };
+    expect(shellCommandDraftHasOtherContent(draft)).toBe(other);
   });
 });
