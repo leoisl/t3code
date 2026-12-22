@@ -65,7 +65,10 @@ import {
   deriveLockedProvider,
   hasServerAcknowledgedLocalDispatch,
   waitForRevertedMessage,
+  codexArtifactTemplatePromptPlacement,
 } from "./ChatView.logic";
+import { readShellCommand } from "@t3tools/client-runtime/state/composer-dispatch";
+import { codexArtifactTemplateUsePrompt } from "@t3tools/shared/codexArtifactTemplates";
 
 const environmentId = EnvironmentId.make("environment-local");
 const projectId = ProjectId.make("project-1");
@@ -1197,5 +1200,22 @@ describe("reconcileProjectedSubagent", () => {
     expect(reconciled?.startedAt).toBe("2026-03-29T00:00:12.000Z");
     expect(reconciled?.completedAt).toBe("2026-03-29T00:00:20.000Z");
     expect(reconciled?.result).toBeNull();
+  });
+});
+
+describe("codexArtifactTemplatePromptPlacement", () => {
+  const prompt = codexArtifactTemplateUsePrompt({
+    artifactKind: "document",
+    displayName: "Hello World",
+    skillDirectory: "/skills/artifact-template-hello-world",
+    skillName: "artifact-template-hello-world",
+  });
+
+  it.each(["!git status", "!"])("keeps a template out of the command of the draft %s", (draft) => {
+    const placed =
+      codexArtifactTemplatePromptPlacement(draft, prompt) === "start"
+        ? `${prompt}\n\n${draft}`
+        : `${draft} ${prompt}`;
+    expect(readShellCommand(placed)).toBeNull();
   });
 });

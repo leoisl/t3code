@@ -457,6 +457,7 @@ import {
   resolveThreadMetadataUpdateForNextTurn,
   resolveSendEnvMode,
   startNewThreadForProject,
+  codexArtifactTemplatePromptPlacement,
   codexArtifactTemplatePromptToAppend,
   shouldRefocusComposerOnWindowFocus,
   hasCompactableConversation,
@@ -2346,7 +2347,12 @@ export default function ChatView(props: ChatViewProps) {
 
     const currentDraft = composer.getSendContext().prompt;
     const prompt = codexArtifactTemplatePromptToAppend(currentDraft, template);
-    if (prompt !== null && !composer.insertTextAtEnd(prompt, { ensureLeadingBoundary: true })) {
+    if (
+      prompt !== null &&
+      !(codexArtifactTemplatePromptPlacement(currentDraft, prompt) === "start"
+        ? composer.insertTextAtStart(`${prompt}\n\n`)
+        : composer.insertTextAtEnd(prompt, { ensureLeadingBoundary: true }))
+    ) {
       toastManager.add({
         type: "error",
         title: gt`Unable to add to chat`,
