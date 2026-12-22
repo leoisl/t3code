@@ -139,7 +139,6 @@ export async function startEnvironment({ repo, root, out }) {
         }
       }
     },
-    thread: async (threadId) => json(await cli(["thread", "show", threadId, "--json"])),
     async pairingUrl() {
       const args = ["auth", "pairing", "create", "--base-url", origin, "--ttl", "15m", "--json"];
       return json(await cli(args)).pairUrl;

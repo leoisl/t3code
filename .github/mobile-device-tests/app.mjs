@@ -23,7 +23,7 @@ export class App {
     Object.assign(this, { repo, platform, client, device, out });
     this.bundleId = CLIENTS[client].bundleId[platform];
     this.scheme = CLIENTS[client].scheme;
-    this.shots = [];
+    this.shots = 0;
   }
 
   async agent(...args) {
@@ -134,15 +134,14 @@ export class App {
 
   async press(text, timeoutMs) {
     const { ref } = await this.waitFor(text, timeoutMs);
-    await this.agent("press", `@${String(ref).replace(/^@/, "")}`);
+    await this.agent("press", `@${ref}`);
   }
 
-  /** Saves what the screen looks like, and saves and logs what it exposes to accessibility. */
+  /** Saves and logs the screen: what it looks like, and what it exposes to accessibility. */
   async screenshot(name) {
-    const file = `${String(this.shots.length + 1).padStart(2, "0")}-${name}`;
+    const file = `${String(++this.shots).padStart(2, "0")}-${name}`;
     const density = this.platform === "ios" ? ["--pixel-density", "2"] : [];
     await this.agent("screenshot", NodePath.join(this.out, `${file}.png`), ...density);
-    this.shots.push(`${file}.png`);
     const nodes = await this.nodes().catch((error) => [{ label: error.message }]);
     const lines = nodes.map((node) =>
       [node.ref, node.type ?? node.kind, node.label, node.value].filter(Boolean).join(" | "),
@@ -150,17 +149,13 @@ export class App {
     const text = lines.join("\n");
     NodeFS.writeFileSync(NodePath.join(this.out, `${file}.txt`), `${text}\n`);
     console.log(`::group::Screen: ${file}\n${text}\n::endgroup::`);
-    // TEMPORARY: a small copy in the log, to look at from where artifacts cannot be downloaded.
+    // Cloud sessions can read job logs but not download artifacts, so the log gets a small copy.
     const small = NodePath.join(this.out, `${file}-small.png`);
-    await this.agent(
-      "screenshot",
-      small,
-      ...(this.platform === "android" ? ["--scale", "0.3"] : []),
-    );
-    const encoded = NodeFS.readFileSync(small)
-      .toString("base64")
-      .replace(/.{1,4000}/g, "$&\n");
-    console.log(`::group::Image: ${file}\n${encoded}::endgroup::`);
+    const scale = this.platform === "android" ? ["--scale", "0.3"] : [];
+    await this.agent("screenshot", small, ...scale);
+    const image = NodeFS.readFileSync(small, "base64").replace(/.{1,4000}/g, "$&\n");
+    NodeFS.rmSync(small);
+    console.log(`::group::Image: ${file}\n${image}::endgroup::`);
   }
 
   /** Saves the failing screen and, in the Nitro client, the errors behind its error badge. */
