@@ -614,10 +614,6 @@ export function useComposerSend(input: ComposerSendInput) {
       }
       return;
     }
-    const shellCommand =
-      answeringQuestion || queuedRunEdit.isEditing ? null : readShellCommand(promptAtSend);
-    if (shellCommand !== null) return sendShellCommand(shellCommand);
-
     const notifyDirectAnnotationAttached = () => {
       if (!directAnnotation) return;
       toastManager.add(
@@ -630,6 +626,14 @@ export function useComposerSend(input: ComposerSendInput) {
         }),
       );
     };
+    const shellCommand =
+      answeringQuestion || queuedRunEdit.isEditing ? null : readShellCommand(promptAtSend);
+    if (shellCommand !== null) {
+      // The press was on the annotation, not on the command already in the draft.
+      if (directAnnotation) return notifyDirectAnnotationAttached();
+      return sendShellCommand(shellCommand);
+    }
+
     if (
       !readEnvironmentScope(environmentId, AuthOrchestrationOperateScope) ||
       !activeThread ||

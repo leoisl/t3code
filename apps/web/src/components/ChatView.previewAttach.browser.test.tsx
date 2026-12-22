@@ -36,6 +36,7 @@ const desktop = vi.hoisted(() => {
     captureScreenshot: vi.fn(),
     readArtifact: vi.fn<(id: string, maxBytes: number) => Promise<Uint8Array>>(),
     revealArtifact: vi.fn(async () => undefined),
+    pickElement: vi.fn(),
     recording: stub(),
   };
   const bridge = new Proxy(preview, {
@@ -138,6 +139,7 @@ function setup(recordingRuntimeTabId: string | null = null) {
   desktop.preview.captureScreenshot.mockReset();
   desktop.preview.readArtifact.mockReset();
   desktop.preview.revealArtifact.mockClear();
+  desktop.preview.pickElement.mockReset();
   desktop.stopBrowserRecording.mockReset();
   desktop.recordingRuntimeTabId = recordingRuntimeTabId;
   desktop.compression = null;
@@ -219,3 +221,33 @@ it.each(["screenshot", "recording"] as const)(
     await expect.element(page.getByText("Unable to add to chat")).not.toBeInTheDocument();
   },
 );
+
+it("sending an annotation beside a !command draft only attaches it", async () => {
+  setup();
+  const { app, threads } = await openThreadWithBrowser(["thread-annotate-command"]);
+  await using _app = app;
+  useComposerDraftStore
+    .getState()
+    .setPrompt(scopeThreadRef(ENVIRONMENT_ID, threads[0]!.id), "!git status");
+  await expect.element(page.getByRole("button", { name: "Run in terminal" })).toBeVisible();
+  desktop.preview.pickElement.mockResolvedValue({
+    submission: "send",
+    annotation: {
+      id: "note",
+      pageUrl: "http://example.com/",
+      pageTitle: "Example",
+      comment: "Move this",
+      elements: [],
+      regions: [],
+      strokes: [],
+      styleChanges: [],
+      screenshot: null,
+      createdAt: "2026-07-13T00:00:00.000Z",
+    },
+  });
+
+  await userEvent.click(page.getByRole("button", { name: "Annotate preview" }));
+
+  await expect.element(page.getByText("Annotation attached to draft")).toBeVisible();
+  await expect.element(page.getByText("Command not run")).not.toBeInTheDocument();
+});
