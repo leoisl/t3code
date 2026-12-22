@@ -747,7 +747,8 @@ export function makePendingRequestsSelector() {
       !arrayElementsEqual(previous.turnItems, turnItems)
     ) {
       previous = { runtimeRequests: pendingRequests, turnItems };
-      value = derivePendingThreadRequests(previous);
+      const next = derivePendingThreadRequests(previous);
+      if (value === null || !sameData(value, next)) value = next;
     }
     return value;
   };

@@ -1008,10 +1008,18 @@ it("keeps commandSummary on pending command approvals across streamed text", () 
     input: "kubectl get pods -n prod",
     description: "List running prod pods",
   };
+  const siblingItem: OrchestrationV2TurnItem = {
+    ...commandItem,
+    id: TurnItemId.make("item-sibling"),
+    nativeItemRef: null,
+    input: "bun dev",
+    description: "Start the dev server",
+  };
   let projection: OrchestrationV2ThreadProjection = {
     ...v2Projection,
     turnItems: [
       commandItem,
+      siblingItem,
       {
         ...base,
         id: TurnItemId.make("item-approval"),
@@ -1048,6 +1056,16 @@ it("keeps commandSummary on pending command approvals across streamed text", () 
   expect(first?.approvals[0]?.commandSummary).toBe("List running prod pods");
 
   projection = applyOrchestrationV2ProjectionEvent(projection, streamDelta(assistant, "Hello"))!;
+  registry.set(stateAtom, state(projection));
+  expect(registry.get(pending)).toBe(first);
+
+  projection = applyOrchestrationV2ProjectionEvent(projection, {
+    id: EventId.make("sibling-command-output"),
+    type: "turn-item.updated",
+    threadId: v2ThreadId,
+    occurredAt: later,
+    payload: { ...siblingItem, output: "ready", updatedAt: later },
+  })!;
   registry.set(stateAtom, state(projection));
   expect(registry.get(pending)).toBe(first);
 
