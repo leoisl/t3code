@@ -7,14 +7,12 @@ import { delay } from "./environment.mjs";
 
 const execute = NodeUtil.promisify(NodeChildProcess.execFile);
 
-export const CLIENTS = {
+const CLIENTS = {
   expo: {
-    directory: "apps/mobile",
     bundleId: { ios: "com.t3tools.t3code.dev", android: "com.t3tools.t3code.dev" },
     scheme: "t3code-dev",
   },
   nitro: {
-    directory: "apps/mobile-nitro",
     bundleId: { ios: "com.t3tools.nitrotrial.dev", android: "com.t3tools.nitrotrial" },
     scheme: "t3nitro-dev",
   },
@@ -102,8 +100,13 @@ export class App {
     return (await this.agent("snapshot")).nodes ?? [];
   }
 
-  /** Waits for an element whose label contains `text` and returns it. */
+  /**
+   * Waits for an element whose label contains the text, or matches the expression, and returns
+   * it: a button if there is one.
+   */
   async waitFor(text, timeoutMs = 60_000) {
+    const matchesText = (value) =>
+      text instanceof RegExp ? text.test(value ?? "") : String(value ?? "").includes(text);
     const deadline = Date.now() + timeoutMs;
     let failure = "";
     while (Date.now() < deadline) {
@@ -111,13 +114,13 @@ export class App {
         failure = ` (${error.message})`;
         return [];
       });
-      const match = nodes.findLast((node) =>
-        [node.label, node.value].some((value) => String(value ?? "").includes(text)),
-      );
+      const matches = nodes.filter((node) => [node.label, node.value].some(matchesText));
+      const button = matches.findLast((node) => /button/i.test(`${node.type} ${node.kind}`));
+      const match = button ?? matches.at(-1);
       if (match) return match;
       await delay(1_000);
     }
-    throw new Error(`"${text}" did not appear within ${timeoutMs / 1000}s${failure}`);
+    throw new Error(`${text} did not appear within ${timeoutMs / 1000}s${failure}`);
   }
 
   async press(text, timeoutMs) {
@@ -125,7 +128,7 @@ export class App {
     await this.agent("press", `@${String(ref).replace(/^@/, "")}`);
   }
 
-  /** Saves what the screen looks like and what it exposes to accessibility. */
+  /** Saves what the screen looks like, and saves and logs what it exposes to accessibility. */
   async screenshot(name) {
     const file = `${String(this.shots.length + 1).padStart(2, "0")}-${name}`;
     const density = this.platform === "ios" ? ["--pixel-density", "2"] : [];
@@ -135,6 +138,8 @@ export class App {
     const lines = nodes.map((node) =>
       [node.ref, node.type ?? node.kind, node.label, node.value].filter(Boolean).join(" | "),
     );
-    NodeFS.writeFileSync(NodePath.join(this.out, `${file}.txt`), `${lines.join("\n")}\n`);
+    const text = lines.join("\n");
+    NodeFS.writeFileSync(NodePath.join(this.out, `${file}.txt`), `${text}\n`);
+    console.log(`::group::Screen: ${file}\n${text}\n::endgroup::`);
   }
 }

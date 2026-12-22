@@ -32,7 +32,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: mobile-device-tests-${{ github.event_name }}-${{ inputs.ref || github.ref }}-${{ inputs.platform }}-${{ inputs.client }}-${{ inputs.flows }}
+  group: mobile-device-tests-${{ inputs.ref || github.sha }}-${{ inputs.platform }}-${{ inputs.client }}-${{ inputs.flows }}
   cancel-in-progress: true
 
 jobs:
@@ -44,7 +44,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        platform: ${{ fromJSON((inputs.platform || 'both') == 'both' && '["android","ios"]' || format('["{0}"]', inputs.platform)) }}
+        platform: ${{ fromJSON((inputs.platform || 'android') == 'both' && '["android","ios"]' || format('["{0}"]', inputs.platform || 'android')) }}
         client: ${{ fromJSON((inputs.client || 'both') == 'both' && '["expo","nitro"]' || format('["{0}"]', inputs.client)) }}
     env:
       PLATFORM: ${{ matrix.platform }}
@@ -111,6 +111,9 @@ jobs:
 
       - name: Build the native client
         if: steps.client.outputs.cache-hit != 'true'
+        env:
+          # An idle Gradle daemon keeps gigabytes that the emulator and Metro need next.
+          GRADLE_OPTS: -Dorg.gradle.daemon=false
         run: node scripts/mobile-native-client.ts ensure "$PLATFORM" --prepare --app "$CLIENT"
 
       # Saved before the flows run, so a failing flow does not cost the next run a build.

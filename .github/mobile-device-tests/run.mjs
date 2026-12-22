@@ -10,11 +10,11 @@ import * as NodeFS from "node:fs";
 import * as NodeOS from "node:os";
 import * as NodePath from "node:path";
 import * as NodeUtil from "node:util";
-import { App, CLIENTS } from "./app.mjs";
-import { start, startEnvironment, stopAll, waitForPort } from "./environment.mjs";
+import { App } from "./app.mjs";
+import { startEnvironment, stopAll } from "./environment.mjs";
+import { METRO_PORT, startMetro } from "./metro.mjs";
 
 const execute = NodeUtil.promisify(NodeChildProcess.execFile);
-const METRO_PORT = 8081;
 const flowDirectory = NodePath.join(import.meta.dirname, "flows");
 
 const { values } = NodeUtil.parseArgs({
@@ -55,16 +55,20 @@ async function step(name, action) {
   console.log(`✓ ${name} (${Math.round((Date.now() - started) / 1000)}s)`);
 }
 
-function startMetro() {
-  const directory = NodePath.join(repo, CLIENTS[client].directory);
-  const log = NodePath.join(out, "metro.log");
-  if (client === "nitro") return start("vp", ["run", "start"], { cwd: directory, log });
-  const args = ["exec", "expo", "start", "--dev-client", "--scheme", CLIENTS.expo.scheme];
-  return start("vp", [...args, "--localhost", "--port", String(METRO_PORT)], {
-    cwd: directory,
-    log,
-    env: { ...process.env, APP_VARIANT: "development", CI: "1", EXPO_NO_METRO_LAZY: "1" },
+/** Prints the end of a log, so a failed run can be read without downloading anything. */
+function printLog(name) {
+  const file = NodePath.join(out, name);
+  if (!NodeFS.existsSync(file)) return;
+  const lines = NodeFS.readFileSync(file, "utf8").trimEnd().split("\n").slice(-60);
+  console.log(`::group::End of ${name}\n${lines.join("\n")}\n::endgroup::`);
+}
+
+async function saveDeviceLog() {
+  if (platform !== "android") return;
+  const { stdout } = await execute("adb", ["-s", device, "logcat", "-d", "*:E"], {
+    maxBuffer: 64 * 1024 * 1024,
   });
+  NodeFS.writeFileSync(NodePath.join(out, "device.log"), stdout);
 }
 
 /** Lets app links open without iOS asking first. */
@@ -78,18 +82,12 @@ async function approveScheme() {
 try {
   let environment;
   await step("Start the server and Metro", async () => {
-    startMetro();
     environment = await startEnvironment({
       repo,
       out,
       root: NodeFS.mkdtempSync(NodePath.join(NodeOS.tmpdir(), "t3-")),
     });
-    await waitForPort(METRO_PORT, "Metro");
-    if (client === "expo") {
-      const bundle = `index.bundle?platform=${platform}&dev=true&minify=false`;
-      const url = `http://127.0.0.1:${METRO_PORT}/apps/mobile/${bundle}`;
-      await execute("curl", ["-fsS", "--max-time", "600", "-o", "/dev/null", url]);
-    }
+    await startMetro({ repo, client, platform, out });
   });
   await step("Install the app", async () => {
     const install = ["scripts/mobile-native-client.ts", "ensure", platform, device];
@@ -99,8 +97,11 @@ try {
       await execute("adb", ["-s", device, "reverse", `tcp:${port}`, `tcp:${port}`]);
   });
   await step("Open and pair the app", async () => {
+    // The home screen lists threads, so this title shows that the app reached the server.
+    await environment.askToRun("Paired with the server", { command: "true" });
     await app.launch(`http://127.0.0.1:${METRO_PORT}`);
-    await app.waitFor("T3", 180_000);
+    // The welcome screen, or the home screen of a build without one.
+    await app.waitFor(/Connect locally instead|New (chat|thread)/, 180_000);
     await app.screenshot("launched");
     const query = new URLSearchParams({
       pairingUrl: await environment.pairingUrl(),
@@ -109,7 +110,7 @@ try {
     await app.open(`connections/new?${query}`);
     // The Nitro client fills the form in and leaves adding it to the person.
     if (client === "nitro") await app.press("Add environment");
-    await app.waitFor("acme-app", 120_000);
+    await app.waitFor("Paired with the server", 120_000);
     await app.screenshot("paired");
   });
   for (const flow of flows) {
@@ -118,6 +119,8 @@ try {
   }
 } catch {
   process.exitCode = 1;
+  await saveDeviceLog().catch(() => undefined);
+  for (const name of ["server.log", "metro.log", "device.log"]) printLog(name);
 } finally {
   await app.agent("close").catch(() => undefined);
   stopAll();
