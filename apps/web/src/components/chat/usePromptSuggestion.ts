@@ -1,3 +1,4 @@
+import { linkedPromptText } from "@t3tools/client-runtime/state/composer-dispatch";
 import type { EnvironmentId, OrchestrationV2Run, RunId } from "@t3tools/contracts";
 import { useSyncExternalStore } from "react";
 
@@ -23,7 +24,7 @@ const dismissKey = (environmentId: EnvironmentId, runId: RunId) => `${environmen
  * typing starts, so a late accept must not prepend the suggestion to a draft that has text.
  */
 export function promptSuggestionToAccept(suggestion: string | null, draft: string): string | null {
-  return draft.length === 0 ? suggestion : null;
+  return draft.length === 0 && suggestion !== null ? linkedPromptText(suggestion) : null;
 }
 
 /**
@@ -50,7 +51,9 @@ export function usePromptSuggestion(
   const offered = offeredPromptSuggestion(data, thread?.latestRun, runs);
   return {
     suggestion:
-      offered && !dismissed.has(dismissKey(environmentId, offered.runId)) ? offered.text : null,
+      offered && !dismissed.has(dismissKey(environmentId, offered.runId))
+        ? linkedPromptText(offered.text)
+        : null,
     dismiss: () => {
       if (offered === null) return;
       dismissedKeys = new Set(dismissedKeys).add(dismissKey(environmentId, offered.runId));
