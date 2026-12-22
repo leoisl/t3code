@@ -1,0 +1,159 @@
+name: Mobile Device Tests
+
+# Runs the flows in .github/mobile-device-tests on an iOS Simulator and an Android emulator,
+# against a scripted agent. Uses only standard GitHub runners and no secrets, so it works on forks.
+on:
+  workflow_dispatch:
+    inputs:
+      ref:
+        description: Branch, tag or commit to test
+        required: false
+        default: main
+        type: string
+      platform:
+        description: Platforms to test
+        default: both
+        type: choice
+        options: [both, android, ios]
+      client:
+        description: Clients to test (apps/mobile is expo, apps/mobile-nitro is nitro)
+        default: both
+        type: choice
+        options: [both, expo, nitro]
+      flows:
+        description: Comma-separated flows from .github/mobile-device-tests/flows (empty runs all)
+        required: false
+        default: ""
+        type: string
+  push:
+    branches: [ci/mobile-device-tests]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: mobile-device-tests-${{ inputs.ref || github.ref }}-${{ inputs.platform }}-${{ inputs.client }}-${{ inputs.flows }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    name: ${{ matrix.client }} on ${{ matrix.platform }}
+    # Nitro UI needs the Swift tools in Xcode 27.
+    runs-on: ${{ matrix.platform == 'ios' && 'xcode-27' || 'ubuntu-24.04' }}
+    timeout-minutes: 120
+    strategy:
+      fail-fast: false
+      matrix:
+        platform: ${{ fromJSON((inputs.platform || 'both') == 'both' && '["android","ios"]' || format('["{0}"]', inputs.platform)) }}
+        client: ${{ fromJSON((inputs.client || 'both') == 'both' && '["expo","nitro"]' || format('["{0}"]', inputs.client)) }}
+    env:
+      PLATFORM: ${{ matrix.platform }}
+      CLIENT: ${{ matrix.client }}
+      FLOWS: ${{ inputs.flows }}
+      NODE_OPTIONS: --max-old-space-size=6144
+      # Build here: the shared native client cache belongs to the upstream maintainers.
+      T3_NATIVE_CLIENT_CACHE: "off"
+      T3_NATIVE_CLIENT_BUILD: local
+      T3_NATIVE_CLIENT_VERBOSE: "1"
+    steps:
+      - name: Checkout the code to test
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          ref: ${{ inputs.ref || github.sha }}
+          sparse-checkout: |
+            /*
+            !/.repos/
+          sparse-checkout-cone-mode: false
+
+      # From the workflow's own commit, so refs without the flows can be tested too.
+      - name: Checkout the flows
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          path: .device-tests
+          sparse-checkout: .github/mobile-device-tests
+
+      - name: Setup Bun
+        if: matrix.client == 'nitro'
+        uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+
+      - name: Setup dependencies
+        uses: ./.github/actions/setup-ci-deps
+        with:
+          install-args: --filter=@t3tools/${{ matrix.client == 'nitro' && 'mobile-nitro' || 'mobile' }}... --filter=@t3tools/scripts... --filter=t3...
+
+      # The native build is most of a run, and only changes with this fingerprint.
+      - name: Fingerprint the native client
+        id: native
+        shell: bash
+        run: |
+          # An impossible expectation makes the script name the real fingerprint instead of building.
+          output="$(node scripts/mobile-native-client.ts ensure "$PLATFORM" --prepare --app "$CLIENT" --expect-fingerprint none 2>&1 || true)"
+          fingerprint="$(sed -nE 's/.*fingerprint is ([^,]+), not the expected.*/\1/p' <<<"$output")"
+          if [[ -z "$fingerprint" ]]; then
+            echo "$output"
+            exit 1
+          fi
+          echo "key=native-client-v1-$PLATFORM-$CLIENT-$fingerprint" >> "$GITHUB_OUTPUT"
+
+      - name: Restore the native client
+        id: client
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.cache/t3code/native-clients/artifacts
+          key: ${{ steps.native.outputs.key }}
+
+      - name: Setup Java
+        if: matrix.platform == 'android' && steps.client.outputs.cache-hit != 'true'
+        uses: actions/setup-java@b6effb05e454b25005698d916606bdc6ffcbf961 # v5.7.0
+        with:
+          distribution: temurin
+          java-version: 17
+
+      - name: Build the native client
+        if: steps.client.outputs.cache-hit != 'true'
+        run: node scripts/mobile-native-client.ts ensure "$PLATFORM" --prepare --app "$CLIENT"
+
+      # Saved before the flows run, so a failing flow does not cost the next run a build.
+      - name: Save the native client
+        if: steps.client.outputs.cache-hit != 'true'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.cache/t3code/native-clients/artifacts
+          key: ${{ steps.native.outputs.key }}
+
+      - name: Enable KVM
+        if: matrix.platform == 'android'
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+
+      - name: Test on an Android emulator
+        if: matrix.platform == 'android'
+        uses: reactivecircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d # v2.38.0
+        with:
+          api-level: 36
+          target: google_apis
+          arch: x86_64
+          profile: pixel_7_pro
+          ram-size: 4096M
+          disable-animations: true
+          # The action runs each line in its own shell.
+          script: node .device-tests/.github/mobile-device-tests/run.mjs --repo . --platform android --client "$CLIENT" --device emulator-5554 --out device-test-results --flows "$FLOWS"
+
+      - name: Test on an iOS Simulator
+        if: matrix.platform == 'ios'
+        shell: bash
+        run: |
+          device="$(xcrun simctl list devices available -j | jq -r '[.devices | to_entries | sort_by(.key)[] | .value[] | select(.name == "iPhone 17")] | last | .udid')"
+          xcrun simctl bootstatus "$device" -b
+          node .device-tests/.github/mobile-device-tests/run.mjs --repo . --platform ios --client "$CLIENT" --device "$device" --out device-test-results --flows "$FLOWS"
+
+      - name: Upload screenshots and logs
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: ${{ matrix.client }}-${{ matrix.platform }}
+          path: device-test-results
+          if-no-files-found: ignore
+          retention-days: 14
