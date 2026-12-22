@@ -145,15 +145,12 @@ export async function executeThreadUndo<Result>(
   execute: (step: ThreadUndoStep) => Promise<Result>,
   succeeded: (result: Result) => boolean,
 ): Promise<Result> {
-  const expired = (step: ThreadUndoStep) =>
-    // A snooze can expire before Undo runs, and the server rejects an expired restore.
-    // oxlint-disable-next-line effecttsgo/global-date
-    step.action === "snooze" && Date.parse(step.snoozedUntil) <= Date.now();
-  // A reschedule whose previous wake time passed would have woken the thread by now.
-  let result = await execute(expired(plan[0]) ? { action: "unsnooze" } : plan[0]);
+  let result = await execute(plan[0]);
   for (const step of plan.slice(1)) {
     if (!succeeded(result)) return result;
-    if (expired(step)) continue;
+    // A snooze can expire before Undo runs, and the server rejects an expired restore.
+    // oxlint-disable-next-line effecttsgo/global-date
+    if (step.action === "snooze" && Date.parse(step.snoozedUntil) <= Date.now()) continue;
     result = await execute(step);
   }
   return result;

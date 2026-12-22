@@ -84,7 +84,7 @@ const waitForThreadShell = vi.hoisted(() => vi.fn(async (_ref: unknown) => true)
 vi.mock("../state/entities", async (original) => ({
   ...(await original<typeof import("../state/entities")>()),
   readEnvironmentServerConfigLoaded: () => true,
-  readThreadShell: () => (shellLoaded.current ? threadShell : null),
+  readThreadShell: () => (shellLoaded.current ? { ...threadShell } : null),
   waitForThreadShell,
 }));
 vi.mock("../state/use-atom-command", () => ({
