@@ -153,6 +153,27 @@ it.each<{
   }
 });
 
+it("adds an end-of-draft chip without moving the caret out of the word being typed", () => {
+  const editor = createEditor({
+    type: "doc",
+    content: [{ type: "paragraph", content: [{ type: "text", text: "Before after" }] }],
+  });
+  try {
+    using _alive = vi.spyOn(editor, "isDestroyed", "get").mockReturnValue(false);
+    editor.commands.setTextSelection(4);
+    const insertion = captureComposerAttachmentInsertion(editor, () => "draft", true);
+    expect(insertion.insert([image])).toBe(true);
+    insertion.dispose();
+    editor.view.dispatch(editor.state.tr.insertText("X"));
+
+    expect(serializeEditorDoc(editor.state.doc).value).toBe(
+      `BefXore after ${formatInlineContextReference(image)} `,
+    );
+  } finally {
+    editor.destroy();
+  }
+});
+
 it("keeps bold text bold after pasting an image inside its shown Markdown source", () => {
   const editor = createEditor(
     {
