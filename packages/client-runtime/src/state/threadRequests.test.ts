@@ -789,6 +789,6 @@ describe("pending command approval summaries", () => {
         approvalItem({ nativeItemRef: nativeRef }),
       ],
     });
-    expect(truncated.approvals[0]?.commandSummary).toBe("a".repeat(511));
+    expect(truncated.approvals[0]?.commandSummary).toBe(`${"a".repeat(511)}…`);
   });
 });

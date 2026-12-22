@@ -14,6 +14,7 @@ import type {
   RuntimeRequestId,
 } from "@t3tools/contracts";
 import { Atom } from "effect/reactivity";
+import { truncateEnd } from "../threadPullRequests.ts";
 import { parseThreadKey, threadKey } from "./entities.ts";
 import {
   getProjectionArrayReplacementIndex,
@@ -581,11 +582,9 @@ function approvalCommandSummary(
         (c) => ["pending", "running", "waiting"].includes(c.status) && c.input.trim() === detail,
       );
   const raw = (matched ?? (live.length === 1 ? live[0] : undefined))?.description;
-  let summary = raw?.replace(VT_ESCAPES, "").trim();
+  const summary = raw?.replace(VT_ESCAPES, "").trim();
   if (!summary || summary === detail || summary === reason) return undefined;
-  if (summary.length > 512)
-    summary = summary.slice(0, splitsCodePoint(summary, 512) ? 511 : 512).trimEnd();
-  return !summary || summary === detail || summary === reason ? undefined : summary;
+  return truncateEnd(summary, 512);
 }
 
 export function derivePendingThreadRequests(
