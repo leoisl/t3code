@@ -393,8 +393,9 @@ function withRestored<T>(
 
 /**
  * Writes a failed send's composer contents back into its draft, after anything
- * typed since. Returns the restored images, which are fresh copies so their
- * preview URLs outlive the optimistic row that held the originals.
+ * typed since, or in front of a `!command` so Enter cannot run it. Returns the
+ * restored images, which are fresh copies so their preview URLs outlive the
+ * optimistic row that held the originals.
  */
 export function restoreComposerDraft(
   draftTarget: ScopedThreadRef | DraftId,
