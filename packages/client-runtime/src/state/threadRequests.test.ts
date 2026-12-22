@@ -735,6 +735,19 @@ describe("pending command approval summaries", () => {
       ],
     });
     expect("commandSummary" in crossRun.approvals[0]!).toBe(false);
+
+    const otherInput = derivePendingThreadRequests({
+      runtimeRequests: [request()],
+      turnItems: [
+        commandItem("cmd-1", {
+          nodeId: NodeId.make("n-1"),
+          input: "bun dev",
+          description: "Start dev server",
+        }),
+        approvalItem({ nodeId: NodeId.make("n-unlinked") }),
+      ],
+    });
+    expect("commandSummary" in otherInput.approvals[0]!).toBe(false);
   });
 
   it("omits summaries matching detail or reason and caps at 512 UTF-16 units without splitting surrogates", () => {
