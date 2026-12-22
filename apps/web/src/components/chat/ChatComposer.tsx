@@ -1373,6 +1373,8 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
     runsShellCommands && readShellCommand(text) !== null;
   // `!command` runs in the terminal, so nothing about the provider stops it.
   const isShellCommand = readsAsShellCommand(prompt);
+  const sendLacksProvider = noProviderAvailable && !isShellCommand;
+  const compactionTokensBeforeSend = isShellCommand ? null : props.resumeCompactionTokens;
   // Plain text from a lone `!` on: a later switch would break up a character being composed.
   const richTextEnabled = settings.composerRichTextEnabled && !readsAsShellCommand(`${prompt}x`);
   const sendDisabledReason =
@@ -1692,20 +1694,23 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
     !messageHasPreparingImages &&
     !isEditingQueuedMessage;
   const collapsedComposerPrimaryActionDisabled =
-    (!isShellCommand && (phase === "running" || noProviderAvailable)) ||
+    (!isShellCommand && phase === "running") ||
+    sendLacksProvider ||
     isSendBusy ||
     composerSendHeld ||
     isSendDisabled ||
     projectSelectionRequired ||
     environmentUnavailable !== null ||
     (!hasMessageToSend && !showResumeAction);
-  const collapsedComposerPrimaryActionLabel = composerSendHeld
-    ? gt`Sending when ready`
-    : showResumeAction
-      ? gt`Resume thread`
-      : props.resumeCompactionTokens !== null && !props.keepFullHistory
-        ? gt`Open composer to compact and send`
-        : gt`Send message`;
+  const collapsedComposerPrimaryActionLabel = isShellCommand
+    ? gt`Run in terminal`
+    : composerSendHeld
+      ? gt`Sending when ready`
+      : showResumeAction
+        ? gt`Resume thread`
+        : compactionTokensBeforeSend !== null && !props.keepFullHistory
+          ? gt`Open composer to compact and send`
+          : gt`Send message`;
   const showMobilePendingAnswerActions =
     isMobileViewport && !isComposerCollapsedMobile && activePendingProgress !== null;
 
@@ -2506,7 +2511,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
   const submissionTarget = activePendingProgress ? "pending-user-input" : "provider-turn";
   const submissionBlocked = isComposerSubmissionBlocked({
     submissionTarget,
-    noProviderAvailable: noProviderAvailable && !isShellCommand,
+    noProviderAvailable: sendLacksProvider,
     sendDisabledReason,
     attachmentBlockReason,
     environmentUnavailable: environmentUnavailable !== null,
@@ -2526,8 +2531,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
     (speechInput.preparing ? gt`Preparing voice input` : null);
   const primaryActionEnvironmentUnavailable =
     environmentUnavailable !== null ||
-    (!activePendingProgress &&
-      ((noProviderAvailable && !isShellCommand) || projectSelectionRequired));
+    (!activePendingProgress && (sendLacksProvider || projectSelectionRequired));
   const composerSuggestionsVisible =
     composerMenuOpen && !hiddenThread && !speechInput.freezesEditor;
   const composerSuggestionListVisible = composerSuggestionsVisible && composerMenuItems.length > 0;
@@ -5204,16 +5208,13 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
                     data-chat-composer-transition-actions="true"
                     className="flex size-8 shrink-0 items-center justify-center rounded-full bg-message-action text-message-action-foreground hover:bg-message-action-hover disabled:opacity-64"
                     disabled={collapsedComposerPrimaryActionDisabled}
-                    aria-label={
-                      isShellCommand ? gt`Run in terminal` : collapsedComposerPrimaryActionLabel
-                    }
+                    aria-label={collapsedComposerPrimaryActionLabel}
                     aria-busy={composerSendHeld || isSendBusy || undefined}
                     onPointerDown={(event) => event.preventDefault()}
                     onClick={(event) => {
                       event.stopPropagation();
                       if (showResumeAction) onResume();
-                      else if (isShellCommand) submitComposer();
-                      else if (props.resumeCompactionTokens !== null && !props.keepFullHistory)
+                      else if (compactionTokensBeforeSend !== null && !props.keepFullHistory)
                         expandMobileComposer();
                       else submitComposer();
                     }}
@@ -5549,7 +5550,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
                     onPreviousPendingQuestion={onPreviousActivePendingUserInputQuestion}
                     onInterrupt={handleInterruptPrimaryActionStable}
                     stopRef={footerStopRef}
-                    compactBeforeSendTokens={isShellCommand ? null : props.resumeCompactionTokens}
+                    compactBeforeSendTokens={compactionTokensBeforeSend}
                     hideCompactToggle={false}
                     keepFullHistory={props.keepFullHistory}
                     onToggleKeepFullHistory={props.onToggleKeepFullHistory}
