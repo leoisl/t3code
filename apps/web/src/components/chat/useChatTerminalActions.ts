@@ -42,9 +42,9 @@ import { randomUUID } from "~/lib/utils";
 import { confirmTerminalClose } from "../../lib/terminalCloseConfirm";
 import { findReusableProjectScriptTerminal } from "../../lib/projectScriptTerminal";
 import { closingTerminalIds } from "../terminal/closingTerminals";
+import { isTerminalStarting, markTerminalStart } from "../terminal/startingTerminals";
 import {
-  isTerminalStarting,
-  markTerminalStart,
+  isShellCommandWatched,
   type RunComposerCommand,
   watchShellCommand,
 } from "../../lib/shellCommand";
@@ -257,7 +257,10 @@ export function useChatTerminalActions(input: ChatTerminalActionsInput) {
             ].filter(
               (id) =>
                 !activeThreadRef ||
-                !isTerminalStarting(activeThreadRef, id, !options?.skipStartingTerminals),
+                !(
+                  isTerminalStarting(activeThreadRef, id) &&
+                  (options?.skipStartingTerminals || isShellCommandWatched(activeThreadRef, id))
+                ),
             ),
             activeTerminalId: terminalUiState.activeTerminalId,
             panelTerminalIds,

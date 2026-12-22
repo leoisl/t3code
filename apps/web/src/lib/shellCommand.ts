@@ -1,4 +1,3 @@
-import { scopedThreadKey } from "@t3tools/client-runtime/environment";
 import { terminalOutputText } from "@t3tools/client-runtime/state/terminal";
 import { COMPOSER_CONTEXT_TERMINAL_TEXT_MAX_CHARS, type ScopedThreadRef } from "@t3tools/contracts";
 import { sanitizeComposerContextLabel } from "@t3tools/shared/composerContextReferences";
@@ -7,6 +6,7 @@ import { getMessages, msg } from "gt-react";
 import { flushSync } from "react-dom";
 
 import { isComposerSendHeld } from "../components/chat/preparingComposerImages";
+import { clearTerminalStart, terminalKey } from "../components/terminal/startingTerminals";
 import { toastManager } from "../components/ui/toast";
 import {
   composerTargetKey,
@@ -39,31 +39,14 @@ export type RunComposerCommand = (
   run: Pick<ShellCommandRun, "command" | "draftTarget">,
 ) => Promise<string | null | undefined>;
 
-// How long the server can still list a terminal as idle after a command starts in it.
-const BUSY_REPORT_DELAY_MS = 5_000;
-
 // Longer than the startup files of a shell usually take.
 const START_TIMEOUT_MS = 10_000;
 
 const watches = new Map<string, AbortController>();
-const startTimes = new Map<string, number>();
 
-const terminalKey = (threadRef: ScopedThreadRef, terminalId: string) =>
-  `${scopedThreadKey(threadRef)}\u0000${terminalId}`;
-
-export function markTerminalStart(threadRef: ScopedThreadRef, terminalId: string): void {
-  startTimes.set(terminalKey(threadRef, terminalId), Date.now());
-}
-
-/** Whether a command, or only a `!command`, just started there, which the server may not know yet. */
-export function isTerminalStarting(
-  threadRef: ScopedThreadRef,
-  terminalId: string,
-  shellCommandsOnly: boolean,
-): boolean {
-  const key = terminalKey(threadRef, terminalId);
-  if (shellCommandsOnly && !watches.has(key)) return false;
-  return Date.now() - (startTimes.get(key) ?? 0) < BUSY_REPORT_DELAY_MS;
+/** Whether a `!command` typed there still waits to end. */
+export function isShellCommandWatched(threadRef: ScopedThreadRef, terminalId: string): boolean {
+  return watches.has(terminalKey(threadRef, terminalId));
 }
 
 const warn = async (title: string, description: string): Promise<void> => {
@@ -114,7 +97,7 @@ export async function watchShellCommand(run: ShellCommandRun): Promise<void> {
   });
   if (watches.get(key) === watch) {
     watches.delete(key);
-    startTimes.delete(key);
+    clearTerminalStart(threadRef, terminalId);
   } else clearTimeout(startTimer);
   if (!text) return;
   // A message that waits for its transcript would take the unseen output along.
