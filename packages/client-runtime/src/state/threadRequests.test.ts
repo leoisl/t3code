@@ -681,6 +681,10 @@ describe("pending command approval summaries", () => {
           nativeItemRef: nativeRef,
           description: "  \u001b[33mInspect prod pods\u001b[0m  ",
         }),
+        commandItem("cmd-2", {
+          nativeItemRef: { ...nativeRef, nativeId: "toolu_456" },
+          description: "Other command",
+        }),
         approvalItem({ nativeItemRef: nativeRef }),
       ],
     });
