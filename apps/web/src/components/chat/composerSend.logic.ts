@@ -2,7 +2,12 @@ import type { EnvironmentId, ThreadContextRecord } from "@t3tools/contracts";
 import { mSource, msg } from "gt-react";
 import type { MessageResolver } from "../../i18n/messages";
 import { collectInlineContextIds } from "@t3tools/client-runtime/composer-editor/inline-context-references";
-import type { ComposerThreadDraftState } from "../../composerDraftStore";
+import { splitPromptIntoComposerSegments } from "@t3tools/client-runtime/composer-editor/mentions";
+import {
+  composerDraftHasNonPromptContent,
+  type ComposerThreadDraftState,
+} from "../../composerDraftStore";
+import { isShellCommandResult } from "../../lib/terminalContext";
 
 /** Compare user content, including edited image bytes, without treating upload metadata as an edit. */
 export function composerDraftContentChanged(
@@ -24,6 +29,22 @@ export function composerDraftContentChanged(
     before.threadContexts !== after.threadContexts ||
     before.environmentContexts !== after.environmentContexts ||
     before.replyTo !== after.replyTo
+  );
+}
+
+/** Whether a `!command` draft holds more than its text and the results of earlier commands. */
+export function shellCommandDraftHasOtherContent(draft: ComposerThreadDraftState | null) {
+  if (!draft) return false;
+  const terminalContexts = draft.terminalContexts.filter((entry) => !isShellCommandResult(entry));
+  return (
+    composerDraftHasNonPromptContent({ ...draft, terminalContexts }) ||
+    // These chips live in the prompt alone. A typed `$name` or `@name` is part of the command.
+    splitPromptIntoComposerSegments(draft.prompt).some(
+      (segment) =>
+        segment.type === "citation" ||
+        segment.type === "secret" ||
+        (segment.type === "mention" && segment.source.startsWith("[")),
+    )
   );
 }
 

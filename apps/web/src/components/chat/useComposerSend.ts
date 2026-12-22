@@ -91,7 +91,6 @@ import {
   markPromotedDraftThreadByRef,
   restoreFailedDraftThread,
   checkoutPullRequestUrlToLink,
-  composerDraftHasNonPromptContent,
   composerDraftHasUserContent,
   composerTargetKey,
   resolveLiveComposerDraftTarget,
@@ -102,14 +101,13 @@ import {
   DraftId,
 } from "../../composerDraftStore";
 import { type RunComposerCommand, reportUnconfirmedCommand } from "../../lib/shellCommand";
-import { isShellCommandResult, type TerminalContextDraft } from "../../lib/terminalContext";
+import type { TerminalContextDraft } from "../../lib/terminalContext";
 import { keepWaitingTerminalFocus } from "../../lib/terminalFocus";
 import {
   collectInlineContextIds,
   ensureInlineContextReferences,
   formatInlineContextReference,
 } from "@t3tools/client-runtime/composer-editor/inline-context-references";
-import { splitPromptIntoComposerSegments } from "@t3tools/client-runtime/composer-editor/mentions";
 import {
   asKnownContextRecord,
   buildMessageContext,
@@ -131,6 +129,7 @@ import {
   loadBalancingSendWarning,
   multipleModelSendBlock,
   referencedThreadContexts,
+  shellCommandDraftHasOtherContent,
 } from "./composerSend.logic";
 import { useMultipleModelSend } from "./useMultipleModelSend";
 import type { SideChatMessage } from "./useSideChat";
@@ -236,21 +235,10 @@ function draftHasNonPromptContent(target: ComposerThreadTarget) {
   return draft ? composerDraftHasUserContent({ ...draft, prompt: "" }) : false;
 }
 
-/** Whether a `!command` draft holds more than its text and the results of earlier commands. */
-function shellCommandDraftHasOtherContent(target: ComposerThreadTarget) {
-  const draft = useComposerDraftStore.getState().getComposerDraft(target);
-  if (countPreparingComposerImages(composerTargetKey(target)) > 0) return true;
-  if (!draft) return false;
-  const terminalContexts = draft.terminalContexts.filter((entry) => !isShellCommandResult(entry));
+function shellCommandTargetHasOtherContent(target: ComposerThreadTarget) {
   return (
-    composerDraftHasNonPromptContent({ ...draft, terminalContexts }) ||
-    // These chips live in the prompt alone. A typed `$name` or `@name` is part of the command.
-    splitPromptIntoComposerSegments(draft.prompt).some(
-      (segment) =>
-        segment.type === "citation" ||
-        segment.type === "secret" ||
-        (segment.type === "mention" && segment.source.startsWith("[")),
-    )
+    countPreparingComposerImages(composerTargetKey(target)) > 0 ||
+    shellCommandDraftHasOtherContent(useComposerDraftStore.getState().getComposerDraft(target))
   );
 }
 
@@ -523,7 +511,7 @@ export function useComposerSend(input: ComposerSendInput) {
     const config = appAtomRegistry.get(environmentServerConfigsAtom).get(environmentId);
     if (config?.environment.platform.os === "windows")
       return refuse(m(msg("Commands need zsh or bash, and this machine runs Windows.")));
-    if (shellCommandDraftHasOtherContent(composerDraftTarget))
+    if (shellCommandTargetHasOtherContent(composerDraftTarget))
       return refuse(m(msg("Remove the attachments, file links and context, then send it again.")));
     // A dictated draft can arrive here after the user opened another thread, with its own terminals.
     if (!runComposerCommand || currentRouteThreadKeyRef.current !== routeThreadKey)
@@ -541,7 +529,7 @@ export function useComposerSend(input: ComposerSendInput) {
     const { clearComposerPromptAndImages, getComposerDraft } = useComposerDraftStore.getState();
     // Edited while the terminal opened: that is a new draft.
     if (!target || readShellCommand(getComposerDraft(target)?.prompt ?? "") !== command) return;
-    if (shellCommandDraftHasOtherContent(target)) return;
+    if (shellCommandTargetHasOtherContent(target)) return;
     keepWaitingTerminalFocus(() => clearComposerPromptAndImages(target));
     // By now the composer can show another thread, a queued message or a question.
     if (composerRef.current?.getAttachmentTargetKey() === composerTargetKey(target))
