@@ -92,8 +92,8 @@ try {
     // The home screen lists threads, so this title shows that the app reached the server.
     await environment.askToRun("Paired with the server", { command: "true" });
     await app.launch(`http://127.0.0.1:${METRO_PORT}`);
-    // The welcome screen, or the home screen of a build without one.
-    await app.waitFor(/Connect locally instead|New (chat|thread)/, 180_000);
+    // The welcome screen, or the empty home screen of a build without T3 Connect settings.
+    await app.waitFor(/Connect locally instead|Add environment/, 180_000);
     await app.screenshot("launched");
     const query = new URLSearchParams({
       pairingUrl: await environment.pairingUrl(),
@@ -101,7 +101,10 @@ try {
     });
     await app.open(`connections/new?${query}`);
     // The Nitro client fills the form in and leaves adding it to the person.
-    if (client === "nitro") await app.press("Add environment");
+    if (client === "nitro") {
+      await app.waitFor("Or enter the address and code");
+      await app.press("Add environment");
+    }
     await app.waitFor("Paired with the server", 120_000);
     await app.screenshot("paired");
   });
