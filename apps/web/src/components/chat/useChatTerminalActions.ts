@@ -20,7 +20,7 @@ import {
   type ThreadId,
 } from "@t3tools/contracts";
 import { projectScriptTerminalInput } from "@t3tools/shared/projectScripts";
-import { wrapShellCommand } from "@t3tools/shared/terminalOutput";
+import { wrapShellCommand } from "@t3tools/shared/shellCommand";
 import { type SetStateAction } from "react";
 import {
   isAtomCommandInterrupted,

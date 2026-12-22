@@ -1,6 +1,6 @@
 import { terminalOutputText } from "@t3tools/client-runtime/state/terminal";
 import { COMPOSER_CONTEXT_TERMINAL_TEXT_MAX_CHARS, type ScopedThreadRef } from "@t3tools/contracts";
-import { shellCommandTranscript } from "@t3tools/shared/terminalOutput";
+import { shellCommandTranscript } from "@t3tools/shared/shellCommand";
 import { getMessages, msg } from "gt-react";
 import { flushSync } from "react-dom";
 

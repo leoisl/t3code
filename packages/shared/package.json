@@ -226,6 +226,10 @@
       "types": "./src/terminalOutput.ts",
       "import": "./src/terminalOutput.ts"
     },
+    "./shellCommand": {
+      "types": "./src/shellCommand.ts",
+      "import": "./src/shellCommand.ts"
+    },
     "./notebookOutput": {
       "types": "./src/notebookOutput.ts",
       "import": "./src/notebookOutput.ts"
