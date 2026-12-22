@@ -48,7 +48,7 @@ async function step(name, action) {
   } catch (error) {
     results.push({ name, error: error.message });
     console.log(`✗ ${name}: ${error.message}`);
-    await app.screenshot("failure").catch(() => undefined);
+    await app.screenshotFailure().catch(() => undefined);
     throw error;
   }
   results.push({ name });
@@ -61,14 +61,6 @@ function printLog(name) {
   if (!NodeFS.existsSync(file)) return;
   const lines = NodeFS.readFileSync(file, "utf8").trimEnd().split("\n").slice(-60);
   console.log(`::group::End of ${name}\n${lines.join("\n")}\n::endgroup::`);
-}
-
-async function saveDeviceLog() {
-  if (platform !== "android") return;
-  const { stdout } = await execute("adb", ["-s", device, "logcat", "-d", "*:E"], {
-    maxBuffer: 64 * 1024 * 1024,
-  });
-  NodeFS.writeFileSync(NodePath.join(out, "device.log"), stdout);
 }
 
 /** Lets app links open without iOS asking first. */
@@ -119,8 +111,9 @@ try {
   }
 } catch {
   process.exitCode = 1;
-  await saveDeviceLog().catch(() => undefined);
-  for (const name of ["server.log", "metro.log", "device.log"]) printLog(name);
+  const log = await app.log().catch((error) => error.message);
+  NodeFS.writeFileSync(NodePath.join(out, "app.log"), log);
+  for (const name of ["server.log", "metro.log", "app.log"]) printLog(name);
 } finally {
   await app.agent("close").catch(() => undefined);
   stopAll();

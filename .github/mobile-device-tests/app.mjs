@@ -142,4 +142,22 @@ export class App {
     NodeFS.writeFileSync(NodePath.join(this.out, `${file}.txt`), `${text}\n`);
     console.log(`::group::Screen: ${file}\n${text}\n::endgroup::`);
   }
+
+  /** Saves the failing screen and, in the Nitro client, the errors behind its error badge. */
+  async screenshotFailure() {
+    await this.screenshot("failure");
+    if (this.client !== "nitro") return;
+    await this.press(/^\d+ errors?, \d+ warnings?$/, 5_000);
+    await delay(2_000);
+    await this.screenshot("failure-details");
+  }
+
+  /** The app's own log lines. */
+  async log() {
+    if (this.platform !== "android") return "";
+    const adb = (...args) =>
+      execute("adb", ["-s", this.device, ...args], { maxBuffer: 64 * 1024 * 1024 });
+    const pid = (await adb("shell", "pidof", this.bundleId)).stdout.trim();
+    return (await adb("logcat", "-d", "-v", "time", `--pid=${pid}`)).stdout;
+  }
 }
