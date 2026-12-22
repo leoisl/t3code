@@ -660,6 +660,30 @@ describe("settle and snooze while the environment is offline", () => {
     }),
   );
 
+  it.effect("fails a Wake that cannot end the server's snooze and keeps the reschedule", () =>
+    Effect.gen(function* () {
+      const h = yield* makeHarness({ connected: false });
+      h.registry.set(h.snapshotAtom(ENVIRONMENT_ID), {
+        ...SNAPSHOT,
+        threads: [
+          {
+            ...SNAPSHOT.threads[0]!,
+            snoozedUntil: DateTime.makeUnsafe("2098-01-01T00:00:00.000Z"),
+            snoozedAt: NOW,
+          },
+        ],
+      });
+      yield* h.commands.snooze.run(h.registry, snooze);
+      const entries = yield* queued(h);
+      expect(entries).toHaveLength(1);
+
+      const wake = yield* Effect.exit(h.commands.unsnooze.run(h.registry, undo));
+      expect(Exit.isFailure(wake)).toBe(true);
+      expect(h.registry.get(h.visibleAtom)?.threads[0]?.snoozedUntil).toEqual(FUTURE);
+      expect(yield* queued(h)).toEqual(entries);
+    }),
+  );
+
   it.effect("sends a settle queued before a restart", () =>
     Effect.gen(function* () {
       const storage = { value: null as string | null };

@@ -370,7 +370,8 @@ export const makeThreadTriageOutbox = Effect.fn("ThreadTriageOutbox.make")(funct
   /**
    * Removes matching queued changes from storage first so replay skips them; offline, a change
    * never attempted on the wire returns `cancelledOnDevice`. Once attempted or while live, the
-   * server is asked too (after any send already in the thread's lane).
+   * server is asked too (after any send already in the thread's lane). A Wake over a snooze the
+   * server still holds always asks it, and offline keeps the queued change until that succeeds.
    */
   const cancelQueued = Effect.fn("ThreadTriageOutbox.cancelQueued")(function* <
     A extends { readonly sequence: number },
@@ -381,7 +382,16 @@ export const makeThreadTriageOutbox = Effect.fn("ThreadTriageOutbox.make")(funct
     cancels: PendingThreadTriage["action"]["type"],
     send: Effect.Effect<A, E, R>,
   ) {
-    const live = (yield* shellState(thread.environmentId)).status === "live";
+    const state = yield* shellState(thread.environmentId);
+    const live = state.status === "live";
+    const row = Option.getOrNull(state.snapshot)?.threads.find(
+      (candidate) => candidate.id === thread.threadId,
+    );
+    // Dropping a queued reschedule would not wake a thread the server still holds as snoozed.
+    const stillSnoozed =
+      cancels === "snooze" &&
+      row?.snoozedUntil != null &&
+      DateTime.isGreaterThan(row.snoozedUntil, yield* DateTime.now);
     const isTarget = (entry: PendingThreadTriage) =>
       entry.environmentId === thread.environmentId &&
       entry.threadId === thread.threadId &&
@@ -390,12 +400,12 @@ export const makeThreadTriageOutbox = Effect.fn("ThreadTriageOutbox.make")(funct
     let attempted = false;
     yield* update((stored) => {
       const matching = stored.filter(isTarget);
-      if (matching.length === 0) return stored;
+      if (matching.length === 0 || (stillSnoozed && !live)) return stored;
       removed = true;
       attempted = matching.some((entry) => entry.attempted !== false);
       return stored.filter((entry) => !isTarget(entry));
     });
-    const cancelledOnDevice = removed && !attempted;
+    const cancelledOnDevice = removed && !attempted && !stillSnoozed;
     if (cancelledOnDevice && !live) return CANCELLED_ON_DEVICE;
     const priorCommandId = (yield* pendingFor(thread))?.commandId;
     return yield* send.pipe(
