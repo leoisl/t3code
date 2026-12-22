@@ -63,6 +63,7 @@ export interface ThreadPendingApproval {
   readonly createdAt: string;
   readonly detail?: string;
   readonly reason?: string;
+  readonly commandSummary?: string;
   readonly fullAccessOverride?: ProviderApprovalFullAccessOverride;
   readonly appName?: string;
   /** Set when T3 Code itself asks to run a repository's push hooks; `detail` is the same in one sentence. */
@@ -544,8 +545,65 @@ export function makeThreadRequestsResolvedAnnouncer(
   };
 }
 
+const VT_ESCAPES =
+  /(?:\u001B\[|\u009B)[0-?]*[ -/]*[@-~]|(?:\u001B\]|\u009D)[^\u0007\u001B\u009C]*(?:\u0007|\u001B\\|\u009C)|\u001B[PX^_][^\u001B\u009C]*(?:\u001B\\|\u009C)|\u001B[ -/]*[0-~]/gu;
+
+function approvalCommandSummary(
+  projection: Pick<ThreadStructure, "turnItems"> & { readonly nodes?: ThreadStructure["nodes"] },
+  request: OrchestrationV2RuntimeRequest,
+  item: ThreadStructure["turnItems"][number] | undefined,
+): string | undefined {
+  const approval = item?.type === "approval_request" ? item : undefined;
+  const nodeId = approval?.nodeId ?? request.nodeId;
+  const node = projection.nodes?.findLast((n) => n.id === nodeId);
+  const runId = approval ? approval.runId : node?.runId;
+  const cmds = projection.turnItems.filter(
+    (
+      c,
+    ): c is Extract<ThreadStructure["turnItems"][number], { readonly type: "command_execution" }> =>
+      c.type === "command_execution" &&
+      (runId !== undefined
+        ? c.runId === runId
+        : !request.providerTurnId || c.providerTurnId === request.providerTurnId),
+  );
+  if (cmds.length === 0) return undefined;
+  const parentId = node && node.parentNodeId !== node.rootNodeId ? node.parentNodeId : null;
+  const refs = [request.nativeRequestRef, approval?.nativeItemRef];
+  const detail = approval?.prompt?.trim();
+  const reason = approval?.reason?.trim();
+  const matched =
+    cmds.findLast(
+      (c) =>
+        (approval?.parentItemId != null && c.id === approval.parentItemId) ||
+        (parentId !== null && c.nodeId === parentId) ||
+        (nodeId !== null && c.nodeId === nodeId),
+    ) ??
+    cmds.findLast(
+      (c) =>
+        c.nativeItemRef?.nativeId != null &&
+        refs.some(
+          (r) => r?.driver === c.nativeItemRef!.driver && r.nativeId === c.nativeItemRef!.nativeId,
+        ),
+    );
+  const live = matched
+    ? []
+    : cmds.filter(
+        (c) =>
+          ["pending", "running", "waiting"].includes(c.status) &&
+          (!detail || c.input.trim() === detail),
+      );
+  const raw = (matched ?? (live.length === 1 ? live[0] : undefined))?.description;
+  let summary = raw?.replace(VT_ESCAPES, "").trim();
+  if (!summary || summary === detail || summary === reason) return undefined;
+  if (summary.length > 512)
+    summary = summary.slice(0, splitsCodePoint(summary, 512) ? 511 : 512).trimEnd();
+  return !summary || summary === detail || summary === reason ? undefined : summary;
+}
+
 export function derivePendingThreadRequests(
-  projection: Pick<ThreadStructure, "runtimeRequests" | "turnItems">,
+  projection: Pick<ThreadStructure, "runtimeRequests" | "turnItems"> & {
+    readonly nodes?: ThreadStructure["nodes"];
+  },
 ): PendingThreadRequests {
   const approvals: ThreadPendingApproval[] = [];
   const userInputs: ThreadPendingUserInput[] = [];
@@ -579,12 +637,15 @@ export function derivePendingThreadRequests(
     const item = projection.turnItems.findLast(
       (candidate) => candidate.type === "approval_request" && candidate.requestId === request.id,
     );
+    const commandSummary =
+      request.kind === "command" ? approvalCommandSummary(projection, request, item) : undefined;
     approvals.push({
       requestId: request.id,
       requestKind: request.kind,
       createdAt: DateTime.formatIso(request.createdAt),
       ...(item?.type === "approval_request" && item.prompt ? { detail: item.prompt } : {}),
       ...(item?.type === "approval_request" && item.reason ? { reason: item.reason } : {}),
+      ...(commandSummary ? { commandSummary } : {}),
       ...(item?.type === "approval_request" && item.fullAccessOverride
         ? { fullAccessOverride: item.fullAccessOverride }
         : {}),

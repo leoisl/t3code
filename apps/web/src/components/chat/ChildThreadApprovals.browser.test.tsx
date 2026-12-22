@@ -37,6 +37,7 @@ function setup() {
         requestId: RuntimeRequestId.make("approval"),
         requestKind: "command",
         detail: "Run compiler",
+        commandSummary: "Compile the TypeScript project",
         createdAt: "2026-11-01T00:00:00.000Z",
         responseCapability: "live",
       },
@@ -48,6 +49,7 @@ function setup() {
 it("shows a failed decision and clears the error when the user retries", async () => {
   const thread = setup();
   await using screen = await render(<ChildThreadApprovals threadRef={thread} />);
+  await expect.element(screen.getByText("Compile the TypeScript project")).toBeInTheDocument();
   await screen.getByRole("button", { name: "Approve", exact: true }).click();
   await expect.element(screen.getByRole("alert")).toHaveTextContent("Child environment offline");
   await screen.getByRole("button", { name: "Approve", exact: true }).click();

@@ -77,6 +77,9 @@ export const TimelinePendingApprovalRow = memo(function TimelinePendingApprovalR
           </span>
         ) : null}
       </div>
+      {!pushHooks && approval.commandSummary ? (
+        <p className="text-muted-foreground select-text wrap-anywhere">{approval.commandSummary}</p>
+      ) : null}
       <div className="flex min-w-0 flex-col gap-2 rounded-lg border border-border bg-background px-2.5 py-2">
         {pushHooks ? (
           <>

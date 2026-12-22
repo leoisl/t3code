@@ -973,6 +973,114 @@ it("keeps pending requests through streamed text and follows an edit to the pend
   registry.dispose();
 });
 
+it("keeps commandSummary on pending command approvals across streamed text", () => {
+  const ref = { environmentId: EnvironmentId.make("environment-1"), threadId: v2ThreadId };
+  const state = (projection: OrchestrationV2ThreadProjection) =>
+    AsyncResult.success({ ...EMPTY_ENVIRONMENT_THREAD_STATE, data: Option.some(projection) });
+  const commandRequestId = RuntimeRequestId.make("request-command");
+  const rootNodeId = NodeId.make("node-root");
+  const commandNodeId = NodeId.make("node-command");
+  const approvalNodeId = NodeId.make("node-approval");
+  const base = {
+    threadId: v2ThreadId,
+    runId: RunId.make("run-1"),
+    providerThreadId: null,
+    providerTurnId: null,
+    parentItemId: null,
+    startedAt: v2Now,
+    completedAt: null,
+    updatedAt: v2Now,
+    title: null,
+  };
+  const commandItem: OrchestrationV2TurnItem = {
+    ...base,
+    id: TurnItemId.make("item-command"),
+    nodeId: commandNodeId,
+    nativeItemRef: null,
+    ordinal: 0,
+    status: "running",
+    type: "command_execution",
+    input: "kubectl get pods -n prod",
+    description: "List running prod pods",
+  };
+  let projection: OrchestrationV2ThreadProjection = {
+    ...v2Projection,
+    nodes: [
+      {
+        id: approvalNodeId,
+        threadId: v2ThreadId,
+        runId: RunId.make("run-1"),
+        parentNodeId: commandNodeId,
+        rootNodeId,
+        kind: "approval_request",
+        status: "waiting",
+        countsForRun: false,
+        providerThreadId: null,
+        providerTurnId: null,
+        nativeItemRef: null,
+        runtimeRequestId: commandRequestId,
+        checkpointScopeId: null,
+        startedAt: v2Now,
+        completedAt: null,
+      },
+    ],
+    turnItems: [
+      commandItem,
+      {
+        ...base,
+        id: TurnItemId.make("item-approval"),
+        nodeId: approvalNodeId,
+        nativeItemRef: null,
+        ordinal: 1,
+        status: "waiting",
+        type: "approval_request",
+        requestId: commandRequestId,
+        requestKind: "command",
+        prompt: "kubectl get pods -n prod",
+      },
+      assistant,
+    ],
+    runtimeRequests: [
+      {
+        id: commandRequestId,
+        nodeId: approvalNodeId,
+        providerTurnId: null,
+        nativeRequestRef: null,
+        kind: "command",
+        status: "pending",
+        responseCapability: { type: "message" },
+        createdAt: v2Now,
+        resolvedAt: null,
+      },
+    ],
+  };
+  const stateAtom = Atom.make(state(projection));
+  const pending = createEnvironmentThreadDetailAtoms(() => stateAtom).pendingRequestsAtom(ref);
+  const registry = AtomRegistry.make();
+  registry.mount(pending);
+  const first = registry.get(pending);
+  expect(first?.approvals[0]?.commandSummary).toBe("List running prod pods");
+
+  projection = applyOrchestrationV2ProjectionEvent(projection, streamDelta(assistant, "Hello"))!;
+  registry.set(stateAtom, state(projection));
+  expect(registry.get(pending)).toBe(first);
+
+  projection = applyOrchestrationV2ProjectionEvent(projection, {
+    id: EventId.make("command-description-edit"),
+    type: "turn-item.updated",
+    threadId: v2ThreadId,
+    occurredAt: later,
+    payload: {
+      ...commandItem,
+      description: "Inspect prod pod status",
+      updatedAt: later,
+    },
+  })!;
+  registry.set(stateAtom, state(projection));
+  expect(registry.get(pending)?.approvals[0]?.commandSummary).toBe("Inspect prod pod status");
+  registry.dispose();
+});
+
 it("keeps unchanged history rows out of structural updates during a turn", () => {
   const ref = { environmentId: EnvironmentId.make("environment-1"), threadId: v2ThreadId };
   let reads = 0;
