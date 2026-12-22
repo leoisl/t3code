@@ -65,7 +65,9 @@ function formatTerminalContextRange(selection: { lineStart: number; lineEnd: num
 const SHELL_COMMAND_LABEL_PREFIX = "$";
 
 export function shellCommandResultLabel(command: string): string {
-  return sanitizeComposerContextLabel(`${SHELL_COMMAND_LABEL_PREFIX} ${command}`, "terminal");
+  // Loading a saved draft would put a chip in place of the placeholder, inside this one's label.
+  const shown = command.replaceAll(INLINE_TERMINAL_CONTEXT_PLACEHOLDER, "");
+  return sanitizeComposerContextLabel(`${SHELL_COMMAND_LABEL_PREFIX} ${shown}`, "terminal");
 }
 
 /** A `!command` result, labeled `$ command`. It holds the whole run, so it shows no line range. */

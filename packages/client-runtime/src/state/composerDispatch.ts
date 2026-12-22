@@ -69,8 +69,12 @@ export function alternateComposerDispatchAction(
 
 /** The command of a `!command` draft, which can also hold the chips of earlier results. */
 export function readShellCommand(prompt: string): string | null {
-  // Loading a saved draft drops the old chip placeholder U+FFFC, which would uncover a `!`.
-  return parseShellCommand(stripInlineContextReferences(prompt.replaceAll("\uFFFC", "")));
+  const text = stripInlineContextReferences(prompt).replace(/^[\s\uFFFC]+/, "");
+  const command = parseShellCommand(text);
+  // Loading a saved draft drops the old chip placeholder U+FFFC, which can uncover a `!`.
+  return command === null && prompt.includes("\uFFFC")
+    ? readShellCommand(prompt.replaceAll("\uFFFC", ""))
+    : command;
 }
 
 /** Without a leading `!`: Enter would run the text of whoever wrote the link in the terminal. */

