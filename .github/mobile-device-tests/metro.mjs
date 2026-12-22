@@ -20,7 +20,10 @@ async function bundleUrl(client, platform) {
 export async function startMetro({ repo, client, platform, out }) {
   const log = NodePath.join(out, "metro.log");
   if (client === "nitro") {
-    start("vp", ["run", "start"], { cwd: NodePath.join(repo, "apps/mobile-nitro"), log });
+    const cwd = NodePath.join(repo, "apps/mobile-nitro");
+    // The app imports generated modules, which a restored native client does not bring along.
+    await execute("vp", ["exec", "nitro-ui", "prepare"], { cwd, maxBuffer: 64 * 1024 * 1024 });
+    start("vp", ["run", "start"], { cwd, log });
   } else {
     const args = ["exec", "expo", "start", "--dev-client", "--scheme", "t3code-dev"];
     start("vp", [...args, "--localhost", "--port", String(METRO_PORT)], {

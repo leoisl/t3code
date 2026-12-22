@@ -44,8 +44,9 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        platform: ${{ fromJSON((inputs.platform || 'android') == 'both' && '["android","ios"]' || format('["{0}"]', inputs.platform || 'android')) }}
+        platform: ${{ fromJSON((inputs.platform || 'both') == 'both' && '["android","ios"]' || format('["{0}"]', inputs.platform || 'both')) }}
         client: ${{ fromJSON((inputs.client || 'both') == 'both' && '["expo","nitro"]' || format('["{0}"]', inputs.client)) }}
+        exclude: [{ platform: ios, client: nitro }]
     env:
       PLATFORM: ${{ matrix.platform }}
       CLIENT: ${{ matrix.client }}
