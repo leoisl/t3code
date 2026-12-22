@@ -1754,8 +1754,7 @@ export const ThreadListRow = memo(function ThreadListRow(props: {
     snoozable,
     snoozed: snoozedRow,
   });
-  // A snoozed row's menu offers new times too, while its swipe only wakes it.
-  const menuSnooze = props.snoozeSupported && snoozable ? "snooze" : null;
+  const { menuSnooze } = swipeActions;
   // List minute ticks skip unchanged rows, so a touch or swipe brings the snooze times up to date.
   const [touchedSnoozeMinute, setTouchedSnoozeMinute] = useState<string | null>(null);
   const listSnoozeMinute = props.snoozePresetMinute;
@@ -1769,16 +1768,17 @@ export const ThreadListRow = memo(function ThreadListRow(props: {
   const snoozePresetSettings = props.snoozePresets;
   const snoozePresets = useMemo(
     () =>
-      menuSnooze === "snooze" && sharedSnoozePresets
-        ? sharedSnoozePresets
-        : resolveThreadListSnoozePresets(
-            { secondary: menuSnooze, now: snoozeMinute, presets: snoozePresetSettings },
+      menuSnooze
+        ? (sharedSnoozePresets ??
+          resolveThreadListSnoozePresets(
+            { secondary: "snooze", now: snoozeMinute, presets: snoozePresetSettings },
             m,
-          ),
+          ))
+        : [],
     [m, menuSnooze, sharedSnoozePresets, snoozeMinute, snoozePresetSettings],
   );
   const refreshSnoozeMinute = () => {
-    if (menuSnooze !== "snooze") return;
+    if (!menuSnooze) return;
     const minute = threadListMinute(new Date().toISOString());
     if (minute > snoozeMinute) setTouchedSnoozeMinute(minute);
   };
@@ -1992,17 +1992,16 @@ export const ThreadListRow = memo(function ThreadListRow(props: {
       handOff: handOffActions,
     };
     const trailingWithArchive = [...copyActions, ...autoSettleMenuItems, archiveAction];
-    const snoozeMenuItems: MenuAction[] =
-      menuSnooze === "snooze"
-        ? [
-            {
-              id: "snooze",
-              title: snoozedRow ? gt`Reschedule` : gt({ context: "verb, thread action" })`Snooze`,
-              image: "clock",
-              subactions: snoozePresetActions,
-            },
-          ]
-        : [];
+    const snoozeMenuItems: MenuAction[] = menuSnooze
+      ? [
+          {
+            id: "snooze",
+            title: snoozedRow ? gt`Reschedule` : gt({ context: "verb, thread action" })`Snooze`,
+            image: "clock",
+            subactions: snoozePresetActions,
+          },
+        ]
+      : [];
     if (snoozedRow) {
       return layoutThreadListRowMenuActions(
         {

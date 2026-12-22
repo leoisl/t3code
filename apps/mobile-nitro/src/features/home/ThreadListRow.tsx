@@ -1288,9 +1288,8 @@ function ThreadListRowView(props: ThreadRowData) {
       snoozable: snoozable(),
       snoozed: snoozedRow,
     });
-  // A snoozed row's menu offers new times too, while its swipe only wakes it.
   const resolveSnoozeMenu = () =>
-    context.snoozeSupported && snoozable()
+    resolveSwipeActions().menuSnooze
       ? rowSnoozeMenu(threadListMinute(new Date().toISOString()), context.snoozePresets, m)
       : null;
   // A choice is read against the presets its menu showed, even after a minute tick or a rebuild.
