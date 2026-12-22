@@ -232,9 +232,6 @@ async function runUndoPlan(
           return true;
         }
         case "snooze": {
-          if (Date.parse(step.snoozedUntil) <= Date.now()) {
-            return action === "Snoozed" ? unsnoozeThread(thread) : true;
-          }
           const title =
             action === "Snoozed"
               ? m(msg("Could not restore snooze"))

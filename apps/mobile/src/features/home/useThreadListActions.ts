@@ -376,9 +376,6 @@ export function useThreadListActions(): {
             return true;
           }
           case "snooze": {
-            if (Date.parse(step.snoozedUntil) <= Date.now()) {
-              return action === "Snoozed" ? unsnoozeThread(thread) : true;
-            }
             const failureTitle =
               action === "Snoozed"
                 ? m(msg("Could not restore snooze"))
