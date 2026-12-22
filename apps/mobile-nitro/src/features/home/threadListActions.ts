@@ -278,7 +278,7 @@ function offerUndo(
   sequence: number,
 ) {
   showThreadUndoNotice({
-    action,
+    action: action === "Snoozed" && plan[0].action === "snooze" ? "Rescheduled" : action,
     sequence,
     claim,
     undo: async () => {

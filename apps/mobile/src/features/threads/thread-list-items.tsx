@@ -421,7 +421,7 @@ const SLIM_MENU_ACTIONS: UnresolvedMenuAction[] = [
 ];
 
 const SNOOZED_MENU_ACTIONS: UnresolvedMenuAction[] = [
-  { id: "unsnooze", title: msg("Wake thread"), image: "clock" },
+  { id: "unsnooze", title: msg("Wake thread"), image: "bell.badge" },
   {
     id: "delete",
     title: msg({ context: "verb, thread action" })`Delete`,
@@ -1746,13 +1746,16 @@ export const ThreadListRow = memo(function ThreadListRow(props: {
   // The window is inclusive, so wake just past it.
   const snoozeGateNowMs = useNowAfter(snoozeGateExpiryMs === null ? null : snoozeGateExpiryMs + 1);
   const snoozeGateNow = new Date(snoozeGateNowMs).toISOString();
+  const snoozable = canSnooze(thread, { now: snoozeGateNow });
   const swipeActions = resolveThreadListSwipeActions({
     variant,
     settlementSupported: props.settlementSupported,
     snoozeSupported: props.snoozeSupported,
-    snoozable: canSnooze(thread, { now: snoozeGateNow }),
+    snoozable,
     snoozed: snoozedRow,
   });
+  // A snoozed row's menu offers new times too, while its swipe only wakes it.
+  const menuSnooze = props.snoozeSupported && snoozable ? "snooze" : null;
   // List minute ticks skip unchanged rows, so a touch or swipe brings the snooze times up to date.
   const [touchedSnoozeMinute, setTouchedSnoozeMinute] = useState<string | null>(null);
   const listSnoozeMinute = props.snoozePresetMinute;
@@ -1761,22 +1764,21 @@ export const ThreadListRow = memo(function ThreadListRow(props: {
     (listSnoozeMinute === undefined || touchedSnoozeMinute > listSnoozeMinute)
       ? touchedSnoozeMinute
       : (listSnoozeMinute ?? snoozeGateNow);
-  const snoozeSecondary = swipeActions.secondary;
   const sharedSnoozePresets =
     snoozeMinute === listSnoozeMinute ? props.resolvedSnoozePresets : undefined;
   const snoozePresetSettings = props.snoozePresets;
   const snoozePresets = useMemo(
     () =>
-      snoozeSecondary === "snooze" && sharedSnoozePresets
+      menuSnooze === "snooze" && sharedSnoozePresets
         ? sharedSnoozePresets
         : resolveThreadListSnoozePresets(
-            { secondary: snoozeSecondary, now: snoozeMinute, presets: snoozePresetSettings },
+            { secondary: menuSnooze, now: snoozeMinute, presets: snoozePresetSettings },
             m,
           ),
-    [m, sharedSnoozePresets, snoozeMinute, snoozePresetSettings, snoozeSecondary],
+    [m, menuSnooze, sharedSnoozePresets, snoozeMinute, snoozePresetSettings],
   );
   const refreshSnoozeMinute = () => {
-    if (snoozeSecondary !== "snooze") return;
+    if (menuSnooze !== "snooze") return;
     const minute = threadListMinute(new Date().toISOString());
     if (minute > snoozeMinute) setTouchedSnoozeMinute(minute);
   };
@@ -1990,11 +1992,22 @@ export const ThreadListRow = memo(function ThreadListRow(props: {
       handOff: handOffActions,
     };
     const trailingWithArchive = [...copyActions, ...autoSettleMenuItems, archiveAction];
+    const snoozeMenuItems: MenuAction[] =
+      menuSnooze === "snooze"
+        ? [
+            {
+              id: "snooze",
+              title: snoozedRow ? gt`Reschedule` : gt({ context: "verb, thread action" })`Snooze`,
+              image: "clock",
+              subactions: snoozePresetActions,
+            },
+          ]
+        : [];
     if (snoozedRow) {
       return layoutThreadListRowMenuActions(
         {
           ...shared,
-          direct: [localized(SNOOZED_MENU_ACTIONS[0]!), ...quickTail],
+          direct: [localized(SNOOZED_MENU_ACTIONS[0]!), ...snoozeMenuItems, ...quickTail],
           organize: organizeBase,
           trailing: trailingWithArchive,
           destructive: [localized(SNOOZED_MENU_ACTIONS[1]!)],
@@ -2036,16 +2049,7 @@ export const ThreadListRow = memo(function ThreadListRow(props: {
         ...shared,
         direct: [
           localized(CARD_MENU_ACTIONS[0]!),
-          ...(swipeActions.secondary === "snooze"
-            ? [
-                {
-                  id: "snooze",
-                  title: gt({ context: "verb, thread action" })`Snooze`,
-                  image: "clock",
-                  subactions: snoozePresetActions,
-                },
-              ]
-            : []),
+          ...snoozeMenuItems,
           ...pinMenuItems,
           ...quickTail,
         ],
@@ -2073,7 +2077,7 @@ export const ThreadListRow = memo(function ThreadListRow(props: {
     snoozedRow,
     gt,
     m,
-    swipeActions.secondary,
+    menuSnooze,
     thread.branch,
   ]);
   const handleMenuAction = useCallback(
@@ -2213,7 +2217,7 @@ export const ThreadListRow = memo(function ThreadListRow(props: {
     if (swipeActions.primary === "unsnooze") {
       return {
         accessibilityLabel: gt`Wake ${{ title: thread.title }} now`,
-        icon: "clock" as const,
+        icon: "bell.badge" as const,
         label: gt({ context: "verb, thread action" })`Wake`,
         swipeHint: gt`Opens the thread. Swipe left to wake.`,
         swipeSnoozeHint: gt`Opens the thread. Swipe left for wake and snooze actions.`,

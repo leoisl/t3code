@@ -207,8 +207,10 @@ vi.mock("../../state/threads", () => ({
   },
 }));
 
+import { scopedThreadKey } from "../../lib/scopedEntities";
 import { appAtomRegistry } from "../../state/atom-registry";
 import { composerDraftsAtom } from "../../state/use-composer-drafts";
+import { registerThreadDismissal } from "./thread-dismissal";
 import { dismissThreadUndoNotice, readThreadUndoNotice } from "./thread-undo-notice";
 import { useThreadListActions } from "./useThreadListActions";
 
@@ -417,6 +419,24 @@ describe("thread action undo", () => {
       action: "unsnooze",
       environmentId: thread.environmentId,
       input: { threadId: thread.id, reason: "user" },
+    });
+  });
+
+  it("reschedules a snoozed thread in place and restores its previous wake time", async () => {
+    const thread = makeThread({ snoozedUntil: "2099-01-01T08:00:00.000Z" });
+    const dismiss = vi.fn(() => ({ finished: Promise.resolve(), restore: () => {} }));
+    const unregister = registerThreadDismissal(
+      scopedThreadKey(thread.environmentId, thread.id),
+      dismiss,
+    );
+    await useThreadListActions().snoozeThread(thread, "2099-01-01T09:00:00.000Z");
+    unregister();
+    expect(dismiss).not.toHaveBeenCalled();
+    expect(readThreadUndoNotice()?.action).toBe("Rescheduled");
+    await readThreadUndoNotice()!.undo();
+    expect(state.requests.at(-1)).toMatchObject({
+      action: "snooze",
+      input: { threadId: thread.id, snoozedUntil: thread.snoozedUntil },
     });
   });
 

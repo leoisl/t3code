@@ -418,7 +418,7 @@ export function useThreadListActions(): {
     sequence: number,
   ) =>
     showThreadUndoNotice({
-      action,
+      action: action === "Snoozed" && plan[0].action === "snooze" ? "Rescheduled" : action,
       sequence,
       claim,
       undo: async () => {
@@ -537,18 +537,19 @@ export function useThreadListActions(): {
       ThreadUndo.invalidate("pin", key);
       ThreadUndo.invalidate("settle", key);
       const claim = ThreadUndo.begin("snooze", key);
-      const result = await withThreadDismissal(
-        key,
-        () =>
-          snoozeMutation({
-            environmentId: thread.environmentId,
-            input: {
-              threadId: thread.id,
-              snoozedUntil,
-            },
-          }),
-        (result) => result._tag === "Success",
-      );
+      const snooze = () =>
+        snoozeMutation({
+          environmentId: thread.environmentId,
+          input: {
+            threadId: thread.id,
+            snoozedUntil,
+          },
+        });
+      // A rescheduled row stays on the snoozed shelf, so it must not animate out.
+      const result =
+        plan[0].action === "snooze"
+          ? await snooze()
+          : await withThreadDismissal(key, snooze, (result) => result._tag === "Success");
       if (result._tag === "Failure") {
         claim.finish();
         const error = Cause.squash(result.cause);

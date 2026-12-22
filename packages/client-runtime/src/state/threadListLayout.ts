@@ -139,7 +139,7 @@ export function threadTitleActions(thread: EnvironmentThreadShell, now: string) 
       : thread.settledOverride === "settled"
         ? "unsettleThread"
         : "settleThread",
-    snooze: !snoozed && canSnooze(thread, { now }),
+    snooze: canSnooze(thread, { now }),
   } as const;
 }
 
