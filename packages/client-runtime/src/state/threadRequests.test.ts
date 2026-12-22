@@ -597,10 +597,14 @@ it("shows the beginning and the end of approval text that passes its limit", () 
 
 describe("pending command approval summaries", () => {
   const runId = RunId.make("run-1");
-  const rootNodeId = NodeId.make("node-root");
   const cmdNodeId = NodeId.make("node-cmd");
   const approvalNodeId = NodeId.make("node-approval");
   const cmdRequestId = RuntimeRequestId.make("req-cmd");
+  const nativeRef = {
+    driver: ProviderDriverKind.make("claude"),
+    nativeId: "toolu_123",
+    strength: "strong" as const,
+  };
   const base = {
     threadId: v2Projection.thread.id,
     runId,
@@ -669,31 +673,15 @@ describe("pending command approval summaries", () => {
     input: "kubectl get pods -n prod",
     ...overrides,
   });
-  const approvalNode: OrchestrationV2ThreadProjection["nodes"][number] = {
-    id: approvalNodeId,
-    threadId: v2Projection.thread.id,
-    runId,
-    parentNodeId: cmdNodeId,
-    rootNodeId,
-    kind: "approval_request",
-    status: "waiting",
-    countsForRun: false,
-    providerThreadId: null,
-    providerTurnId: null,
-    nativeItemRef: null,
-    runtimeRequestId: cmdRequestId,
-    checkpointScopeId: null,
-    startedAt: v2Now,
-    completedAt: null,
-  };
-
-  it("matches by parent node and preserves decisionReason while stripping VT escapes", () => {
+  it("matches by shared native ref and preserves decisionReason while stripping VT escapes", () => {
     const result = derivePendingThreadRequests({
-      nodes: [approvalNode],
-      runtimeRequests: [request()],
+      runtimeRequests: [request({ nativeRequestRef: nativeRef })],
       turnItems: [
-        commandItem("cmd-1", { description: "  \u001b[33mInspect prod pods\u001b[0m  " }),
-        approvalItem(),
+        commandItem("cmd-1", {
+          nativeItemRef: nativeRef,
+          description: "  \u001b[33mInspect prod pods\u001b[0m  ",
+        }),
+        approvalItem({ nativeItemRef: nativeRef }),
       ],
     });
     expect(result.approvals[0]).toMatchObject({
@@ -701,26 +689,6 @@ describe("pending command approval summaries", () => {
       reason: "Matched ask rule Bash(kubectl *)",
       commandSummary: "Inspect prod pods",
     });
-  });
-
-  it("matches by shared native ref when node linkage is absent", () => {
-    const nativeRef = {
-      driver: ProviderDriverKind.make("claude"),
-      nativeId: "toolu_123",
-      strength: "strong" as const,
-    };
-    const result = derivePendingThreadRequests({
-      runtimeRequests: [request({ nativeRequestRef: nativeRef })],
-      turnItems: [
-        commandItem("cmd-1", {
-          nodeId: NodeId.make("other-node"),
-          nativeItemRef: nativeRef,
-          description: "Check rollout status",
-        }),
-        approvalItem({ nativeItemRef: nativeRef }),
-      ],
-    });
-    expect(result.approvals[0]?.commandSummary).toBe("Check rollout status");
   });
 
   it("matches a unique in-progress command in the same run and skips ambiguous or cross-run items", () => {
@@ -767,30 +735,36 @@ describe("pending command approval summaries", () => {
 
   it("omits summaries matching detail or reason and caps at 512 UTF-16 units without splitting surrogates", () => {
     const sameAsDetail = derivePendingThreadRequests({
-      nodes: [approvalNode],
-      runtimeRequests: [request()],
+      runtimeRequests: [request({ nativeRequestRef: nativeRef })],
       turnItems: [
-        commandItem("cmd-1", { description: "  kubectl get pods -n prod " }),
-        approvalItem(),
+        commandItem("cmd-1", {
+          nativeItemRef: nativeRef,
+          description: "  kubectl get pods -n prod ",
+        }),
+        approvalItem({ nativeItemRef: nativeRef }),
       ],
     });
     expect("commandSummary" in sameAsDetail.approvals[0]!).toBe(false);
 
     const sameAsReason = derivePendingThreadRequests({
-      nodes: [approvalNode],
-      runtimeRequests: [request()],
+      runtimeRequests: [request({ nativeRequestRef: nativeRef })],
       turnItems: [
-        commandItem("cmd-1", { description: "Matched ask rule Bash(kubectl *)" }),
-        approvalItem(),
+        commandItem("cmd-1", {
+          nativeItemRef: nativeRef,
+          description: "Matched ask rule Bash(kubectl *)",
+        }),
+        approvalItem({ nativeItemRef: nativeRef }),
       ],
     });
     expect("commandSummary" in sameAsReason.approvals[0]!).toBe(false);
 
     const longSummary = `${"a".repeat(511)}🚀tail`;
     const truncated = derivePendingThreadRequests({
-      nodes: [approvalNode],
-      runtimeRequests: [request()],
-      turnItems: [commandItem("cmd-1", { description: longSummary }), approvalItem()],
+      runtimeRequests: [request({ nativeRequestRef: nativeRef })],
+      turnItems: [
+        commandItem("cmd-1", { nativeItemRef: nativeRef, description: longSummary }),
+        approvalItem({ nativeItemRef: nativeRef }),
+      ],
     });
     expect(truncated.approvals[0]?.commandSummary).toBe("a".repeat(511));
   });

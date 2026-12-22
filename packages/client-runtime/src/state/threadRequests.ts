@@ -549,14 +549,12 @@ const VT_ESCAPES =
   /(?:\u001B\[|\u009B)[0-?]*[ -/]*[@-~]|(?:\u001B\]|\u009D)[^\u0007\u001B\u009C]*(?:\u0007|\u001B\\|\u009C)|\u001B[PX^_][^\u001B\u009C]*(?:\u001B\\|\u009C)|\u001B[ -/]*[0-~]/gu;
 
 function approvalCommandSummary(
-  projection: Pick<ThreadStructure, "turnItems"> & { readonly nodes?: ThreadStructure["nodes"] },
+  projection: Pick<ThreadStructure, "turnItems">,
   request: OrchestrationV2RuntimeRequest,
   item: ThreadStructure["turnItems"][number] | undefined,
 ): string | undefined {
   const approval = item?.type === "approval_request" ? item : undefined;
-  const nodeId = approval?.nodeId ?? request.nodeId;
-  const node = projection.nodes?.findLast((n) => n.id === nodeId);
-  const runId = approval ? approval.runId : node?.runId;
+  const runId = approval?.runId;
   const cmds = projection.turnItems.filter(
     (
       c,
@@ -567,24 +565,16 @@ function approvalCommandSummary(
         : !request.providerTurnId || c.providerTurnId === request.providerTurnId),
   );
   if (cmds.length === 0) return undefined;
-  const parentId = node && node.parentNodeId !== node.rootNodeId ? node.parentNodeId : null;
   const refs = [request.nativeRequestRef, approval?.nativeItemRef];
   const detail = approval?.prompt?.trim();
   const reason = approval?.reason?.trim();
-  const matched =
-    cmds.findLast(
-      (c) =>
-        (approval?.parentItemId != null && c.id === approval.parentItemId) ||
-        (parentId !== null && c.nodeId === parentId) ||
-        (nodeId !== null && c.nodeId === nodeId),
-    ) ??
-    cmds.findLast(
-      (c) =>
-        c.nativeItemRef?.nativeId != null &&
-        refs.some(
-          (r) => r?.driver === c.nativeItemRef!.driver && r.nativeId === c.nativeItemRef!.nativeId,
-        ),
-    );
+  const matched = cmds.findLast(
+    (c) =>
+      c.nativeItemRef?.nativeId != null &&
+      refs.some(
+        (r) => r?.driver === c.nativeItemRef!.driver && r.nativeId === c.nativeItemRef!.nativeId,
+      ),
+  );
   const live = matched
     ? []
     : cmds.filter(
@@ -601,9 +591,7 @@ function approvalCommandSummary(
 }
 
 export function derivePendingThreadRequests(
-  projection: Pick<ThreadStructure, "runtimeRequests" | "turnItems"> & {
-    readonly nodes?: ThreadStructure["nodes"];
-  },
+  projection: Pick<ThreadStructure, "runtimeRequests" | "turnItems">,
 ): PendingThreadRequests {
   const approvals: ThreadPendingApproval[] = [];
   const userInputs: ThreadPendingUserInput[] = [];

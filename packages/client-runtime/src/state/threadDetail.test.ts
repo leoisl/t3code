@@ -6,6 +6,7 @@ import {
   EventId,
   MessageId,
   NodeId,
+  ProviderDriverKind,
   RunId,
   RuntimeRequestId,
   TurnItemId,
@@ -978,7 +979,6 @@ it("keeps commandSummary on pending command approvals across streamed text", () 
   const state = (projection: OrchestrationV2ThreadProjection) =>
     AsyncResult.success({ ...EMPTY_ENVIRONMENT_THREAD_STATE, data: Option.some(projection) });
   const commandRequestId = RuntimeRequestId.make("request-command");
-  const rootNodeId = NodeId.make("node-root");
   const commandNodeId = NodeId.make("node-command");
   const approvalNodeId = NodeId.make("node-approval");
   const base = {
@@ -992,11 +992,16 @@ it("keeps commandSummary on pending command approvals across streamed text", () 
     updatedAt: v2Now,
     title: null,
   };
+  const nativeRef = {
+    driver: ProviderDriverKind.make("claude"),
+    nativeId: "toolu_123",
+    strength: "strong" as const,
+  };
   const commandItem: OrchestrationV2TurnItem = {
     ...base,
     id: TurnItemId.make("item-command"),
     nodeId: commandNodeId,
-    nativeItemRef: null,
+    nativeItemRef: nativeRef,
     ordinal: 0,
     status: "running",
     type: "command_execution",
@@ -1005,32 +1010,13 @@ it("keeps commandSummary on pending command approvals across streamed text", () 
   };
   let projection: OrchestrationV2ThreadProjection = {
     ...v2Projection,
-    nodes: [
-      {
-        id: approvalNodeId,
-        threadId: v2ThreadId,
-        runId: RunId.make("run-1"),
-        parentNodeId: commandNodeId,
-        rootNodeId,
-        kind: "approval_request",
-        status: "waiting",
-        countsForRun: false,
-        providerThreadId: null,
-        providerTurnId: null,
-        nativeItemRef: null,
-        runtimeRequestId: commandRequestId,
-        checkpointScopeId: null,
-        startedAt: v2Now,
-        completedAt: null,
-      },
-    ],
     turnItems: [
       commandItem,
       {
         ...base,
         id: TurnItemId.make("item-approval"),
         nodeId: approvalNodeId,
-        nativeItemRef: null,
+        nativeItemRef: nativeRef,
         ordinal: 1,
         status: "waiting",
         type: "approval_request",
@@ -1045,7 +1031,7 @@ it("keeps commandSummary on pending command approvals across streamed text", () 
         id: commandRequestId,
         nodeId: approvalNodeId,
         providerTurnId: null,
-        nativeRequestRef: null,
+        nativeRequestRef: nativeRef,
         kind: "command",
         status: "pending",
         responseCapability: { type: "message" },
@@ -1062,6 +1048,33 @@ it("keeps commandSummary on pending command approvals across streamed text", () 
   expect(first?.approvals[0]?.commandSummary).toBe("List running prod pods");
 
   projection = applyOrchestrationV2ProjectionEvent(projection, streamDelta(assistant, "Hello"))!;
+  registry.set(stateAtom, state(projection));
+  expect(registry.get(pending)).toBe(first);
+
+  const unrelatedNodeId = NodeId.make("node-unrelated");
+  projection = applyOrchestrationV2ProjectionEvent(projection, {
+    id: EventId.make("unrelated-node-update"),
+    type: "node.updated",
+    threadId: v2ThreadId,
+    occurredAt: later,
+    payload: {
+      id: unrelatedNodeId,
+      threadId: v2ThreadId,
+      runId: RunId.make("run-1"),
+      parentNodeId: null,
+      rootNodeId: unrelatedNodeId,
+      kind: "tool_call",
+      status: "running",
+      countsForRun: false,
+      providerThreadId: null,
+      providerTurnId: null,
+      nativeItemRef: null,
+      runtimeRequestId: null,
+      checkpointScopeId: null,
+      startedAt: v2Now,
+      completedAt: null,
+    },
+  })!;
   registry.set(stateAtom, state(projection));
   expect(registry.get(pending)).toBe(first);
 
