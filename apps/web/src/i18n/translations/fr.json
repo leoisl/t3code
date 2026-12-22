@@ -9187,6 +9187,8 @@
   "68a71b09cb86bb87": "Cette connexion ne peut pas redémarrer le moniteur de ressources.",
   "fed1640301ea2a80": "Commande non confirmée",
   "e76ef269a99ec175": "Le terminal n’a pas signalé son démarrage. Vérifiez dans le terminal avant de la relancer.",
+  "c03c0eb6f612f7a0": "Résultat de la commande non ajouté",
+  "fc4e58126fce884e": "Le terminal a été déconnecté ou redémarré avant la fin de la commande. Consultez sa sortie dans le terminal.",
   "1a7617a039b685ae": ["Fermer le terminal « ", ["label"], " » ?"],
   "6d38a02add68cecc": "Cela arrête le processus en cours et efface son historique.",
   "856b41668d12d886": [

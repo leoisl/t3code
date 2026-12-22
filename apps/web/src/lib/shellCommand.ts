@@ -72,6 +72,7 @@ export async function watchShellCommand(run: ShellCommandRun): Promise<void> {
   const watch = new AbortController();
   watches.set(key, watch);
   const startTimer = setTimeout(() => void reportUnconfirmedCommand(), START_TIMEOUT_MS);
+  let started = false;
   let pid: number | null = null;
   const text = await waitForQuerySettled({
     registry: appAtomRegistry,
@@ -87,11 +88,16 @@ export async function watchShellCommand(run: ShellCommandRun): Promise<void> {
         token,
         maxChars: COMPOSER_CONTEXT_TERMINAL_TEXT_MAX_CHARS,
       });
-      if (transcript !== undefined) clearTimeout(startTimer);
+      if (transcript !== undefined) {
+        clearTimeout(startTimer);
+        started = true;
+      }
       if (typeof transcript === "string") return transcript;
       pid ??= terminal.pid;
       const alive = terminal.status === "starting" || terminal.status === "running";
-      return alive && terminal.pid === pid ? undefined : "";
+      if (!alive) return "";
+      // Null for a replaced shell, which can no longer report the end.
+      return terminal.pid === pid ? undefined : null;
     },
     signal: watch.signal,
   });
@@ -99,6 +105,14 @@ export async function watchShellCommand(run: ShellCommandRun): Promise<void> {
     watches.delete(key);
     clearTerminalStart(threadRef, terminalId);
   } else clearTimeout(startTimer);
+  // A failed query resolves undefined, as an abort does. Before the start, the timer reports it.
+  if (started && (text === null || (text === undefined && !watch.signal.aborted)))
+    return warn(
+      msg("Command result not added"),
+      msg(
+        "The terminal was disconnected or restarted before the command ended. Check there for its output.",
+      ),
+    );
   if (!text) return;
   // A message that waits for its transcript would take the unseen output along.
   await dictatedSendsReleased();

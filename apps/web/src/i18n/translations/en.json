@@ -8985,6 +8985,8 @@
   "68a71b09cb86bb87": "This connection cannot restart the resource monitor.",
   "fed1640301ea2a80": "Command not confirmed",
   "e76ef269a99ec175": "The terminal did not report that it started. Check there before you run it again.",
+  "c03c0eb6f612f7a0": "Command result not added",
+  "fc4e58126fce884e": "The terminal was disconnected or restarted before the command ended. Check there for its output.",
   "1a7617a039b685ae": ["Close terminal \"", ["label"], "\"?"],
   "6d38a02add68cecc": "This stops the running process and clears its history.",
   "856b41668d12d886": [

@@ -4,9 +4,11 @@ import {
   type TerminalBufferState,
 } from "@t3tools/client-runtime/state/terminal";
 import { EnvironmentId, ThreadId } from "@t3tools/contracts";
+import * as Cause from "effect/Cause";
 import { AsyncResult, Atom } from "effect/reactivity";
 import { describe, expect, it, vi } from "vite-plus/test";
 
+import { toastManager } from "../components/ui/toast";
 import { useComposerDraftStore } from "../composerDraftStore";
 import { appAtomRegistry } from "../rpc/atomRegistry";
 import { terminalEnvironment } from "../state/terminal";
@@ -79,11 +81,28 @@ describe("watchShellCommand", () => {
 
   it("adds no result once the shell is replaced", async () => {
     using _terminals = setup();
+    using toast = vi.spyOn(toastManager, "add");
     const run = watch("replaced", "sleep 60", "token");
     show("replaced", shellOutput("token"));
     show("replaced", shellOutput("token"), 2);
     show("replaced", shellOutput("token", "late"), 2);
     await run;
     expect(results()).toEqual([]);
+    expect(toast).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({ title: "Command result not added" }),
+    );
+  });
+
+  it("warns once the terminal can no longer report a started command", async () => {
+    using _terminals = setup();
+    using toast = vi.spyOn(toastManager, "add");
+    const run = watch("lost", "sleep 60", "token");
+    show("lost", shellOutput("token"));
+    appAtomRegistry.set(terminalAtom("lost"), AsyncResult.failure(Cause.die("session lost")));
+    await run;
+    expect(results()).toEqual([]);
+    expect(toast).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({ type: "warning", title: "Command result not added" }),
+    );
   });
 });

@@ -9084,6 +9084,8 @@
   "68a71b09cb86bb87": "Den här anslutningen kan inte starta om resursövervakaren.",
   "fed1640301ea2a80": "Kommandot är inte bekräftat",
   "e76ef269a99ec175": "Terminalen rapporterade inte att det startade. Kontrollera där innan du kör det igen.",
+  "c03c0eb6f612f7a0": "Kommandots resultat lades inte till",
+  "fc4e58126fce884e": "Terminalen kopplades från eller startades om innan kommandot var klart. Kontrollera utdata där.",
   "1a7617a039b685ae": ["Stäng terminalen ”", ["label"], "”?"],
   "6d38a02add68cecc": "Det här stoppar den körande processen och rensar dess historik.",
   "856b41668d12d886": [

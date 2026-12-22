@@ -10102,6 +10102,8 @@
   "68a71b09cb86bb87": "To połączenie nie może ponownie uruchomić monitora zasobów.",
   "fed1640301ea2a80": "Nie potwierdzono polecenia",
   "e76ef269a99ec175": "Terminal nie zgłosił jego uruchomienia. Sprawdź to w terminalu, zanim uruchomisz je ponownie.",
+  "c03c0eb6f612f7a0": "Nie dodano wyniku polecenia",
+  "fc4e58126fce884e": "Terminal został rozłączony lub uruchomiony ponownie przed zakończeniem polecenia. Sprawdź w terminalu jego dane wyjściowe.",
   "1a7617a039b685ae": ["Zamknąć terminal \\\"", ["label"], "\\\"?"],
   "6d38a02add68cecc": "To zatrzyma uruchomiony proces i wyczyści jego historię.",
   "856b41668d12d886": [

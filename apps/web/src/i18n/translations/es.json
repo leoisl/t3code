@@ -9130,6 +9130,8 @@
   "68a71b09cb86bb87": "Esta conexión no puede reiniciar el monitor de recursos.",
   "fed1640301ea2a80": "Comando sin confirmar",
   "e76ef269a99ec175": "La terminal no informó de que se iniciara. Compruébalo allí antes de volver a ejecutarlo.",
+  "c03c0eb6f612f7a0": "Resultado del comando no añadido",
+  "fc4e58126fce884e": "La terminal se desconectó o se reinició antes de que terminara el comando. Consulta allí su salida.",
   "1a7617a039b685ae": ["¿Cerrar la terminal \"", ["label"], "\"?"],
   "6d38a02add68cecc": "Esto detiene el proceso en ejecución y borra su historial.",
   "856b41668d12d886": [

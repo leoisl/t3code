@@ -9223,6 +9223,8 @@
   "68a71b09cb86bb87": "Diese Verbindung kann den Ressourcenmonitor nicht neu starten.",
   "fed1640301ea2a80": "Befehl nicht bestätigt",
   "e76ef269a99ec175": "Das Terminal hat den Start nicht gemeldet. Sieh dort nach, bevor du ihn erneut ausführst.",
+  "c03c0eb6f612f7a0": "Befehlsergebnis nicht hinzugefügt",
+  "fc4e58126fce884e": "Das Terminal wurde getrennt oder neu gestartet, bevor der Befehl beendet war. Sieh dort nach seiner Ausgabe.",
   "1a7617a039b685ae": ["Terminal „", ["label"], "“ schließen?"],
   "6d38a02add68cecc": "Dadurch wird der laufende Prozess gestoppt und sein Verlauf gelöscht.",
   "856b41668d12d886": [
