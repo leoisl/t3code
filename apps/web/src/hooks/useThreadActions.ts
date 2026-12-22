@@ -1211,7 +1211,7 @@ export function useThreadActions() {
     }
     showThreadUndoNotice({
       // A batch can mix snoozed and awake threads; one label keeps it one notice with one Undo.
-      action: !opts.bulk && undoPlan[0].action === "snooze" ? "Rescheduled" : "Snoozed",
+      action: !opts.bulk && ThreadUndo.isReschedule(undoPlan) ? "Rescheduled" : "Snoozed",
       claim: action,
       undo: () => runUndoPlan(target, undoPlan),
       failureTitle: msg("Failed to undo snooze"),

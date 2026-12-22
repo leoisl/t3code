@@ -415,7 +415,7 @@ export function useThreadListActions(): {
     sequence: number,
   ) =>
     showThreadUndoNotice({
-      action: action === "Snoozed" && plan[0].action === "snooze" ? "Rescheduled" : action,
+      action: ThreadUndo.isReschedule(plan) ? "Rescheduled" : action,
       sequence,
       claim,
       undo: async () => {
@@ -543,10 +543,9 @@ export function useThreadListActions(): {
           },
         });
       // A rescheduled row stays on the snoozed shelf, so it must not animate out.
-      const result =
-        plan[0].action === "snooze"
-          ? await snooze()
-          : await withThreadDismissal(key, snooze, (result) => result._tag === "Success");
+      const result = ThreadUndo.isReschedule(plan)
+        ? await snooze()
+        : await withThreadDismissal(key, snooze, (result) => result._tag === "Success");
       if (result._tag === "Failure") {
         claim.finish();
         const error = Cause.squash(result.cause);

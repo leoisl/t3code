@@ -107,6 +107,9 @@ export function planThreadUndo(
   return [unsettle, ...placement, ...snooze];
 }
 
+/** Only snoozing an already snoozed thread plans a snooze as its first step. */
+export const isReschedule = (plan: ThreadUndoPlan) => plan[0].action === "snooze";
+
 /** True when a snooze restore failed because its prior wake time already elapsed. */
 export function isExpiredSnoozeRestoreFailure(error: unknown, snoozedUntil: string): boolean {
   // oxlint-disable-next-line effecttsgo/global-date -- synchronous predicate comparing a wake time with the wall clock
