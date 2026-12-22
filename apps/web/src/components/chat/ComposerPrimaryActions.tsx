@@ -16,6 +16,7 @@ import {
   PlayIcon,
   CornerUpRightIcon,
   ListPlusIcon,
+  TerminalIcon,
 } from "lucide-react";
 import { useEnvironmentIdentificationMode } from "~/hooks/useSettings";
 import { useStableCallback } from "~/hooks/useStableCallback";
@@ -64,6 +65,8 @@ interface ComposerPrimaryActionsProps {
   isEnvironmentUnavailable: boolean;
   isPreparingWorktree: boolean;
   hasSendableContent: boolean;
+  /** The draft is a `!command`, which Send runs in the terminal. */
+  runsInTerminal?: boolean;
   canResume?: boolean;
   preserveComposerFocusOnPointerDown?: boolean;
   isEditingQueuedMessage?: boolean;
@@ -288,6 +291,7 @@ export const ComposerPrimaryActions = memo(function ComposerPrimaryActions({
   isEnvironmentUnavailable,
   isPreparingWorktree,
   hasSendableContent,
+  runsInTerminal = false,
   canResume = false,
   preserveComposerFocusOnPointerDown = false,
   isEditingQueuedMessage = false,
@@ -464,7 +468,7 @@ export const ComposerPrimaryActions = memo(function ComposerPrimaryActions({
       : null;
   const compactsBeforeSend = compactTokens !== null && !keepFullHistory;
 
-  const submitLabel = showResume
+  const sendLabel = showResume
     ? gt`Resume thread`
     : isEditingQueuedMessage
       ? gt`Update queued message`
@@ -475,6 +479,7 @@ export const ComposerPrimaryActions = memo(function ComposerPrimaryActions({
           : isRunning
             ? gt`Steer message`
             : gt`Submit message`;
+  const submitLabel = runsInTerminal ? gt`Run in terminal` : sendLabel;
   const submitStatus = isEnvironmentUnavailable
     ? gt`Environment disconnected`
     : isSendHeld
@@ -548,6 +553,8 @@ export const ComposerPrimaryActions = memo(function ComposerPrimaryActions({
         <PlayIcon className="size-4 fill-current" aria-hidden="true" />
       ) : isEditingQueuedMessage ? (
         <CheckIcon className="size-4" aria-hidden="true" />
+      ) : runsInTerminal ? (
+        <TerminalIcon className="size-4" aria-hidden="true" />
       ) : isRunning && isQueuing ? (
         <ListPlusIcon className="size-4" aria-hidden="true" />
       ) : isRunning ? (

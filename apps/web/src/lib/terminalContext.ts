@@ -61,11 +61,17 @@ function formatTerminalContextRange(selection: { lineStart: number; lineEnd: num
     : `lines ${selection.lineStart}-${selection.lineEnd}`;
 }
 
+/** A `!command` result, labeled `$ command`. It holds the whole run, so it shows no line range. */
+export function isShellCommandResult(context: { terminalLabel: string }): boolean {
+  return context.terminalLabel.startsWith("$ ");
+}
+
 export function formatTerminalContextLabel(selection: {
   terminalLabel: string;
   lineStart: number;
   lineEnd: number;
 }): string {
+  if (isShellCommandResult(selection)) return selection.terminalLabel;
   return `${selection.terminalLabel} ${formatTerminalContextRange(selection)}`;
 }
 
@@ -77,6 +83,7 @@ export function terminalContextDisplayLabel(
   }: Pick<TerminalContextSelection, "terminalLabel" | "lineStart" | "lineEnd">,
   resolve: MessageResolver,
 ): string {
+  if (isShellCommandResult({ terminalLabel })) return terminalLabel;
   return lineStart === lineEnd
     ? resolve(msg`${{ terminalLabel }} line ${{ lineStart }}`)
     : resolve(msg`${{ terminalLabel }} lines ${{ lineStart }}-${{ lineEnd }}`);

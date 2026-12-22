@@ -38,6 +38,8 @@ Opening a link on `app.t3.codes` asks whether to use the desktop/mobile app, the
 
 T3 Code strips invisible characters (such as zero-width and hidden tag characters) and warns you if a prompt contained them.
 
+It also drops a leading `!`, so a link never fills in a [shell command](./composer.md#run-a-shell-command).
+
 ## Share a thread
 
 **Copy thread** copies a link (`https://app.t3.codes/threads/<environment>/<thread>`) that opens in T3 Code on desktop, web, or mobile and pastes into any composer as a thread chip. Only someone connected to the machine running that thread can view it.

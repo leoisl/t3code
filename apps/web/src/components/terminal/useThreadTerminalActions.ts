@@ -139,9 +139,15 @@ export function useThreadTerminalActions(threadRef: ScopedThreadRef | null) {
   };
 
   /** Splits input longer than one `terminal.write`, queued behind input typed into the drawer. */
-  const writeToTerminal = async (terminalId: string, data: string, onBlocked: () => void) => {
-    if (!threadRef || !canWrite()) return null;
-    const { environmentId, threadId } = threadRef;
+  const writeToTerminal = async (
+    terminalId: string,
+    data: string,
+    onBlocked: () => void,
+    target = threadRef,
+  ) => {
+    if (!target || !readEnvironmentScope(target.environmentId, AuthTerminalOperateScope))
+      return null;
+    const { environmentId, threadId } = target;
     const results: Array<Awaited<ReturnType<typeof writeTerminal>>> = [];
     await terminalInputWriter(JSON.stringify([environmentId, threadId, terminalId]))(
       data,

@@ -161,7 +161,8 @@ export function restoreComposerDraftEditorState(input: {
 
   const savedState = entry.editorState;
   const matchesDraft =
-    entry.mode === input.mode && input.serialize(savedState) === input.expectedValue;
+    (entry.mode === "literal") === (input.mode === "literal") &&
+    input.serialize(savedState) === input.expectedValue;
   if (!matchesDraft) {
     // Drop the stale state and release old chip payloads in place while keeping the active slot attached.
     entry.editorState = null;

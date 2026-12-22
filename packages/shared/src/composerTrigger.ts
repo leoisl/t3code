@@ -259,3 +259,13 @@ export function parseSideChatCommand(text: string): { prompt: string } | null {
   const match = /^\/(?:side|btw(?:[^\S\n]+\/btw)*)(?=\s|$)[^\S\n]*([\s\S]*)$/i.exec(text.trim());
   return match ? { prompt: trimMessageText(match[1] ?? "") } : null;
 }
+
+// `![alt](…` or `![alt][…`, where the alt text may itself hold one level of brackets.
+const LEADING_MARKDOWN_IMAGE = /^!\[(?:\\.|[^[\]\\]|\[(?:\\.|[^\]\\])*\])*\][([]/s;
+
+/** The command of a `!command` message, which runs in the thread's terminal instead of sending. */
+export function parseShellCommand(text: string): string | null {
+  const trimmed = text.trim();
+  if (!trimmed.startsWith("!") || LEADING_MARKDOWN_IMAGE.test(trimmed)) return null;
+  return trimmed.slice(1).trim() || null;
+}

@@ -20,6 +20,7 @@ import {
   type ThreadId,
 } from "@t3tools/contracts";
 import { projectScriptTerminalInput } from "@t3tools/shared/projectScripts";
+import { wrapShellCommand } from "@t3tools/shared/terminalOutput";
 import { type SetStateAction } from "react";
 import {
   isAtomCommandInterrupted,
@@ -37,9 +38,15 @@ import { resolveDiscoveredServerUrl } from "../../browser/browserTargetResolver"
 import { stackedThreadToast, toastManager } from "../ui/toast";
 import { cycleThreadTerminal } from "../../lib/cycleThreadTerminal";
 import { useOwnerWindow } from "~/lib/ownerWindow";
+import { randomUUID } from "~/lib/utils";
 import { confirmTerminalClose } from "../../lib/terminalCloseConfirm";
 import { findReusableProjectScriptTerminal } from "../../lib/projectScriptTerminal";
 import { closingTerminalIds } from "../terminal/closingTerminals";
+import {
+  isShellCommandStarting,
+  type RunComposerCommand,
+  watchShellCommand,
+} from "../../lib/shellCommand";
 import { type TerminalContextSelection } from "../../lib/terminalContext";
 import {
   focusActiveDrawerTerminal,
@@ -217,8 +224,10 @@ export function useChatTerminalActions(input: ChatTerminalActionsInput) {
       preferNewTerminal?: boolean;
       rememberAsLastInvoked?: boolean;
       shellHistory?: "preserve" | "suppress";
+      /** Takes the reason instead of the thread's error banner. */
+      onFailure?: (reason: string) => void;
     },
-  ) => {
+  ): Promise<string | undefined> => {
     if (!hasTerminalWriteAccess() || !activeThreadId || !activeProject || !activeThread) return;
     if (options?.rememberAsLastInvoked !== false) {
       setLastInvokedScriptByProjectId((current) => {
@@ -238,7 +247,7 @@ export function useChatTerminalActions(input: ChatTerminalActionsInput) {
             // another window started; the helper drops panel-owned and setup-script shells.
             drawerTerminalIds: [
               ...new Set([...terminalUiState.terminalIds, ...activeServerOrderedTerminalIds]),
-            ],
+            ].filter((id) => !activeThreadRef || !isShellCommandStarting(activeThreadRef, id)),
             activeTerminalId: terminalUiState.activeTerminalId,
             panelTerminalIds,
             runningTerminalIds,
@@ -273,8 +282,7 @@ export function useChatTerminalActions(input: ChatTerminalActionsInput) {
     const targetTerminalId = launched.terminalId;
     focusTerminal(activeThreadRef, targetTerminalId);
     const reportFailure = (error?: unknown) =>
-      setThreadError(
-        activeThreadId,
+      (options?.onFailure ?? ((reason: string) => setThreadError(activeThreadId, reason)))(
         thrownErrorMessage(error, m) ?? m(msg`Failed to run script "${{ name: script.name }}".`),
       );
     const openResult = await launched.result;
@@ -290,6 +298,8 @@ export function useChatTerminalActions(input: ChatTerminalActionsInput) {
         ? `${script.command}\r`
         : projectScriptTerminalInput(script.command),
       reportFailure,
+      // By now another thread, with its own terminals, can be on screen.
+      activeThreadRef,
     );
     if (!writeResult) return;
     if (writeResult._tag === "Failure") {
@@ -318,6 +328,7 @@ export function useChatTerminalActions(input: ChatTerminalActionsInput) {
         );
       }
     }
+    return targetTerminalId;
   };
   const runProjectScriptStable = useStableCallback(runProjectScript);
 
@@ -334,6 +345,30 @@ export function useChatTerminalActions(input: ChatTerminalActionsInput) {
     );
   };
   const runShellCommandStable = useStableCallback(runShellCommand);
+
+  const runComposerCommand: RunComposerCommand = async (run) => {
+    const token = randomUUID().slice(0, 8);
+    const failures: string[] = [];
+    const terminalId = await runProjectScript(
+      {
+        id: "composer-command",
+        name: run.command,
+        command: wrapShellCommand(run.command, token),
+        icon: "play",
+        runOnWorktreeCreate: false,
+      },
+      {
+        rememberAsLastInvoked: false,
+        shellHistory: "preserve",
+        onFailure: (reason) => failures.push(reason),
+      },
+    );
+    if (!activeThreadRef || terminalId === undefined)
+      return failures[0] ?? m(msg("Terminal drawer is unavailable"));
+    void watchShellCommand({ ...run, threadRef: activeThreadRef, terminalId, token });
+    return null;
+  };
+  const runComposerCommandStable = useStableCallback(runComposerCommand);
   const addTerminalSurface = () => {
     if (!activeThreadRef) return;
     const launched = terminalActions.launchTerminal({
@@ -469,6 +504,7 @@ export function useChatTerminalActions(input: ChatTerminalActionsInput) {
     lastInvokedScriptByProjectId,
     requestClosePanelTerminalStable,
     requestCloseTerminalStable,
+    runComposerCommandStable,
     runProjectScriptStable,
     runShellCommandStable,
     setTerminalOpenStable,

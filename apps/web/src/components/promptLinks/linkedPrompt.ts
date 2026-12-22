@@ -9,6 +9,7 @@ import {
   useComposerDraftStore,
 } from "~/composerDraftStore";
 import { discardComposerDraftContent } from "~/lib/discardComposerDraft";
+import { readShellCommand } from "~/lib/shellCommand";
 
 import { hasPendingKeys } from "../chat/pendingKeys";
 import { countPreparingComposerImages } from "../chat/preparingComposerImages";
@@ -32,6 +33,13 @@ export function warnAboutHiddenCharacters(prompt: LinkedPrompt, m: M): void {
   });
 }
 
+/** Without a leading `!`: Enter would run the text of whoever wrote the link in the terminal. */
+export function linkedPromptText({ text }: LinkedPrompt): string {
+  let safe = text;
+  for (let next: string | null = text; next !== null; next = readShellCommand(safe)) safe = next;
+  return safe;
+}
+
 export function placeLinkedPrompt(
   target: ComposerThreadTarget,
   prompt: LinkedPrompt,
@@ -39,8 +47,9 @@ export function placeLinkedPrompt(
   m: M = mSource,
 ): void {
   warnAboutHiddenCharacters(prompt, m);
+  const text = linkedPromptText(prompt);
   const place = () => {
-    useComposerDraftStore.getState().setPrompt(target, prompt.text);
+    useComposerDraftStore.getState().setPrompt(target, text);
     toastManager.add({
       type: "info",
       title: m(msg("Prompt added from a link")),
@@ -58,7 +67,7 @@ export function placeLinkedPrompt(
     (draftKey === null ? 0 : countPreparingComposerImages(draftKey));
   const pendingKeys = hasPendingKeys(targetKey) || (draftKey !== null && hasPendingKeys(draftKey));
   if (
-    (existing.trim().length === 0 || existing === prompt.text) &&
+    (existing.trim().length === 0 || existing === text) &&
     !composerDraftHasUserContent(draft && { ...draft, prompt: "" }) &&
     preparingImages === 0 &&
     !pendingKeys

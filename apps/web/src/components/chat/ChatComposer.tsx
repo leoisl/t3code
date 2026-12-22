@@ -216,6 +216,7 @@ import {
   type TerminalContextDraft,
   type TerminalContextSelection,
 } from "../../lib/terminalContext";
+import { readShellCommand } from "../../lib/shellCommand";
 import {
   environmentContextRecord,
   formatComposerContextReference,
@@ -1366,10 +1367,15 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
     selectedModel,
     m,
   );
+  const readsAsShellCommand = (text: string) =>
+    !activePendingProgress && !isEditingQueuedMessage && readShellCommand(text) !== null;
+  // `!command` runs in the terminal, so nothing about the provider stops it.
+  const isShellCommand = readsAsShellCommand(prompt);
+  const richTextEnabled = settings.composerRichTextEnabled && !isShellCommand;
   const sendDisabledReason =
     externalSendDisabledReason ??
     (multipleModelSelections?.length === 0 ? gt`Select at least one model.` : null) ??
-    (activePendingProgress
+    (activePendingProgress || isShellCommand
       ? attachmentBlockReason
       : (attachmentBlockReason ??
         runtimeModeCeilingDenial ??
@@ -1424,7 +1430,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
   });
   const [promptCursorClamper] = useState(createPromptCursorClamper);
   const {
-    trigger: composerTrigger,
+    trigger: detectedTrigger,
     setTrigger: setComposerTrigger,
     followCaret: followComposerCaret,
     resolveTrigger: resolveComposerTrigger,
@@ -1433,6 +1439,8 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
   } = useComposerTriggerState(() =>
     isLiteralPendingAnswer ? null : detectComposerTrigger(prompt, prompt.length),
   );
+  // Enter must run `!echo $HOME`, not pick a skill.
+  const composerTrigger = isShellCommand ? null : detectedTrigger;
   const [composerHighlightedItemId, setComposerHighlightedItemId] = useState<string | null>(null);
   const composerSuggestionId = useId();
   const composerSuggestionListId = `${composerSuggestionId}-${encodeURIComponent(draftId ?? activeThreadId ?? "new")}-suggestions`;
@@ -1681,11 +1689,10 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
     !messageHasPreparingImages &&
     !isEditingQueuedMessage;
   const collapsedComposerPrimaryActionDisabled =
-    phase === "running" ||
+    (!isShellCommand && (phase === "running" || noProviderAvailable)) ||
     isSendBusy ||
     composerSendHeld ||
     isSendDisabled ||
-    noProviderAvailable ||
     projectSelectionRequired ||
     environmentUnavailable !== null ||
     (!hasMessageToSend && !showResumeAction);
@@ -2496,7 +2503,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
   const submissionTarget = activePendingProgress ? "pending-user-input" : "provider-turn";
   const submissionBlocked = isComposerSubmissionBlocked({
     submissionTarget,
-    noProviderAvailable,
+    noProviderAvailable: noProviderAvailable && !isShellCommand,
     sendDisabledReason,
     attachmentBlockReason,
     environmentUnavailable: environmentUnavailable !== null,
@@ -2516,7 +2523,8 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
     (speechInput.preparing ? gt`Preparing voice input` : null);
   const primaryActionEnvironmentUnavailable =
     environmentUnavailable !== null ||
-    (!activePendingProgress && (noProviderAvailable || projectSelectionRequired));
+    (!activePendingProgress &&
+      ((noProviderAvailable && !isShellCommand) || projectSelectionRequired));
   const composerSuggestionsVisible =
     composerMenuOpen && !hiddenThread && !speechInput.freezesEditor;
   const composerSuggestionListVisible = composerSuggestionsVisible && composerMenuItems.length > 0;
@@ -2603,6 +2611,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
     trigger: ComposerTrigger | null;
   } => {
     const snapshot = readComposerSnapshot();
+    if (isShellCommand) return { snapshot, trigger: null };
     return {
       snapshot,
       trigger: isLiteralPendingAnswer
@@ -3047,6 +3056,12 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
       !readEnvironmentScope(environmentId, AuthOrchestrationOperateScope)
     ) {
       event?.preventDefault();
+      if (isShellCommand && sendDisabledReason !== null)
+        toastManager.add({
+          type: "warning",
+          title: gt`Command not run`,
+          description: sendDisabledReason,
+        });
       return false;
     }
     if (composerSendHeld) {
@@ -3294,7 +3309,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
       keybindings,
       getShortcutContext,
       sendShortcut: settings.sendShortcut,
-      composerRichTextEnabled: settings.composerRichTextEnabled,
+      composerRichTextEnabled: richTextEnabled,
       routeKind,
       phase,
       canSteer,
@@ -3510,7 +3525,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
     codexFeedbackOffered &&
     holdsNoAttachedContext &&
     parseCodexFeedbackCommand(composerSendState.trimmedPrompt) !== null;
-  const draftRunsLocally = commandRunsLocally || feedbackRunsLocally;
+  const draftRunsLocally = commandRunsLocally || feedbackRunsLocally || isShellCommand;
   const replyBannerItems: readonly ComposerBannerStackItem[] = replyTo
     ? [
         {
@@ -4279,6 +4294,16 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
   };
   const routeComposerPasteStable = useStableCallback(routeComposerPaste);
 
+  /** Keeps a pasted `!command` as it is; the editor would rewrite it as Markdown. */
+  const insertPastedShellCommand = (text: string) => {
+    const { start, end } = readLiveComposerSelection();
+    const current = promptRef.current;
+    return (
+      readsAsShellCommand(current.slice(0, start) + text + current.slice(end)) &&
+      applyPromptReplacement(start, end, text)
+    );
+  };
+
   const onComposerPaste = (
     event: React.ClipboardEvent<HTMLElement>,
     readClipboard: (plainTextOnly: boolean) => PastedComposerClipboard,
@@ -4297,7 +4322,10 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
       return;
     }
     if (routed.paste.context?.records.length) return;
-    if (!foldPastedText(routed.paste.text, bypassAutoAttachment)) {
+    if (
+      !foldPastedText(routed.paste.text, bypassAutoAttachment) &&
+      !insertPastedShellCommand(readPastedPlainText(event.clipboardData))
+    ) {
       return;
     }
 
@@ -5166,12 +5194,15 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
                     data-chat-composer-transition-actions="true"
                     className="flex size-8 shrink-0 items-center justify-center rounded-full bg-message-action text-message-action-foreground hover:bg-message-action-hover disabled:opacity-64"
                     disabled={collapsedComposerPrimaryActionDisabled}
-                    aria-label={collapsedComposerPrimaryActionLabel}
+                    aria-label={
+                      isShellCommand ? gt`Run in terminal` : collapsedComposerPrimaryActionLabel
+                    }
                     aria-busy={composerSendHeld || isSendBusy || undefined}
                     onPointerDown={(event) => event.preventDefault()}
                     onClick={(event) => {
                       event.stopPropagation();
                       if (showResumeAction) onResume();
+                      else if (isShellCommand) submitComposer();
                       else if (props.resumeCompactionTokens !== null && !props.keepFullHistory)
                         expandMobileComposer();
                       else submitComposer();
@@ -5315,7 +5346,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
                         : undefined
                     }
                     editorRef={composerEditorRef}
-                    richTextEnabled={settings.composerRichTextEnabled}
+                    richTextEnabled={richTextEnabled}
                     literalText={isLiteralPendingAnswer}
                     isPathQueryActive={isPathQueryActiveStable}
                     value={activePendingProgress ? activePendingProgress.customAnswer : prompt}
@@ -5498,6 +5529,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
                     isEnvironmentUnavailable={primaryActionEnvironmentUnavailable}
                     isPreparingWorktree={isPreparingWorktree}
                     hasSendableContent={hasMessageToSend || voiceInputActive}
+                    runsInTerminal={isShellCommand}
                     canResume={showResumeAction}
                     preserveComposerFocusOnPointerDown={isMobileViewport}
                     isEditingQueuedMessage={isEditingQueuedMessage}
@@ -5506,7 +5538,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
                     onPreviousPendingQuestion={onPreviousActivePendingUserInputQuestion}
                     onInterrupt={handleInterruptPrimaryActionStable}
                     stopRef={footerStopRef}
-                    compactBeforeSendTokens={props.resumeCompactionTokens}
+                    compactBeforeSendTokens={isShellCommand ? null : props.resumeCompactionTokens}
                     hideCompactToggle={false}
                     keepFullHistory={props.keepFullHistory}
                     onToggleKeepFullHistory={props.onToggleKeepFullHistory}

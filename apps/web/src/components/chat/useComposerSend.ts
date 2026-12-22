@@ -28,6 +28,8 @@ import { isUsageLimitsCommand } from "@t3tools/shared/usageLimits";
 import { isSkillReloadCommand } from "@t3tools/client-runtime/providerSkills";
 import {
   AuthOrchestrationOperateScope,
+  AuthTerminalOperateScope,
+  AuthTerminalReadScope,
   type ComposerContextRecord,
   DEFAULT_MODEL,
   type EnvironmentId,
@@ -89,20 +91,25 @@ import {
   markPromotedDraftThreadByRef,
   restoreFailedDraftThread,
   checkoutPullRequestUrlToLink,
+  composerDraftHasNonPromptContent,
   composerDraftHasUserContent,
   composerTargetKey,
+  resolveLiveComposerDraftTarget,
   type ComposerFileAttachment,
   type ComposerImageAttachment,
   type DraftThreadEnvMode,
   useComposerDraftStore,
   DraftId,
 } from "../../composerDraftStore";
-import type { TerminalContextDraft } from "../../lib/terminalContext";
+import { readShellCommand, type RunComposerCommand } from "../../lib/shellCommand";
+import { isShellCommandResult, type TerminalContextDraft } from "../../lib/terminalContext";
+import { keepWaitingTerminalFocus } from "../../lib/terminalFocus";
 import {
   collectInlineContextIds,
   ensureInlineContextReferences,
   formatInlineContextReference,
 } from "@t3tools/client-runtime/composer-editor/inline-context-references";
+import { splitPromptIntoComposerSegments } from "@t3tools/client-runtime/composer-editor/mentions";
 import {
   asKnownContextRecord,
   buildMessageContext,
@@ -228,6 +235,34 @@ function draftHasNonPromptContent(target: ComposerThreadTarget) {
   return draft ? composerDraftHasUserContent({ ...draft, prompt: "" }) : false;
 }
 
+/** Whether a `!command` draft holds more than its text and the results of earlier commands. */
+function shellCommandDraftHasOtherContent(target: ComposerThreadTarget) {
+  const draft = useComposerDraftStore.getState().getComposerDraft(target);
+  if (countPreparingComposerImages(composerTargetKey(target)) > 0) return true;
+  if (!draft) return false;
+  const terminalContexts = draft.terminalContexts.filter((entry) => !isShellCommandResult(entry));
+  return (
+    composerDraftHasNonPromptContent({ ...draft, terminalContexts }) ||
+    // These chips live in the prompt alone. A typed `$name` or `@name` is part of the command.
+    splitPromptIntoComposerSegments(draft.prompt).some(
+      (segment) =>
+        segment.type === "citation" ||
+        segment.type === "secret" ||
+        (segment.type === "mention" && segment.source.startsWith("[")),
+    )
+  );
+}
+
+// Out here, so that a command that runs for hours does not keep the render it came from in memory.
+const composerFocuser =
+  (composerRef: ComposerHandleRef, shownKeyRef: { readonly current: string | null }, key: string) =>
+  () => {
+    if (shownKeyRef.current === key) composerRef.current?.focusAtEnd();
+  };
+
+// Threads whose `!command` has not reached its terminal yet, so a second Enter does not repeat it.
+const startingShellCommands = new Set<string>();
+
 type PendingThreadRequests = ReturnType<typeof usePendingThreadRequests>;
 type LocalDispatchState = ReturnType<typeof useLocalDispatchState>;
 type DraftEnvironmentRouting = ReturnType<typeof useDraftEnvironmentRouting>;
@@ -322,6 +357,8 @@ interface ComposerSendInput {
   readonly onSideChat?: ((message: SideChatMessage | undefined) => Promise<boolean>) | undefined;
   /** Refuses `/side` with this reason and keeps the draft. */
   readonly sideChatDisabledReason: string | null;
+  /** Absent where the chat has no terminal beside it. */
+  readonly runComposerCommand: RunComposerCommand | undefined;
   readonly handleNewThreadInActiveProject: () => void;
   readonly persistThreadSettingsForNextTurn: (input: {
     threadId: ThreadId;
@@ -415,6 +452,7 @@ export function useComposerSend(input: ComposerSendInput) {
     acknowledgeActiveThreadWoke,
     onSideChat,
     sideChatDisabledReason,
+    runComposerCommand,
     handleNewThreadInActiveProject,
     persistThreadSettingsForNextTurn,
     linkCheckoutPullRequest,
@@ -475,6 +513,45 @@ export function useComposerSend(input: ComposerSendInput) {
     composer.resetCursorState({ prompt, ...cursorState });
     return true;
   };
+
+  /** Runs a `!command` draft in the terminal or says why it cannot. The model never gets it. */
+  const sendShellCommand = async (command: string) => {
+    const refuse = (description: string) => {
+      toastManager.add({ type: "warning", title: m(msg("Command not run")), description });
+    };
+    if (activeEnvironmentUnavailable)
+      return refuse(m(msg("Reconnecting to the environment. Try again once it is connected.")));
+    if (
+      !readEnvironmentScope(environmentId, AuthTerminalOperateScope) ||
+      !readEnvironmentScope(environmentId, AuthTerminalReadScope)
+    )
+      return refuse(m(msg("This connection cannot control terminals.")));
+    const config = appAtomRegistry.get(environmentServerConfigsAtom).get(environmentId);
+    if (config?.environment.platform.os === "windows")
+      return refuse(m(msg("Commands need zsh or bash, and this machine runs Windows.")));
+    if (shellCommandDraftHasOtherContent(composerDraftTarget))
+      return refuse(m(msg("Remove the attachments and context, then send it again.")));
+    const isCurrentRouteThread = () => currentRouteThreadKeyRef.current === routeThreadKey;
+    // A dictated draft can arrive here after the user opened another thread, with its own terminals.
+    if (!runComposerCommand || !isCurrentRouteThread())
+      return refuse(m(msg("Terminal drawer is unavailable")));
+    if (startingShellCommands.has(routeThreadKey)) return;
+    startingShellCommands.add(routeThreadKey);
+    const failure = await runComposerCommand({
+      command,
+      draftTarget: composerDraftTarget,
+      focusComposer: composerFocuser(composerRef, currentRouteThreadKeyRef, routeThreadKey),
+    }).finally(() => startingShellCommands.delete(routeThreadKey));
+    if (failure !== null) return refuse(failure);
+    const target = resolveLiveComposerDraftTarget(composerDraftTarget);
+    const { clearComposerPromptAndImages, getComposerDraft } = useComposerDraftStore.getState();
+    // Edited while the terminal opened: that is a new draft.
+    if (!target || readShellCommand(getComposerDraft(target)?.prompt ?? "") !== command) return;
+    if (shellCommandDraftHasOtherContent(target)) return;
+    keepWaitingTerminalFocus(() => clearComposerPromptAndImages(target));
+    if (isCurrentRouteThread()) composerRef.current?.resetCursorState({ cursor: Infinity });
+  };
+
   const onSend = async (
     e?: { preventDefault: () => void },
     dispatchMode: ComposerDispatchMode = "auto",
@@ -553,6 +630,9 @@ export function useComposerSend(input: ComposerSendInput) {
       }
       return;
     }
+    const shellCommand =
+      answeringQuestion || queuedRunEdit.isEditing ? null : readShellCommand(promptAtSend);
+    if (shellCommand !== null) return sendShellCommand(shellCommand);
 
     const notifyDirectAnnotationAttached = () => {
       if (!directAnnotation) return;
@@ -2060,6 +2140,9 @@ export function useComposerSend(input: ComposerSendInput) {
   const sendWithEnvironmentRefreshLatest = useStableCallback(sendWithEnvironmentRefresh);
   const onSendWithRouting = async (...args: Parameters<typeof onSend>) => {
     args[0]?.preventDefault();
+    // A `!command` starts no turn, so the turn's machine and workspace need not settle first.
+    if (!queuedRunEdit.isEditing && readShellCommand(promptRef.current) !== null)
+      return onSend(...args);
     const workspaceDefault =
       draftId && !sendInFlightRef.current ? readPendingWorkspaceDefault(draftId) : null;
     if (workspaceDefault === null) return sendWithEnvironmentRefresh(...args);

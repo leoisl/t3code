@@ -56,7 +56,7 @@ import { SidebarInset } from "../ui/sidebar";
 import { stackedThreadToast, toastManager } from "../ui/toast";
 import { suggestAppAccessForRemote } from "../sourceControlAppAccessToast";
 import { WorkspacePageHeader } from "../WorkspacePageHeader";
-import { placeLinkedPrompt, warnAboutHiddenCharacters } from "./linkedPrompt";
+import { linkedPromptText, placeLinkedPrompt, warnAboutHiddenCharacters } from "./linkedPrompt";
 
 type LinkState =
   | { readonly status: "opening" }
@@ -445,7 +445,7 @@ function PullRequestLinkCheckout({
           openedLinkKeys.add(locationKey);
           const result = await startHandoff(
             "prompt-link",
-            link.prompt === null ? null : { prompt: link.prompt.text },
+            link.prompt === null ? null : { prompt: linkedPromptText(link.prompt) },
           );
           if (result === "failed") openedLinkKeys.delete(locationKey);
         }}

@@ -186,6 +186,17 @@ With Codex, Claude, and OpenCode 2.2.5+, send `/goal <criteria>` (for example, `
 - On Claude, stopping ends the current turn but keeps the goal active for your next message.
 - Sending a new goal or `/goal resume` while working interrupts the current turn unless queued; `/goal clear` and `/goal pause` interrupt only when the agent is actively working on the goal.
 
+## Run a shell command
+
+On web and desktop, start a message with `!` to run the rest in the thread's terminal, such as `!git status`. You can do this while the agent is working without affecting its turn.
+
+When the command ends, its output and exit code join your draft as a [chip](#context-in-your-message). Nothing goes to the agent until you send the draft, so you can check the chip or remove it first.
+
+- Commands run in a real terminal, so sign-ins, prompts, and `Ctrl+C` work. A command you stop with `Ctrl+C` may not add a chip.
+- A command that keeps running, such as `!npm run dev`, stays in the terminal and adds no chip.
+- `cd` and `export` last only for that command.
+- Commands need zsh or bash.
+
 ## Context in your message
 
 Attached context—files, terminal excerpts, diff/file review comments, preview annotations, pull requests, and threads—appears as inline chips at your cursor. Click a chip to inspect or open its source; copy/paste and [Prompt stash](#prompt-stash) preserve chips across drafts.

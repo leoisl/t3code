@@ -2182,3 +2182,56 @@ function replaySavedLine(
   parts.push(text, prefixes.get(length) ?? "");
   return parts.join("");
 }
+
+/**
+ * What to type into an interactive zsh or bash, before Enter, to run a command between invisible
+ * OSC 133 marks. The first keys empty the prompt, or Enter would run what was left there. Quotes,
+ * brackets, `!` and non-ASCII are octal because line editors and locales change them, and `typeset`
+ * keeps zsh from expanding an alias. One line, because macOS zsh can hang on several long ones.
+ */
+export function wrapShellCommand(command: string, token: string): string {
+  const octal = (char: string) =>
+    [...new TextEncoder().encode(char)].map((b) => `\\${b.toString(8).padStart(3, "0")}`).join("");
+  const quoted = command.replace(/\r\n?/g, "\n").replace(/[^ -~]|[!"'()[\]\\`{}]/gu, octal);
+  return `\u0015\u001bS\u0018\u000b\u0005\u0015 typeset T3_RUN=$'${quoted}'; printf '\\33]133;C;${token}\\7'; (eval "$T3_RUN"); printf '\\33]133;D;${token};%s\\7' "$?"`;
+}
+
+/**
+ * The command, its plain output and its exit code, or null until a wrapped command has ended.
+ * Keeps the end of long output, and says so when the start is gone.
+ */
+export function shellCommandTranscript(input: {
+  readonly terminalText: string;
+  readonly command: string;
+  readonly token: string;
+  readonly maxChars: number;
+}): string | null {
+  const { terminalText, token } = input;
+  const end = new RegExp(`${ESC}\\]133;D;${token};(\\d+)\u0007`).exec(terminalText);
+  if (!end) return null;
+  const startMark = `${ESC}]133;C;${token}\u0007`;
+  const start = terminalText.lastIndexOf(startMark, end.index);
+  // Without the start mark, a full-screen program may have lost its own start as well.
+  const from =
+    start === -1
+      ? Math.max(0, terminalText.lastIndexOf("\u001b[?1049l", end.index))
+      : start + startMark.length;
+  // Room for the color codes that the plain text drops.
+  const screen = (text: string) => normalizeTerminalOutput(text, 4 * input.maxChars);
+  const raw = terminalText
+    .slice(from, end.index)
+    // An editor draws with the cursor hidden. A pager prints lines, on a screen of its own.
+    .replace(/\u001b\[\?1049h[^]*?(?:\u001b\[\?1049l|$)/g, (drawn) =>
+      drawn.includes("\u001b[?25l") ? "" : `${screen(drawn).text.trimEnd()}\n`,
+    );
+  const output = screen(raw);
+  const header = `$ ${input.command}\n`;
+  const cutNote = "[start of output cut]\n";
+  const footer = `[exit code ${end[1]}]`;
+  const tail = normalizeTerminalOutput(
+    terminalOutputPlainText(output.text).trimEnd(),
+    Math.max(0, input.maxChars - header.length - cutNote.length - footer.length - 1),
+  );
+  const cut = start === -1 || output.truncated || tail.truncated;
+  return header + (cut ? cutNote : "") + (tail.text && `${tail.text}\n`) + footer;
+}

@@ -264,6 +264,7 @@ import { COLLAPSED_SIDEBAR_TITLEBAR_INSET_CLASS } from "~/workspaceTitlebar";
 import { toastManager } from "./ui/toast";
 import { projectScriptIdFromCommand } from "~/projectScripts";
 import { newMessageId } from "~/lib/utils";
+import { readShellCommand, type RunComposerCommand } from "~/lib/shellCommand";
 import {
   isInSideChatPane,
   resolveThreadOpenRoute,
@@ -2384,6 +2385,7 @@ export default function ChatView(props: ChatViewProps) {
     addTerminalSurfaceStable,
     closePanelTerminalStable,
     lastInvokedScriptByProjectId,
+    runComposerCommandStable,
     runProjectScriptStable,
     runShellCommandStable,
     setTerminalOpenStable,
@@ -3517,6 +3519,10 @@ export default function ChatView(props: ChatViewProps) {
     if (activeThreadRef) useRightPanelStore.getState().setMaximized(activeThreadRef, false);
     runShellCommandStable(command);
   });
+  const runSideChatComposerCommandStable: RunComposerCommand = useStableCallback((run) => {
+    if (activeThreadRef) useRightPanelStore.getState().setMaximized(activeThreadRef, false);
+    return runComposerCommandStable(run);
+  });
   // Main-thread surfaces show this reason; `/side` sent anyway gets it as a toast.
   const sideChatDisabledReason =
     activeThread?.lineage.sideChat === true
@@ -3720,6 +3726,11 @@ export default function ChatView(props: ChatViewProps) {
     acknowledgeActiveThreadWoke,
     onSideChat: sideChat.available ? sendSideChatStable : undefined,
     sideChatDisabledReason,
+    runComposerCommand: runsOutsideHostCheckout
+      ? undefined
+      : parentPanel
+        ? parentPanel.runComposerCommand
+        : runComposerCommandStable,
     handleNewThreadInActiveProject,
     persistThreadSettingsForNextTurn,
     linkCheckoutPullRequest,
@@ -3886,7 +3897,8 @@ export default function ChatView(props: ChatViewProps) {
     ) : null;
   const resendAfterWorkLocally = () => {
     setWorkLocallyResendDraftId(null);
-    void onComposerSendStable();
+    // A `!command` typed during the setup waits for its own Enter.
+    if (readShellCommand(promptRef.current) === null) void onComposerSendStable();
   };
   const resendAfterWorkLocallyStable = useStableCallback(resendAfterWorkLocally);
   const workLocallyResendReady =
@@ -4041,6 +4053,7 @@ export default function ChatView(props: ChatViewProps) {
     hostRef: scopeThreadRef(environmentId, threadId),
     openToolDiff: onOpenToolDiffStable,
     runShellCommand: runSideChatShellCommandStable,
+    runComposerCommand: runSideChatComposerCommandStable,
   };
 
   if (!activeThread) {

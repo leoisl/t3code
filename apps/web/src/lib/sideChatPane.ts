@@ -10,6 +10,7 @@ import type {
 } from "@t3tools/contracts";
 
 import type { ToolCallDiffTarget } from "../diffPanelStore";
+import type { RunComposerCommand } from "./shellCommand";
 import type { LinkedThreadTarget } from "@t3tools/client-runtime/linked-thread";
 import type { useNavigate } from "@tanstack/react-router";
 
@@ -34,6 +35,8 @@ export interface SideChatParentPanel {
   readonly hostRef: ScopedThreadRef;
   readonly openToolDiff: (target: ToolCallDiffTarget) => void;
   readonly runShellCommand: (command: string) => void;
+  /** Absent where the host shows no terminal. */
+  readonly runComposerCommand?: RunComposerCommand;
 }
 
 /**

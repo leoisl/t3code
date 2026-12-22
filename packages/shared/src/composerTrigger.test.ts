@@ -5,6 +5,7 @@ import { describe, expect, it } from "vite-plus/test";
 
 import {
   detectComposerTrigger,
+  parseShellCommand,
   parseSideChatCommand,
   serializeComposerFileLink,
 } from "./composerTrigger.ts";
@@ -246,5 +247,32 @@ describe("parseSideChatCommand", () => {
     expect(parseSideChatCommand("/btw \n\n  retries: 3\n  timeout: 30")).toEqual({
       prompt: "  retries: 3\n  timeout: 30",
     });
+  });
+});
+
+describe("parseShellCommand", () => {
+  it.each([
+    ["!git status", "git status"],
+    ["\n ! git log | cat \n", "git log | cat"],
+    ["!cat <<EOF\n  one\nEOF", "cat <<EOF\n  one\nEOF"],
+    ["!!", "!"],
+    ["![ -f a.txt ] && (echo yes)", "[ -f a.txt ] && (echo yes)"],
+    ["![[ -n $(ls) ]] && echo yes", "[[ -n $(ls) ]] && echo yes"],
+  ])("runs what follows the ! in %j", (draft, command) => {
+    expect(parseShellCommand(draft)).toBe(command);
+  });
+
+  it.each([
+    "!",
+    " !\n",
+    "git status",
+    "Run !git status",
+    "![shot.png](t3-context://v1/image/image_1) what is this?",
+    "![](a.png)",
+    "![a [b] c](https://example.com/a.png)",
+    "![logo][ref]",
+    "![a \\] b](a.png)",
+  ])("leaves %j an ordinary message", (draft) => {
+    expect(parseShellCommand(draft)).toBeNull();
   });
 });

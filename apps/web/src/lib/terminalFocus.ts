@@ -1,5 +1,6 @@
 import { scopedThreadKey } from "@t3tools/client-runtime/environment";
 import type { ScopedThreadRef } from "@t3tools/contracts";
+import { flushSync } from "react-dom";
 
 import { selectThreadRightPanelState, useRightPanelStore } from "../rightPanelStore";
 import { selectThreadTerminalUiState, useTerminalUiStateStore } from "../terminalUiStateStore";
@@ -247,6 +248,35 @@ export function restoreFocusOnThreadReenter(threadRef: ScopedThreadRef, doc: Doc
     cancelTerminalFocus(threadRef);
     target.restore();
   }
+}
+
+/**
+ * Commits an update that empties the composer without losing a terminal's waiting request: the
+ * editor can remount, and taking the focus back would read as the user returning to it.
+ */
+export function keepWaitingTerminalFocus(update: () => void): void {
+  const waiting = pendingFocus;
+  flushSync(update);
+  if (waiting)
+    pendingFocus = focusMountedTarget(waiting.threadKey, waiting.terminalId) ? null : waiting;
+}
+
+/** Calls `focusNext` if a terminal whose work is done holds the focus, or was about to get it. */
+export function releaseTerminalFocus(
+  threadRef: ScopedThreadRef,
+  terminalId: string,
+  focusNext: () => void,
+): void {
+  const threadKey = scopedThreadKey(threadRef);
+  const waiting = isPending(threadKey, terminalId);
+  if (waiting) pendingFocus = null;
+  const focused = Array.from(focusTargets).some(
+    ({ element, ...target }) =>
+      target.terminalId === terminalId &&
+      scopedThreadKey(target.threadRef) === threadKey &&
+      element?.contains(element.ownerDocument.activeElement) === true,
+  );
+  if (waiting || focused) focusNext();
 }
 
 function cancelTerminalFocus(threadRef: ScopedThreadRef): void {
