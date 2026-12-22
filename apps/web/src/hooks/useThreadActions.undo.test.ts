@@ -330,5 +330,26 @@ describe("settle and snooze Undo", () => {
         input: { threadId: target.threadId, reason: "user" },
       });
     });
+
+    it("undoes a batch of snoozed and awake threads together", async () => {
+      const awake = { environmentId: target.environmentId, threadId: ThreadId.make("awake") };
+      const priorWake = "2099-01-01T09:00:00.000Z";
+      const actions = useThreadActions();
+      threadShell.snoozedUntil = priorWake;
+      await actions.snoozeThread(target, "2099-01-02T09:00:00.000Z", { bulk: true });
+      threadShell.snoozedUntil = null;
+      await actions.snoozeThread(awake, "2099-01-02T09:00:00.000Z", { bulk: true });
+      expect(useThreadUndoNotice.getState().notice).toMatchObject({ action: "Snoozed", count: 2 });
+      commands.snooze.mockClear();
+      await currentUndo()();
+      expect(commands.snooze).toHaveBeenCalledExactlyOnceWith({
+        environmentId: target.environmentId,
+        input: { threadId: target.threadId, snoozedUntil: priorWake },
+      });
+      expect(commands.unsnooze).toHaveBeenCalledExactlyOnceWith({
+        environmentId: target.environmentId,
+        input: { threadId: awake.threadId, reason: "user" },
+      });
+    });
   });
 });
