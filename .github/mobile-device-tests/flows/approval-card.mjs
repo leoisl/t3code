@@ -13,9 +13,10 @@ export default async function approvalCard({ app, environment, step }) {
     await openRequest("Allow a command");
     await app.waitFor("Allow once");
     await app.screenshot("approval-card");
-    // The message and the work log name the command too, so read only the card.
+    // The message and the work log name the command too, so read only the card. Its own heading
+    // comes last: an element around it can repeat the text of everything inside.
     const labels = (await app.nodes()).map((node) => node.label ?? "");
-    const start = labels.findIndex((label) => HEADING.test(label));
+    const start = labels.findLastIndex((label) => HEADING.test(label));
     const end = labels.findIndex((label, index) => index > start && label.includes("Allow once"));
     const card = labels.slice(start, Math.max(start, end)).filter(Boolean);
     console.log(`The card reads: ${card.join(" | ")}`);
@@ -29,7 +30,7 @@ export default async function approvalCard({ app, environment, step }) {
   });
   await step("Decline stops the command", async () => {
     await openRequest("Decline a command");
-    await app.press("Decline");
+    await app.press(/^Decline$/);
     await app.waitFor("The command was declined.");
     await app.screenshot("declined");
   });
