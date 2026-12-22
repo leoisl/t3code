@@ -733,11 +733,10 @@ describe("composer context undo lifetime", () => {
   async function mountComposer(destinationValue = "", disabled = false, richTextEnabled = false) {
     const initialValue = `Draft A ${formatInlineContextReference(fileContextReference(file))}`;
     const editorRef = createRef<ComposerPromptEditorHandle>();
-    let current: { value: string; files: ComposerFileAttachment[] };
+    type Draft = { value: string; files: ComposerFileAttachment[]; richTextEnabled?: boolean };
+    let current: Draft;
     let retained: RetainedContextPayloads;
-    let setExternalDraft:
-      | ((key: string, next: { value: string; files: ComposerFileAttachment[] }) => void)
-      | null = null;
+    let setExternalDraft: ((key: string, next: Draft) => void) | null = null;
 
     function Composer({
       targetKey,
@@ -746,9 +745,7 @@ describe("composer context undo lifetime", () => {
       targetKey: string;
       mountKey?: string | undefined;
     }) {
-      const [drafts, setDrafts] = useState<
-        Record<string, { value: string; files: ComposerFileAttachment[] }>
-      >({
+      const [drafts, setDrafts] = useState<Record<string, Draft>>({
         a: { value: initialValue, files: [file] },
         b: { value: destinationValue, files: [] },
       });
@@ -766,7 +763,7 @@ describe("composer context undo lifetime", () => {
       const editorProps = {
         draftKey: targetKey,
         editorRef,
-        richTextEnabled,
+        richTextEnabled: draft.richTextEnabled ?? richTextEnabled,
         value: draft.value,
         cursor: 0,
         contextRecords: new Map(
@@ -813,10 +810,7 @@ describe("composer context undo lifetime", () => {
       initialValue,
       show: (targetKey: string, mountKey?: string) =>
         screen.rerender(createElement(Composer, { targetKey, mountKey })),
-      setExternalDraft: async (
-        key: string,
-        next: { value: string; files: ComposerFileAttachment[] },
-      ) => {
+      setExternalDraft: async (key: string, next: Draft) => {
         await act(async () => {
           setExternalDraft?.(key, next);
         });
@@ -975,6 +969,22 @@ describe("composer context undo lifetime", () => {
     expect(retainedA.files.size).toBe(0);
     await composer.undo();
     expect(composer.draft()).toEqual({ value: "Externally updated", files: [] });
+  });
+
+  it("keeps undo history when a ! turns a rich text draft into plain text", async () => {
+    await using composer = await mountComposer("", false, true);
+    await composer.show("b");
+    await composer.insertText("one");
+    await act(async () => {
+      composer.editor().view.dispatch(closeHistory(composer.editor().state.tr));
+    });
+    await composer.insertText(" two");
+
+    await composer.setExternalDraft("b", { value: "!one two", files: [], richTextEnabled: false });
+    await composer.undo();
+    expect(composer.draft().value).toBe("one two");
+    await composer.undo();
+    expect(composer.draft().value).toBe("one");
   });
 });
 
