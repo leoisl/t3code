@@ -66,6 +66,7 @@ import {
   hasServerAcknowledgedLocalDispatch,
   waitForRevertedMessage,
   codexArtifactTemplatePromptPlacement,
+  codexArtifactTemplatePromptToAppend,
 } from "./ChatView.logic";
 import { readShellCommand } from "@t3tools/client-runtime/state/composer-dispatch";
 import { codexArtifactTemplateUsePrompt } from "@t3tools/shared/codexArtifactTemplates";
@@ -1204,12 +1205,13 @@ describe("reconcileProjectedSubagent", () => {
 });
 
 describe("codexArtifactTemplatePromptPlacement", () => {
-  const prompt = codexArtifactTemplateUsePrompt({
+  const template = {
     artifactKind: "document",
     displayName: "Hello World",
     skillDirectory: "/skills/artifact-template-hello-world",
     skillName: "artifact-template-hello-world",
-  });
+  } as const;
+  const prompt = codexArtifactTemplateUsePrompt(template);
 
   it.each(["!git status", "!"])("keeps a template out of the command of the draft %s", (draft) => {
     const placed =
@@ -1217,5 +1219,6 @@ describe("codexArtifactTemplatePromptPlacement", () => {
         ? `${prompt}\n\n${draft}`
         : `${draft} ${prompt}`;
     expect(readShellCommand(placed)).toBeNull();
+    expect(codexArtifactTemplatePromptToAppend(placed, template)).toBeNull();
   });
 });

@@ -337,9 +337,13 @@ export function codexArtifactTemplatePromptToAppend(
   currentDraft: string,
   template: CodexArtifactTemplate,
 ): string | null {
-  return appendCodexArtifactTemplateUsePrompt(currentDraft, template) === currentDraft
+  const prompt = codexArtifactTemplateUsePrompt(template);
+  const isInFront =
+    currentDraft.startsWith(prompt) &&
+    codexArtifactTemplatePromptPlacement(currentDraft.slice(prompt.length), prompt) === "start";
+  return isInFront || appendCodexArtifactTemplateUsePrompt(currentDraft, template) === currentDraft
     ? null
-    : codexArtifactTemplateUsePrompt(template);
+    : prompt;
 }
 
 /** Behind a `!`, Enter would run the template prompt in the terminal. */
