@@ -25,14 +25,12 @@ on:
         required: false
         default: ""
         type: string
-  push:
-    branches: [ci/mobile-device-tests]
 
 permissions:
   contents: read
 
 concurrency:
-  group: mobile-device-tests-${{ inputs.ref || github.sha }}-${{ inputs.platform }}-${{ inputs.client }}-${{ inputs.flows }}
+  group: mobile-device-tests-${{ inputs.ref }}-${{ inputs.platform }}-${{ inputs.client }}-${{ inputs.flows }}
   cancel-in-progress: true
 
 jobs:
@@ -44,8 +42,8 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        platform: ${{ fromJSON((inputs.platform || 'both') == 'both' && '["android","ios"]' || format('["{0}"]', inputs.platform || 'both')) }}
-        client: ${{ fromJSON((inputs.client || 'both') == 'both' && '["expo","nitro"]' || format('["{0}"]', inputs.client)) }}
+        platform: ${{ fromJSON(inputs.platform == 'both' && '["android","ios"]' || format('["{0}"]', inputs.platform)) }}
+        client: ${{ fromJSON(inputs.client == 'both' && '["expo","nitro"]' || format('["{0}"]', inputs.client)) }}
     env:
       PLATFORM: ${{ matrix.platform }}
       CLIENT: ${{ matrix.client }}
@@ -59,7 +57,7 @@ jobs:
       - name: Checkout the code to test
         uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
         with:
-          ref: ${{ inputs.ref || github.sha }}
+          ref: ${{ inputs.ref }}
           sparse-checkout: |
             /*
             !/.repos/
