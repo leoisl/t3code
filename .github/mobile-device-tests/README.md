@@ -26,5 +26,5 @@ Add a module to `flows` whose default export takes `{ app, environment, step }`,
 
 - The first run after a native change builds each app, which takes 10 to 30 minutes. Later runs reuse
   the build. Builds from runs started on `main` are shared with every branch.
-- GitHub has few Macs with Xcode 27, and cancels a job that gets none within 15 minutes. Start
-  another run with `platform` set to `ios`.
+- GitHub has few Macs with Xcode 27, and cancels a job that gets none within 15 minutes. **Re-run
+  failed jobs** tries again and keeps the results that passed.
