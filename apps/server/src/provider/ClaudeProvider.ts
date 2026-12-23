@@ -14,6 +14,7 @@ import * as FileSystem from "effect/FileSystem";
 import * as Fiber from "effect/Fiber";
 import * as Option from "effect/Option";
 import * as Path from "effect/Path";
+import * as PlatformError from "effect/PlatformError";
 import * as Ref from "effect/Ref";
 import * as Result from "effect/Result";
 import * as Schema from "effect/Schema";
@@ -759,6 +760,18 @@ const probeClaudeCapabilities = (
 
 type ClaudeCapabilitiesProbeError = Effect.Error<ReturnType<typeof probeClaudeCapabilities>>;
 
+const CLAUDE_REINSTALL_GUIDANCE =
+  "If you installed it with npm, run `npm i -g @anthropic-ai/claude-code --allow-scripts=@anthropic-ai/claude-code` on this T3 server host, then refresh its status. For other installs, see https://code.claude.com/docs/en/troubleshoot-install";
+
+// The npm package ships this text file as `claude` until its install script puts the native binary there.
+const isClaudePlaceholderOutput = (stderr: string) =>
+  stderr.includes("claude native binary not installed");
+
+// The placeholder has no `#!` line, so on macOS it fails to spawn instead of printing its text.
+const isNotExecutableFormat = (error: unknown) =>
+  error instanceof PlatformError.PlatformError &&
+  (error.reason.cause as NodeJS.ErrnoException | undefined)?.code === "ENOEXEC";
+
 const runClaudeCommand = Effect.fn("runClaudeCommand")(function* (
   claudeSettings: ClaudeSettings,
   args: ReadonlyArray<string>,
@@ -868,8 +881,10 @@ export const checkClaudeProviderStatus = Effect.fn("checkClaudeProviderStatus")(
 
   if (Result.isFailure(versionProbe)) {
     const error = versionProbe.failure;
+    const notExecutableFormat = isNotExecutableFormat(error);
     yield* Effect.logWarning("Claude Agent CLI health check failed.", {
       errorTag: error._tag,
+      notExecutableFormat,
     });
     return buildServerProvider({
       presentation: CLAUDE_PRESENTATION,
@@ -883,7 +898,9 @@ export const checkClaudeProviderStatus = Effect.fn("checkClaudeProviderStatus")(
         auth: { status: "unknown" },
         message: isCommandMissingCause(error)
           ? "Claude Agent CLI (`claude`) was not found on PATH."
-          : "Failed to execute Claude Agent CLI health check.",
+          : notExecutableFormat
+            ? `Claude Code cannot start: its \`claude\` file is not a program this computer can run, usually because the install did not finish. ${CLAUDE_REINSTALL_GUIDANCE}`
+            : "Failed to execute Claude Agent CLI health check.",
       },
     });
   }
@@ -908,10 +925,12 @@ export const checkClaudeProviderStatus = Effect.fn("checkClaudeProviderStatus")(
   const version = versionProbe.success.value;
   const parsedVersion = parseCliVersionResult(version);
   if (version.code !== 0) {
+    const nativeBinaryMissing = isClaudePlaceholderOutput(version.stderr);
     yield* Effect.logWarning("Claude Agent CLI version probe exited with a non-zero status.", {
       exitCode: version.code,
       stdoutLength: version.stdout.length,
       stderrLength: version.stderr.length,
+      nativeBinaryMissing,
     });
     return buildServerProvider({
       presentation: CLAUDE_PRESENTATION,
@@ -923,7 +942,9 @@ export const checkClaudeProviderStatus = Effect.fn("checkClaudeProviderStatus")(
         version: parsedVersion,
         status: "error",
         auth: { status: "unknown" },
-        message: "Claude Agent CLI is installed but failed to run.",
+        message: nativeBinaryMissing
+          ? `Claude Code has not finished installing: its native binary is missing. ${CLAUDE_REINSTALL_GUIDANCE}`
+          : "Claude Agent CLI is installed but failed to run.",
       },
     });
   }
