@@ -14,7 +14,12 @@ import { Atom, AtomRegistry } from "effect/reactivity";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
 
 import { createMemoryStorage } from "../lib/storage";
-import { readSettleWaits, saveSettleWait, startSettleWaits } from "./settleWaits";
+import {
+  clearSettleWaitsEnvironment,
+  readSettleWaits,
+  saveSettleWait,
+  startSettleWaits,
+} from "./settleWaits";
 
 type Changes = Partial<OrchestrationV2ThreadShell>;
 
@@ -57,10 +62,13 @@ function shell(blockerRow: Changes | null, threadRow = asleep): EnvironmentShell
 function watch(initial: EnvironmentShellState, refusedWakes = 0) {
   const registry = AtomRegistry.make();
   const shellAtom = Atom.make(initial);
+  // Any other machine is offline or removed: it has no live shell.
+  const awayShellAtom = Atom.make(EMPTY_SHELL_STATE);
   const queuedAtom = Atom.make(noThreads);
   const sentAtom = Atom.make(noThreads);
   const wakes: Array<{ readonly threadId: ThreadId; readonly stored: unknown }> = [];
-  startSettleWaits(registry, () => shellAtom, {
+  const shellStateAtom = (id: EnvironmentId) => (id === environmentId ? shellAtom : awayShellAtom);
+  startSettleWaits(registry, shellStateAtom, {
     pendingSyncAtom: () => queuedAtom,
     pendingThreadIdsAtom: () => sentAtom,
     unsnooze: {
@@ -145,6 +153,20 @@ describe("startSettleWaits", () => {
     watcher.show(shell({ settledOverride: "settled" }, { settledOverride: "settled" }));
     await vi.advanceTimersByTimeAsync(60_000);
     expect(watcher.wakes).toEqual([]);
+    expect(readSettleWaits()).toEqual(kept);
+  });
+
+  it("wakes a thread whose blocker was on a removed machine and drops that machine's waits", async () => {
+    const away = EnvironmentId.make("away");
+    saveSettleWait(thread, { ...wait, blocker: scopeThreadRef(away, blocker.threadId) });
+    saveSettleWait(scopeThreadRef(away, thread.threadId), wait);
+    using watcher = watch(shell(null));
+    await vi.advanceTimersByTimeAsync(1_000);
+    expect(watcher.wakes).toEqual([]);
+
+    clearSettleWaitsEnvironment(away);
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(watcher.wakes).toEqual([{ threadId: thread.threadId, stored: kept }]);
     expect(readSettleWaits()).toEqual(kept);
   });
 

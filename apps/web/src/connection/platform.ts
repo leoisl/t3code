@@ -57,6 +57,7 @@ import { isHostedStaticApp } from "../hostedPairing";
 import { isLocalEnvironmentDisabled } from "../localEnvironment";
 import { randomUUID } from "../lib/utils";
 import { appAtomRegistry } from "../rpc/atomRegistry";
+import { clearSettleWaitsEnvironment } from "../state/settleWaits";
 import {
   desktopLocalConnectionId,
   readDesktopBootstrapsResult,
@@ -906,6 +907,7 @@ const layerEnvironmentOwnedDataCleanup = Layer.succeed(
       return Effect.sync(() => {
         clearComposerDraftsEnvironment(environmentId);
         clearIssueCommentDraftsEnvironment(appAtomRegistry, environmentId);
+        clearSettleWaitsEnvironment(environmentId);
       }).pipe(
         Effect.andThen(
           Effect.ignore(browserThreadTriageOutboxStore.clearEnvironment(environmentId)),

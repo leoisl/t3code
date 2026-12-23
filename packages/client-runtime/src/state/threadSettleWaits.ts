@@ -90,3 +90,20 @@ export function endedSettleWaits(
     return blockerShell && done ? [{ key, thread, wait, wake: true }] : [];
   });
 }
+
+export function settleWaitsWithoutEnvironment(
+  waits: SettleWaits,
+  environmentId: EnvironmentId,
+): SettleWaits {
+  return Object.fromEntries(
+    Object.entries(waits).flatMap(([key, wait]) => {
+      const thread = parseScopedThreadKey(key);
+      if (thread?.environmentId === environmentId) return [];
+      if (!thread || wait.blocker.environmentId !== environmentId) return [[key, wait]];
+      // A removed machine is never live again. On the waiting thread's own machine the blocker is
+      // missing from the live list, so the wait ends as for a deleted thread.
+      const blocker = { ...wait.blocker, environmentId: thread.environmentId };
+      return [[key, { ...wait, blocker }]];
+    }),
+  );
+}

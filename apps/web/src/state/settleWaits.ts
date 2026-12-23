@@ -4,8 +4,9 @@ import {
   endedSettleWaits,
   type SettleWait,
   SettleWaits,
+  settleWaitsWithoutEnvironment,
 } from "@t3tools/client-runtime/state/thread-settle-waits";
-import type { ScopedThreadRef } from "@t3tools/contracts";
+import type { EnvironmentId, ScopedThreadRef } from "@t3tools/contracts";
 import * as Option from "effect/Option";
 import { Atom, type AtomRegistry } from "effect/reactivity";
 
@@ -39,6 +40,10 @@ export function saveSettleWait(thread: ScopedThreadRef, wait: SettleWait | undef
   const key = scopedThreadKey(thread);
   if (wait) updateSettleWaits((waits) => ({ ...waits, [key]: wait }));
   else if (readSettleWaits()[key]) updateSettleWaits((waits) => omit(waits, [key]));
+}
+
+export function clearSettleWaitsEnvironment(environmentId: EnvironmentId): void {
+  updateSettleWaits((waits) => settleWaitsWithoutEnvironment(waits, environmentId));
 }
 
 /** Wakes each waiting thread once its blocker is done, also one that settled before launch. */
