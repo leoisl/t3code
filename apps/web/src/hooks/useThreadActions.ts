@@ -467,7 +467,10 @@ export function useThreadActions() {
     return resolveThreadRouteRef(currentRouteParams);
   };
 
-  const unarchiveThread = async (target: ScopedThreadRef, opts: { navigate?: boolean } = {}) => {
+  const unarchiveThread = async (
+    target: ScopedThreadRef,
+    opts: { navigate?: boolean; wait?: SettleWait | undefined } = {},
+  ) => {
     ThreadUndo.invalidate("archive", scopedThreadKey(target));
     const requestingRouteHref = router.state.location.href;
     const result = await unarchiveThreadMutation({
@@ -477,6 +480,7 @@ export function useThreadActions() {
     if (result._tag === "Failure") {
       return result;
     }
+    if (opts.wait) saveSettleWait(target, { ...opts.wait, sequence: result.value.sequence });
     refreshArchivedThreadsForEnvironment(target.environmentId);
     if (opts.navigate) {
       // The reply arrives before the shell stream, and the route sends an unlisted thread home.
@@ -517,6 +521,7 @@ export function useThreadActions() {
     const stopWatchingHistory = router.history.subscribe(({ action }) => {
       if (action.type !== "REPLACE") navigatedDuringArchive = true;
     });
+    const previousWait = readSettleWaits()[scopedThreadKey(threadRef)];
     const action = ThreadUndo.begin("archive", scopedThreadKey(threadRef));
     const archiveResult = await archiveThreadMutation({
       environmentId: threadRef.environmentId,
@@ -536,7 +541,8 @@ export function useThreadActions() {
     showThreadUndoNotice({
       action: "Archived",
       claim: action,
-      undo: () => unarchiveThread(threadRef, { navigate: shouldNavigateToDraft }),
+      undo: () =>
+        unarchiveThread(threadRef, { navigate: shouldNavigateToDraft, wait: previousWait }),
       failureTitle: msg("Failed to undo archive"),
     });
 

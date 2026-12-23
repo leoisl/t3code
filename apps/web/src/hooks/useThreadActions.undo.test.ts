@@ -385,6 +385,16 @@ describe("Undo with a wait for another thread to settle", () => {
     expect(readSettleWaits()).toEqual(stored("earlier", 9));
   });
 
+  it("waits again when archiving the snoozed thread is undone", async () => {
+    commands.unarchive.mockResolvedValue({ _tag: "Success", value: { sequence: 7 } });
+    saveSettleWait(target, { ...waitFor("earlier"), sequence: 1 });
+    await useThreadActions().archiveThread(target);
+    // The archived row left the live list, so the watcher forgot the wait.
+    saveSettleWait(target, undefined);
+    await currentUndo()();
+    expect(readSettleWaits()).toEqual(stored("earlier", 7));
+  });
+
   it("waits again when settling the snoozed thread is undone", async () => {
     saveSettleWait(target, { ...waitFor("earlier"), sequence: 1 });
     await useThreadActions().settleThread(target);
