@@ -33,6 +33,15 @@ describe("selectGitHubBaseRepository", () => {
       select({ remotes: fork, resolved: "remote.origin.gh-resolved acme/other" }),
       { owner: "acme", name: "other" },
     );
+    // regression: #24383 a remote off the GitHub host hid the marked default
+    const mirrors = remotes(
+      ["box", "dev@192.168.1.20:src/web"],
+      ["local", "/srv/mirrors/github.com/me/web"],
+    );
+    assert.deepStrictEqual(
+      select({ remotes: `${mirrors}\n${fork}`, resolved: "remote.origin.gh-resolved base" }),
+      { owner: "me", name: "web" },
+    );
     const partialClone = fork.replaceAll("(fetch)", "(fetch) [blob:none]");
     assert.deepStrictEqual(
       select({ remotes: partialClone, resolved: "remote.origin.gh-resolved base" }),
