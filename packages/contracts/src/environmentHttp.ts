@@ -11,6 +11,7 @@ import {
   SpeechSynthesisTimings,
   SpeechSynthesisTimingsRequest,
 } from "./readAloud.ts";
+import { PREVIEW_URL_MAX_LENGTH } from "./preview.ts";
 import { BrowserLinkTarget } from "./settings.ts";
 import * as Context from "effect/Context";
 import type * as DateTime from "effect/DateTime";
@@ -825,7 +826,7 @@ class EnvironmentPullRequestsHttpApi extends HttpApiGroup.make("pullRequests").a
 
 /** A page the thread's browser can show: only http(s), never a scheme that launches an app. */
 export const EnvironmentPreviewOpenUrl = TrimmedNonEmptyString.check(
-  Schema.isMaxLength(2048),
+  Schema.isMaxLength(PREVIEW_URL_MAX_LENGTH),
   Schema.makeFilter((value) => {
     try {
       const { protocol } = new URL(value);

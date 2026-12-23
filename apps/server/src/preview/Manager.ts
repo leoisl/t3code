@@ -10,6 +10,7 @@ import {
   type PreviewResizeInput,
   type PreviewAdjustInput,
   FILL_PREVIEW_VIEWPORT,
+  PREVIEW_URL_MAX_LENGTH,
   PreviewSessionLookupError,
   type PreviewSessionSnapshot,
 } from "@t3tools/contracts";
@@ -116,7 +117,13 @@ const normalizeUrl = (rawUrl: string): Effect.Effect<string, PreviewInvalidUrlEr
         cause,
       });
     },
-  });
+  }).pipe(
+    // One snapshot over the wire limit ends the preview event stream of every client.
+    Effect.filterOrFail(
+      (url) => url.length <= PREVIEW_URL_MAX_LENGTH,
+      () => new PreviewInvalidUrlError({ inputLength: rawUrl.length, reason: "too-long" }),
+    ),
+  );
 
 const currentIsoTimestamp = DateTime.now.pipe(Effect.map(DateTime.formatIso));
 

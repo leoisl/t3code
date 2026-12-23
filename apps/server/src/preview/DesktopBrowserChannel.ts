@@ -6,6 +6,7 @@ import {
   DesktopBrowserCommand,
   DesktopBrowserEvent,
   type DesktopBrowserCommand as DesktopBrowserCommandType,
+  PREVIEW_URL_MAX_LENGTH,
   type PreviewAutomationLoadError,
 } from "@t3tools/contracts";
 import * as Context from "effect/Context";
@@ -109,7 +110,7 @@ export const makeFromInput = Effect.fn("DesktopBrowserChannel.makeFromInput")(fu
           return PubSub.publish(changes, { key, attached: true });
         case "loadFailed":
           loadFailures.set(id, {
-            url: event.url.slice(0, 2048),
+            url: event.url.slice(0, PREVIEW_URL_MAX_LENGTH),
             code: event.code,
             description: event.description,
           });

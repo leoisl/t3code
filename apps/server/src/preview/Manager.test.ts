@@ -1,7 +1,7 @@
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { it } from "@effect/vitest";
-import { type PreviewEvent, ThreadId } from "@t3tools/contracts";
+import { PREVIEW_URL_MAX_LENGTH, type PreviewEvent, ThreadId } from "@t3tools/contracts";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as PubSub from "effect/PubSub";
@@ -56,6 +56,21 @@ it.layer(layer)("PreviewManager", (it) => {
       if (events[0]?.type === "opened") {
         expect(events[0].tabId).toBe(snapshot.tabId);
       }
+    }),
+  );
+
+  // A snapshot no client can decode ends the event stream for all of them.
+  it.effect("refuses an address that grows past the wire limit once it is encoded", () =>
+    Effect.gen(function* () {
+      const threadId = freshThreadId();
+      const manager = yield* PreviewManager.PreviewManager;
+      const collector = yield* collectEvents;
+      const url = `http://localhost:5173/?title=${"字".repeat(PREVIEW_URL_MAX_LENGTH / 8)}`;
+
+      const error = yield* Effect.flip(manager.open({ threadId, url }));
+      expect(error).toMatchObject({ _tag: "PreviewInvalidUrlError", reason: "too-long" });
+      expect(yield* collector.drain).toHaveLength(0);
+      expect((yield* manager.list({ threadId })).sessions).toHaveLength(0);
     }),
   );
 

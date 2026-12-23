@@ -87,6 +87,7 @@ import {
   ORCHESTRATION_PROTOCOL_QUERY_PARAM,
   CLIENT_CAPABILITIES_QUERY_PARAM,
   HTTP_USAGE_LIMIT_SOURCES_CAPABILITY,
+  LONG_PREVIEW_URLS_CAPABILITY,
   SETTINGS_SECRET_REFERENCES_CAPABILITY,
   ORCHESTRATION_PROTOCOL_VERSION,
   PROVIDER_SEND_TURN_MAX_DIRECT_FILE_BYTES,
@@ -144,6 +145,8 @@ import {
   EnvironmentAuthorizationError,
   ThreadId,
   type TerminalMetadataStreamEvent,
+  type PreviewEvent,
+  type PreviewSessionSnapshot,
   type PullRequestRef,
   WS_METHODS,
   WsRpcGroup,
@@ -1410,13 +1413,37 @@ function hasCompatibleOrchestrationProtocol(url: URL): boolean {
   );
 }
 
+const readClientCapabilities = (url: URL) =>
+  url.searchParams.get(CLIENT_CAPABILITIES_QUERY_PARAM)?.split(",") ?? [];
+
 function readSettingsClient(url: URL) {
-  const capabilities = url.searchParams.get(CLIENT_CAPABILITIES_QUERY_PARAM)?.split(",") ?? [];
+  const capabilities = readClientCapabilities(url);
   return {
     secretReferences: capabilities.includes(SETTINGS_SECRET_REFERENCES_CAPABILITY),
     httpUsageLimitSources: capabilities.includes(HTTP_USAGE_LIMIT_SOURCES_CAPABILITY),
   };
 }
+
+// Older clients cannot decode a longer address and would lose every browser tab of the thread.
+const LEGACY_PREVIEW_URL_MAX_LENGTH = 2_048;
+
+const shortenPreviewSnapshot = (snapshot: PreviewSessionSnapshot): PreviewSessionSnapshot => {
+  const { navStatus } = snapshot;
+  if (navStatus._tag === "Idle") return snapshot;
+  const url = navStatus.url.slice(0, LEGACY_PREVIEW_URL_MAX_LENGTH);
+  return { ...snapshot, navStatus: { ...navStatus, url } };
+};
+
+const shortenPreviewEvent = (event: PreviewEvent): PreviewEvent => {
+  switch (event.type) {
+    case "closed":
+      return event;
+    case "failed":
+      return { ...event, url: event.url.slice(0, LEGACY_PREVIEW_URL_MAX_LENGTH) };
+    default:
+      return { ...event, snapshot: shortenPreviewSnapshot(event.snapshot) };
+  }
+};
 
 function shouldUseBoundedThreadSnapshot(input: {
   readonly acceptBoundedSnapshot?: boolean;
@@ -3423,6 +3450,7 @@ const layerWsRpc = (
   serverBrowser: ServerBrowser.ServerBrowser["Service"],
   reportProfiles: ServerBrowser.ProfileReporter,
   settingsClient: ServerSettings.SettingsClient,
+  longPreviewUrls: boolean,
   /** A direct connection can upload files above the usual limit. */
   directFileAttachments?: ExecutionEnvironmentCapabilities["fileAttachments"],
 ) =>
@@ -3518,6 +3546,9 @@ const layerWsRpc = (
         const vcsProvisioning = yield* VcsProvisioningService.VcsProvisioningService;
         const vcsStatusBroadcaster = yield* VcsStatusBroadcaster.VcsStatusBroadcaster;
         const previewManager = yield* PreviewManager.PreviewManager;
+        const previewSnapshotForClient = longPreviewUrls
+          ? (snapshot: PreviewSessionSnapshot) => snapshot
+          : shortenPreviewSnapshot;
         const portDiscovery = yield* PortScanner.PortDiscovery;
         const providerRegistry = yield* ProviderRegistry.ProviderRegistry;
         const providerInstances = yield* ProviderInstanceRegistry.ProviderInstanceRegistry;
@@ -5063,15 +5094,27 @@ const layerWsRpc = (
               .pipe(Effect.tap(() => refreshStatusForCwd(input.cwd))),
           [WS_METHODS.reviewGetBranchCommits]: (input) => review.getBranchCommits(input),
           [WS_METHODS.reviewGetDiffFileContents]: (input) => review.getDiffFileContents(input),
-          [WS_METHODS.previewOpen]: (input) => previewManager.open(input),
-          [WS_METHODS.previewResize]: (input) => previewManager.resize(input),
-          [WS_METHODS.previewAdjust]: (input) => previewManager.adjust(input),
+          [WS_METHODS.previewOpen]: (input) =>
+            previewManager.open(input).pipe(Effect.map(previewSnapshotForClient)),
+          [WS_METHODS.previewResize]: (input) =>
+            previewManager.resize(input).pipe(Effect.map(previewSnapshotForClient)),
+          [WS_METHODS.previewAdjust]: (input) =>
+            previewManager.adjust(input).pipe(Effect.map(previewSnapshotForClient)),
           [WS_METHODS.previewClose]: (input) => previewManager.close(input),
-          [WS_METHODS.previewList]: (input) => previewManager.list(input),
+          [WS_METHODS.previewList]: (input) =>
+            previewManager.list(input).pipe(
+              Effect.map((result) => ({
+                ...result,
+                sessions: result.sessions.map(previewSnapshotForClient),
+              })),
+            ),
           [WS_METHODS.previewClearProfile]: (input) => serverBrowser.clearProfile(input.profileId),
           [WS_METHODS.previewReportProfiles]: (input) => reportProfiles(input),
           [WS_METHODS.previewReportStatus]: (input) => previewManager.reportStatus(input),
-          [WS_METHODS.subscribePreviewEvents]: (_input) => previewManager.events,
+          [WS_METHODS.subscribePreviewEvents]: (_input) =>
+            longPreviewUrls
+              ? previewManager.events
+              : previewManager.events.pipe(Stream.map(shortenPreviewEvent)),
           [WS_METHODS.subscribeHtmlPreviewTheme]: ({ threadId, theme }) =>
             threadViewers.watchPreviewTheme(threadId, theme),
           [WS_METHODS.deviceConfigure]: (input) => deviceService.configure(input),
@@ -5147,6 +5190,7 @@ export interface WsConnectionContext {
   readonly session: EnvironmentAuth.AuthenticatedSession;
   readonly clientAnalyticsProps: Readonly<Record<string, unknown>>;
   readonly settingsClient: ServerSettings.SettingsClient;
+  readonly longPreviewUrls: boolean;
   readonly directFileAttachments?: ExecutionEnvironmentCapabilities["fileAttachments"] | undefined;
   readonly middleware: Layer.Layer<RpcScopeAuthorization | RpcInstrumentation.RpcInstrumentation>;
 }
@@ -5225,6 +5269,7 @@ export const makeWsRoute = <E, R>(
         session,
         clientAnalyticsProps,
         settingsClient: readSettingsClient(url.value),
+        longPreviewUrls: readClientCapabilities(url.value).includes(LONG_PREVIEW_URLS_CAPABILITY),
         directFileAttachments: isDirectRouteRequest(request)
           ? {
               maxUploadBytes: PROVIDER_SEND_TURN_MAX_DIRECT_FILE_BYTES,
@@ -5309,6 +5354,7 @@ export const layer = Layer.unwrap(
                   serverBrowser,
                   reportProfiles,
                   connection.settingsClient,
+                  connection.longPreviewUrls,
                   connection.directFileAttachments,
                 ),
               ),

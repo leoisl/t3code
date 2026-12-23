@@ -2,14 +2,19 @@ import { Schema } from "effect";
 import { NonNegativeInt, PositiveInt, ThreadId, TrimmedNonEmptyString } from "./baseSchemas.ts";
 import { BROWSER_PROFILE_MAX_COUNT, BrowserProfile, BrowserProfileId } from "./browserProfile.ts";
 
-export const PREVIEW_URL_MAX_LENGTH = 2_048;
+/** Counts the encoded address. Any 2,048-character address still fits after `字` grows to `%E5%AD%97`. */
+export const PREVIEW_URL_MAX_LENGTH = 32_768;
+/** Clients without this capability reject a preview address over 2,048 characters. */
+export const LONG_PREVIEW_URLS_CAPABILITY = "longPreviewUrls";
+/** Servers reject the whole list over one longer URL, so this stays at what older servers accept. */
+export const CONFIGURED_LOCAL_SERVER_URL_MAX_LENGTH = 2_048;
 export const CONFIGURED_LOCAL_SERVER_URLS_MAX_ITEMS = 32;
 
 const Url = TrimmedNonEmptyString.check(Schema.isMaxLength(PREVIEW_URL_MAX_LENGTH));
 
-export const ConfiguredLocalServerUrls = Schema.Array(Url).check(
-  Schema.isMaxLength(CONFIGURED_LOCAL_SERVER_URLS_MAX_ITEMS),
-);
+export const ConfiguredLocalServerUrls = Schema.Array(
+  TrimmedNonEmptyString.check(Schema.isMaxLength(CONFIGURED_LOCAL_SERVER_URL_MAX_LENGTH)),
+).check(Schema.isMaxLength(CONFIGURED_LOCAL_SERVER_URLS_MAX_ITEMS));
 export const PREVIEW_TITLE_MAX_LENGTH = 512;
 export const truncatePreviewTitle = (title: string) => {
   const cut = title.slice(0, PREVIEW_TITLE_MAX_LENGTH).replace(/[\uD800-\uDBFF]$/u, "");
@@ -401,12 +406,15 @@ export class PreviewInvalidUrlError extends Schema.TaggedError<PreviewInvalidUrl
   "PreviewInvalidUrlError",
   {
     inputLength: Schema.Number,
-    reason: Schema.Literals(["empty", "parse", "unsupported-protocol", "unexpected"]),
+    reason: Schema.Literals(["empty", "parse", "unsupported-protocol", "too-long", "unexpected"]),
     protocol: Schema.optional(Schema.String),
-    cause: Schema.Defect(),
+    cause: Schema.optional(Schema.Defect()),
   },
 ) {
   override get message() {
+    if (this.reason === "too-long") {
+      return `This preview URL is longer than ${PREVIEW_URL_MAX_LENGTH} characters once it is encoded. Use a shorter URL.`;
+    }
     const protocol = this.protocol === undefined ? "" : `: ${this.protocol}`;
     return `Invalid preview URL (${this.reason}${protocol}; input length ${this.inputLength}). Use an http(s) URL or a schemeless host such as localhost:5173. With preview_open, omit url when creating a new tab to open a blank tab.`;
   }
