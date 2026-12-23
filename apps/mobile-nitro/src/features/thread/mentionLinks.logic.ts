@@ -2,6 +2,8 @@ import {
   collectComposerModelMentions,
   formatComposerModelMention,
 } from "@t3tools/client-runtime/composer-model-mentions";
+import { resolveProviderInstanceDisplayName } from "@t3tools/client-runtime/state/provider-instance-display";
+import type { ServerProvider } from "@t3tools/contracts";
 import { formatProviderSkillDisplayName } from "@t3tools/shared/inlineSkills";
 
 import { type MarkdownLinkEntry, markdownLinkPill } from "../markdown/markdownDocument.ts";
@@ -69,16 +71,13 @@ export function mentionedSkills<Skill extends MentionSkill>(
 
 /** apps/mobile's buildEnrichedModelReferences for the `sources` a message names. */
 export function mentionModels(
-  providers: ReadonlyArray<{
-    readonly instanceId: string;
-    readonly driver: string;
-    readonly displayName?: string | undefined;
-    readonly models: ReadonlyArray<{
-      readonly slug: string;
-      readonly name: string;
-      readonly subProvider?: string | undefined;
-    }>;
-  }>,
+  providers: ReadonlyArray<
+    Pick<ServerProvider, "instanceId" | "driver" | "displayName" | "enabled"> & {
+      readonly models: ReadonlyArray<
+        Pick<ServerProvider["models"][number], "slug" | "name" | "subProvider">
+      >;
+    }
+  >,
   sources: ReadonlySet<string>,
 ): ReadonlyArray<MentionModel> {
   return providers.flatMap((provider) =>
@@ -94,7 +93,7 @@ export function mentionModels(
         return {
           source: formatComposerModelMention(provider.instanceId, model.slug),
           label,
-          providerLabel: qualifier || provider.displayName || provider.instanceId,
+          providerLabel: qualifier || resolveProviderInstanceDisplayName(provider, providers),
           driver: provider.driver,
         };
       }),

@@ -1,4 +1,9 @@
-import type { ComposerContextRecord, EnvironmentId, ThreadId } from "@t3tools/contracts";
+import type {
+  ComposerContextRecord,
+  EnvironmentId,
+  ServerProvider,
+  ThreadId,
+} from "@t3tools/contracts";
 import {
   composerChipSizeSuffix,
   contextChipIcon,
@@ -9,6 +14,7 @@ import {
 } from "./composerChipPresentation";
 import type { MessageResolver } from "../i18n/messages";
 import { formatComposerModelMention } from "@t3tools/client-runtime/composer-model-mentions";
+import { resolveProviderInstanceDisplayName } from "@t3tools/client-runtime/state/provider-instance-display";
 import type {
   SelectableMarkdownModel,
   SelectableMarkdownSkill,
@@ -122,17 +128,13 @@ export function enrichedSkillInstructionsPath(skill: SelectableMarkdownSkill) {
 }
 
 export function buildEnrichedModelReferences(
-  providers: ReadonlyArray<{
-    readonly instanceId: string;
-    readonly driver: string;
-    readonly displayName?: string | undefined;
-    readonly iconUrl?: string | undefined;
-    readonly models: ReadonlyArray<{
-      readonly slug: string;
-      readonly name: string;
-      readonly subProvider?: string | undefined;
-    }>;
-  }>,
+  providers: ReadonlyArray<
+    Pick<ServerProvider, "instanceId" | "driver" | "displayName" | "enabled" | "iconUrl"> & {
+      readonly models: ReadonlyArray<
+        Pick<ServerProvider["models"][number], "slug" | "name" | "subProvider">
+      >;
+    }
+  >,
   sources?: ReadonlySet<string>,
 ): ReadonlyArray<SelectableMarkdownModel> {
   return providers.flatMap((provider) =>
@@ -157,7 +159,7 @@ export function buildEnrichedModelReferences(
         return {
           source: formatComposerModelMention(provider.instanceId, model.slug),
           label,
-          providerLabel: qualifier || provider.displayName || provider.instanceId,
+          providerLabel: qualifier || resolveProviderInstanceDisplayName(provider, providers),
           driver: provider.driver,
           iconUrl: provider.iconUrl,
         };
