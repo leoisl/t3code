@@ -1,12 +1,20 @@
 import { expect, it } from "@effect/vitest";
-import { EnvironmentId, ProjectId } from "@t3tools/contracts/baseSchemas";
+import { EnvironmentId, ProjectId, ThreadId } from "@t3tools/contracts/baseSchemas";
+import type { Project } from "@t3tools/contracts/project";
 import { ProviderInstanceId } from "@t3tools/contracts/providerInstance";
 import * as Effect from "effect/Effect";
+import * as Layer from "effect/Layer";
+import * as Option from "effect/Option";
+import * as SqlClient from "effect/sql/SqlClient";
 
 import * as McpToolkitSupport from "../../testkit/McpToolkitSupport.ts";
+import * as ThreadManagement from "../orchestration-v2/ThreadManagementService.ts";
 import { descriptorOf } from "../peer/PeerLinks.testkit.ts";
+import * as Projects from "../project/ProjectService.ts";
 import * as Schedules from "../scheduledTasks/ScheduledTaskService.ts";
+import * as Git from "../vcs/GitVcsDriver.ts";
 import type { McpInvocationScope } from "./McpInvocationContext.ts";
+import { idleThreadProjection, liveThreadShell } from "./McpToolAccess.testkit.ts";
 import * as Mcp from "./OrchestratorMcpService.ts";
 
 const environment = descriptorOf("schedule-test", "Schedule test");
@@ -60,4 +68,148 @@ it.effect("an MCP edit cannot recreate a concurrently deleted schedule", () =>
     expect((yield* schedules.list()).tasks).toEqual([]);
     expect(result._tag).toBe("Failure");
   }).pipe(Effect.provide(layerCore)),
+);
+
+const sourceProject = ProjectId.make("project");
+const destinationProject = ProjectId.make("destination");
+const sourceThread = ThreadId.make("source-thread");
+const destinationThread = ThreadId.make("destination-thread");
+const threadShell = (id: ThreadId) => ({
+  ...liveThreadShell(id),
+  projectId: id === destinationThread ? destinationProject : sourceProject,
+});
+
+const layerTwoProjects = Mcp.layer.pipe(
+  // Fresh: the core layer already built one over the real threads.
+  Layer.provideMerge(Layer.fresh(Schedules.layer)),
+  Layer.provide(
+    Layer.mergeAll(
+      Layer.effect(
+        Projects.ProjectService,
+        Effect.map(Projects.ProjectService, (real) => ({
+          ...real,
+          getById: (id: ProjectId) =>
+            Effect.succeed(
+              id === sourceProject || id === destinationProject
+                ? Option.some({ id, workspaceRoot: `/projects/${id}` } as Project)
+                : Option.none(),
+            ),
+        })),
+      ),
+      Layer.effect(
+        ThreadManagement.ThreadManagementService,
+        Effect.map(ThreadManagement.ThreadManagementService, (real) => ({
+          ...real,
+          getThreadShell: (id: ThreadId) => Effect.succeed(threadShell(id)),
+          getThreadRecords: (id: ThreadId) => Effect.succeed(idleThreadProjection(threadShell(id))),
+        })),
+      ),
+      Layer.effect(
+        Git.GitVcsDriver,
+        Effect.map(Git.GitVcsDriver, (real) => ({
+          ...real,
+          resolvePrimaryRemoteName: () => Effect.succeed("origin"),
+          resolveDefaultBranchName: (cwd: string) =>
+            Effect.succeed(cwd === "/projects/destination" ? "develop" : "main"),
+          resolveCommit: () => Effect.succeed({ commitSha: "abc123" }),
+        })),
+      ),
+    ),
+  ),
+  Layer.provideMerge(layerCore),
+);
+
+const threadCaller = (threadId: ThreadId, provider = "codex"): McpInvocationScope => ({
+  ...client,
+  client: undefined,
+  thread: {
+    threadId,
+    providerSessionId: "test",
+    providerInstanceId: ProviderInstanceId.make(provider),
+  },
+});
+
+/** A task bound to the source project's thread that has run before and steers a busy turn. */
+const boundTask = Effect.gen(function* () {
+  const { schedules, id } = yield* fixture;
+  const sql = yield* SqlClient.SqlClient;
+  yield* sql`UPDATE scheduled_tasks SET thread_id = ${sourceThread}, thread_mode = 'continue',
+    send_mode = 'auto', run_count = 3, last_run_status = 'succeeded',
+    last_run_at = '2026-10-01T00:00:00.000Z' WHERE task_id = ${id}`;
+  return { schedules, id, before: (yield* schedules.list()).tasks[0]! };
+});
+
+it.effect.each([
+  { name: "drops the old project's thread", bindToCurrentThread: undefined },
+  { name: "can bind the caller's thread there", bindToCurrentThread: true },
+])("moving a task to another project $name and keeps its state", ({ bindToCurrentThread }) =>
+  Effect.gen(function* () {
+    const { schedules, id, before } = yield* boundTask;
+    const mcp = yield* Mcp.OrchestratorMcpService;
+    yield* mcp.updateScheduledTask(threadCaller(destinationThread), {
+      scheduledTaskId: id,
+      projectId: destinationProject,
+      bindToCurrentThread,
+    });
+    expect((yield* schedules.list()).tasks[0]).toEqual({
+      ...before,
+      projectId: destinationProject,
+      threadId: bindToCurrentThread ? destinationThread : null,
+      workspaceStrategy: bindToCurrentThread
+        ? { type: "root" }
+        : { type: "worktree", baseRef: "origin/develop", startFromOrigin: true },
+    });
+  }).pipe(Effect.provide(layerTwoProjects)),
+);
+
+it.effect("an update without projectId keeps the task's project and thread", () =>
+  Effect.gen(function* () {
+    const { schedules, id, before } = yield* boundTask;
+    const mcp = yield* Mcp.OrchestratorMcpService;
+    yield* mcp.updateScheduledTask(threadCaller(destinationThread), {
+      scheduledTaskId: id,
+      title: "Edited from elsewhere",
+    });
+    expect((yield* schedules.list()).tasks[0]).toEqual({
+      ...before,
+      title: "Edited from elsewhere",
+    });
+  }).pipe(Effect.provide(layerTwoProjects)),
+);
+
+it.effect.each([
+  {
+    name: "a stale caller moving a task out of its own project",
+    caller: threadCaller(sourceThread, "stale-provider"),
+    code: "parent_not_active",
+  },
+  {
+    name: "moving a gate script, a host command, into another folder",
+    caller: threadCaller(sourceThread),
+    gateScript: "./check.sh",
+    code: "invalid_request",
+  },
+  {
+    name: "binding a thread outside the destination",
+    caller: threadCaller(sourceThread),
+    bindToCurrentThread: true,
+    code: "invalid_request",
+  },
+])("refuses $name", ({ caller, bindToCurrentThread, gateScript, code }) =>
+  Effect.gen(function* () {
+    const { schedules, id } = yield* boundTask;
+    const sql = yield* SqlClient.SqlClient;
+    yield* sql`UPDATE scheduled_tasks SET gate_script = ${gateScript ?? null} WHERE task_id = ${id}`;
+    const before = yield* schedules.list();
+    const mcp = yield* Mcp.OrchestratorMcpService;
+    const error = yield* mcp
+      .updateScheduledTask(caller, {
+        scheduledTaskId: id,
+        projectId: destinationProject,
+        bindToCurrentThread,
+      })
+      .pipe(Effect.flip);
+    expect(error.code).toBe(code);
+    expect(yield* schedules.list()).toEqual(before);
+  }).pipe(Effect.provide(layerTwoProjects)),
 );
