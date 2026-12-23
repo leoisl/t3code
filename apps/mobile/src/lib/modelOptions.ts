@@ -441,6 +441,7 @@ function computeModelOptions(
           instanceId,
           driver,
           displayName: snapshot?.displayName ?? instance?.displayName,
+          enabled: snapshot?.enabled ?? instance?.enabled ?? false,
         },
         config?.providers,
       ),

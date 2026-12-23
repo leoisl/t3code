@@ -26,11 +26,12 @@ function providerSettingsName(snapshot: ProviderInstanceNameSource): string {
 }
 
 /**
- * Pass the environment's `providers` wherever they are at hand: enabled accounts of one provider
- * that share a name then read "Codex" and "Codex (pool)", from the instance id `codex_pool`.
+ * Pass the environment's `providers` wherever they are at hand: accounts of one provider that share
+ * a name then read "Codex" and "Codex (pool)", from the instance id `codex_pool`. As with badges, a
+ * disabled account only counts beside another disabled one.
  */
 export function resolveProviderInstanceDisplayName(
-  snapshot: ProviderInstanceNameSource,
+  snapshot: ProviderInstanceNameSource & Partial<Pick<ServerProvider, "enabled">>,
   providers: ReadonlyArray<ProviderInstanceNameSource & Pick<ServerProvider, "enabled">> = [],
 ): string {
   const { driver, instanceId } = snapshot;
@@ -40,7 +41,7 @@ export function resolveProviderInstanceDisplayName(
     (other) =>
       other.instanceId !== instanceId &&
       other.driver === driver &&
-      other.enabled &&
+      (other.enabled || snapshot.enabled === false) &&
       providerSettingsName(other) === name,
   );
   if (!isShared) return name;

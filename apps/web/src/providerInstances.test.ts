@@ -383,6 +383,11 @@ describe("resolveProviderInstanceInitials", () => {
     expect(
       labels([codex("codex", "Codex"), codex("codex_2", "Codex"), codex("codex_work", "Work")]),
     ).toEqual(["Codex CO", "Codex (2) C2", "Work WO"]);
+    // Old threads can belong to accounts that are all switched off.
+    expect(labels([codex("codex", "Codex", false), codex("codex_2", "Codex", false)])).toEqual([
+      "Codex CO",
+      "Codex (2) C2",
+    ]);
   });
 
   it("gives two groups of colliding siblings different pairs", () => {
