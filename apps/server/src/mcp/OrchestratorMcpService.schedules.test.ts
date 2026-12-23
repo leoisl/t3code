@@ -176,12 +176,16 @@ it.effect.each([
     }).pipe(Effect.provide(layerTwoProjects)),
 );
 
-it.effect("an update without projectId keeps the task's project and thread", () =>
+it.effect.each([
+  { name: "without projectId", projectId: undefined },
+  { name: "repeating the current projectId", projectId: sourceProject },
+])("an update $name keeps the task's project and thread", ({ projectId }) =>
   Effect.gen(function* () {
     const { schedules, id, before } = yield* boundTask;
     const mcp = yield* Mcp.OrchestratorMcpService;
     yield* mcp.updateScheduledTask(threadCaller(destinationThread), {
       scheduledTaskId: id,
+      projectId,
       title: "Edited from elsewhere",
     });
     expect((yield* schedules.list()).tasks[0]).toEqual({
