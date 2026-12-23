@@ -3165,16 +3165,39 @@ it.layer(layerTest)("GitVcsDriver core integration", (it) => {
         sshMessage: "git@example.invalid: Permission denied (publickey).",
         expectedReason: "authentication_failed" as const,
         expectedText: "(authentication_failed)",
+        sshConnectionFailed: undefined,
       },
       {
         label: "an untrusted host key",
         sshMessage: "Host key verification failed.",
         expectedReason: "host_key_unverified" as const,
         expectedText: "(host_key_unverified)",
+        sshConnectionFailed: undefined,
+      },
+      {
+        label: "a refused connection",
+        sshMessage: "ssh: connect to host example.invalid port 22: Connection refused",
+        expectedReason: "remote_unreachable" as const,
+        expectedText: "(remote_unreachable)",
+        sshConnectionFailed: true,
+      },
+      {
+        label: "an unknown host",
+        sshMessage: "ssh: Could not resolve hostname example.invalid: Name or service not known",
+        expectedReason: "remote_unreachable" as const,
+        expectedText: "(remote_unreachable)",
+        sshConnectionFailed: true,
+      },
+      {
+        label: "a missing repository",
+        sshMessage: "ERROR: Repository not found.",
+        expectedReason: "remote_unreachable" as const,
+        expectedText: "(remote_unreachable)",
+        sshConnectionFailed: undefined,
       },
     ])(
-      "names $label rather than an unreachable remote",
-      ({ sshMessage, expectedReason, expectedText }) =>
+      "tells $label apart from other SSH failures",
+      ({ sshMessage, expectedReason, expectedText, sshConnectionFailed }) =>
         Effect.gen(function* () {
           const parent = yield* makeTmpDir();
           const pathService = yield* Path.Path;
@@ -3203,6 +3226,7 @@ it.layer(layerTest)("GitVcsDriver core integration", (it) => {
 
           assert.deepInclude(error, { reason: expectedReason });
           assert.include(error.message, expectedText);
+          assert.strictEqual(error.sshConnectionFailed, sshConnectionFailed);
         }),
     );
 

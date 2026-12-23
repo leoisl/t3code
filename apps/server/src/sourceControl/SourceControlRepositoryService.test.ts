@@ -261,7 +261,12 @@ it.effect("reports clone progress from git's stderr and keeps its error text on 
   }).pipe(Effect.provide(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))),
 );
 
-function rejectingSsh(urls: Array<string>) {
+function rejectingSsh(
+  urls: Array<string>,
+  failure: Pick<GitCommandError, "reason" | "sshConnectionFailed"> = {
+    reason: "authentication_failed",
+  },
+) {
   return {
     execute: (input: GitVcsDriver.ExecuteGitInput) =>
       Effect.gen(function* () {
@@ -276,7 +281,7 @@ function rejectingSsh(urls: Array<string>) {
           operation: input.operation,
           command: "git",
           cwd: input.cwd,
-          reason: "authentication_failed",
+          ...failure,
           detail: "Git command exited with a non-zero status.",
         });
       }),
@@ -302,10 +307,13 @@ const cloneInTemporaryDirectory = (
     }).pipe(Effect.provide(layer({ git }).pipe(Layer.orDie)));
   }).pipe(Effect.provide(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer)));
 
-it.effect("retries a clone over HTTPS when the SSH login is refused", () =>
+it.effect.each([
+  ["the SSH login is refused", { reason: "authentication_failed" }],
+  ["SSH cannot connect", { reason: "remote_unreachable", sshConnectionFailed: true }],
+] as const)("retries a clone over HTTPS when %s", ([, failure]) =>
   Effect.gen(function* () {
     const urls: Array<string> = [];
-    const result = yield* cloneInTemporaryDirectory(rejectingSsh(urls), {
+    const result = yield* cloneInTemporaryDirectory(rejectingSsh(urls, failure), {
       remoteUrl: CLONE_URLS.sshUrl,
     });
 
@@ -330,13 +338,16 @@ it.effect("retries an Azure SSH URL using its HTTPS host and repository path", (
   }),
 );
 
-it.effect("does not retry over HTTPS when the caller asked for SSH", () =>
+it.effect.each([
+  ["the caller asked for SSH", "ssh", { reason: "authentication_failed" }],
+  ["the repository is missing", "auto", { reason: "remote_unreachable" }],
+] as const)("does not retry over HTTPS when %s", ([, protocol, failure]) =>
   Effect.gen(function* () {
     const urls: Array<string> = [];
     yield* Effect.flip(
-      cloneInTemporaryDirectory(rejectingSsh(urls), {
+      cloneInTemporaryDirectory(rejectingSsh(urls, failure), {
         remoteUrl: CLONE_URLS.sshUrl,
-        protocol: "ssh",
+        protocol,
       }),
     );
 
