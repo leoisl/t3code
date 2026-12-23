@@ -3,8 +3,10 @@ import * as NodeServices from "@effect/platform-node/NodeServices";
 import { it } from "@effect/vitest";
 import { PREVIEW_URL_MAX_LENGTH, type PreviewEvent, ThreadId } from "@t3tools/contracts";
 import * as Effect from "effect/Effect";
+import * as Fiber from "effect/Fiber";
 import * as Layer from "effect/Layer";
 import * as PubSub from "effect/PubSub";
+import * as Stream from "effect/Stream";
 import { expect } from "vite-plus/test";
 
 import * as ServerConfig from "../config.ts";
@@ -71,6 +73,40 @@ it.layer(layer)("PreviewManager", (it) => {
       expect(error).toMatchObject({ _tag: "PreviewInvalidUrlError", reason: "too-long" });
       expect(yield* collector.drain).toHaveLength(0);
       expect((yield* manager.list({ threadId })).sessions).toHaveLength(0);
+    }),
+  );
+
+  it.effect("cuts long addresses for clients without longPreviewUrls", () =>
+    Effect.gen(function* () {
+      const threadId = freshThreadId();
+      const manager = PreviewManager.previewManagerForClient(
+        yield* PreviewManager.PreviewManager,
+        false,
+      );
+      const url = "http://localhost:5173/?q=".padEnd(3_000, "a");
+      const cut = url.slice(0, 2_048);
+      const events = yield* manager.events.pipe(
+        Stream.take(2),
+        Stream.runCollect,
+        Effect.forkChild({ startImmediately: true }),
+      );
+
+      const opened = yield* manager.open({ threadId, url });
+      yield* manager.reportStatus({
+        threadId,
+        tabId: opened.tabId,
+        navStatus: { _tag: "LoadFailed", url, title: "", code: -2, description: "Failed" },
+        canGoBack: false,
+        canGoForward: false,
+      });
+
+      expect(opened.navStatus).toMatchObject({ url: cut });
+      const listed = yield* manager.list({ threadId });
+      expect(listed.sessions[0]?.navStatus).toMatchObject({ url: cut });
+      expect(yield* Fiber.join(events)).toMatchObject([
+        { type: "opened", snapshot: { navStatus: { url: cut } } },
+        { type: "failed", url: cut },
+      ]);
     }),
   );
 
