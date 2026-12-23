@@ -94,8 +94,8 @@ export function PreviewChromeRow({
   const submit = (event?: FormEvent | KeyboardEvent) => {
     event?.preventDefault();
     const next = addressText.trim();
-    setEdit(null);
     if (next.length === 0) return;
+    setEdit(null);
     onSubmit(next);
     inputRef.current?.blur();
   };
