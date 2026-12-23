@@ -659,7 +659,9 @@ export const make = Effect.gen(function* () {
 
       // Like clone, an auto-selected SSH remote switches to HTTPS when SSH is refused or cannot connect;
       // otherwise the remote keeps failing every later fetch and push.
-      const canSwitchToHttps = input.protocol !== "ssh" && remoteUrl === urls.sshUrl;
+      // Hosts without SSH report their HTTPS address as both.
+      const canSwitchToHttps =
+        input.protocol !== "ssh" && remoteUrl === urls.sshUrl && urls.url !== urls.sshUrl;
       const pushed = yield* push(remoteUrl).pipe(
         Effect.catchIf(
           (error) => canSwitchToHttps && isSshUnusable(error),
