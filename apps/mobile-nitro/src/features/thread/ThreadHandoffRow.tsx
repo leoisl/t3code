@@ -253,6 +253,7 @@ export function ThreadHandoffDivider(props: {
     const agentId = instanceConfig?.source === "local" ? undefined : instanceConfig?.agentId;
     return {
       ...provider,
+      displayName: resolveProviderInstanceDisplayName(provider, config?.providers),
       driverKind: provider.driver,
       accentColor: normalizeProviderAccentColor(provider.accentColor),
       acpRegistryAgentId: typeof agentId === "string" ? agentId.trim() || undefined : undefined,

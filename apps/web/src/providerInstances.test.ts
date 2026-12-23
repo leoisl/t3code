@@ -360,6 +360,31 @@ describe("resolveProviderInstanceInitials", () => {
     ]);
   });
 
+  // regression: #34507 a set name equal to the driver label was replaced by the instance id
+  it("shows set names as they are and tells accounts that share one apart by instance id", () => {
+    const codex = (instanceId: string, displayName: string, enabled = true) =>
+      provider({
+        provider: ProviderDriverKind.make("codex"),
+        instanceId,
+        displayName,
+        enabled,
+      });
+    const labels = (providers: ReadonlyArray<ServerProvider>) => {
+      const entries = deriveProviderInstanceEntries(providers);
+      return entries.map(
+        (entry) => `${entry.displayName} ${resolveProviderInstanceInitials(entry, entries)}`,
+      );
+    };
+
+    expect(labels([codex("codex", "Codex", false), codex("codex_pool", "Codex")])).toEqual([
+      "Codex CO",
+      "Codex CO",
+    ]);
+    expect(
+      labels([codex("codex", "Codex"), codex("codex_2", "Codex"), codex("codex_work", "Work")]),
+    ).toEqual(["Codex CO", "Codex (2) C2", "Work WO"]);
+  });
+
   it("gives two groups of colliding siblings different pairs", () => {
     const entries = deriveProviderInstanceEntries([
       acpInstance("acpRegistry_job_owen", "Job Harness · Owen"),

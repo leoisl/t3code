@@ -1,4 +1,5 @@
 import {
+  defaultInstanceIdForDriver,
   PROVIDER_DISPLAY_NAMES,
   type ProviderDriverKind,
   type ServerProvider,
@@ -13,16 +14,37 @@ function humanizeSlug(slug: string): string {
     .replace(/\b\w/g, (char) => char.toUpperCase());
 }
 
-export function resolveProviderInstanceDisplayName(
-  snapshot: Pick<ServerProvider, "instanceId" | "driver" | "displayName">,
-): string {
-  // Match provider settings: the configured name wins, even when it equals the
-  // driver label, and an unnamed instance shows the driver label.
+type ProviderInstanceNameSource = Pick<ServerProvider, "instanceId" | "driver" | "displayName">;
+
+/** The name provider settings shows: the configured one, else the driver label. */
+function providerSettingsName(snapshot: ProviderInstanceNameSource): string {
   return (
     snapshot.displayName?.trim() ||
     PROVIDER_DISPLAY_NAMES[snapshot.driver] ||
     humanizeSlug(snapshot.driver)
   );
+}
+
+/**
+ * Pass the environment's `providers` wherever they are at hand: enabled accounts of one provider
+ * that share a name then read "Codex" and "Codex (pool)", from the instance id `codex_pool`.
+ */
+export function resolveProviderInstanceDisplayName(
+  snapshot: ProviderInstanceNameSource,
+  providers: ReadonlyArray<ProviderInstanceNameSource & Pick<ServerProvider, "enabled">> = [],
+): string {
+  const { driver, instanceId } = snapshot;
+  const name = providerSettingsName(snapshot);
+  if (instanceId === defaultInstanceIdForDriver(driver)) return name;
+  const isShared = providers.some(
+    (other) =>
+      other.instanceId !== instanceId &&
+      other.driver === driver &&
+      other.enabled &&
+      providerSettingsName(other) === name,
+  );
+  if (!isShared) return name;
+  return `${name} (${instanceId.startsWith(`${driver}_`) ? instanceId.slice(driver.length + 1) : instanceId})`;
 }
 
 // Stripping punctuation from "#️⃣ Work" leaves marks that cannot supply an initial.

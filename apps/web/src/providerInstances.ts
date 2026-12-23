@@ -84,7 +84,7 @@ export function deriveProviderInstanceEntries(
     return {
       instanceId,
       driverKind,
-      displayName: resolveProviderInstanceDisplayName(snapshot),
+      displayName: resolveProviderInstanceDisplayName(snapshot, providers),
       accentColor: normalizeProviderAccentColor(snapshot.accentColor),
       ...(driverKind === "acpRegistry" && snapshot.iconUrl
         ? { acpRegistryIconUrl: snapshot.iconUrl }

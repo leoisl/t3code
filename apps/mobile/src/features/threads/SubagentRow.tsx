@@ -139,7 +139,8 @@ export interface SubagentProviderLookup {
 }
 
 function normalizeServerProviders(config: ServerConfig | null | undefined) {
-  return (config?.providers ?? []).map((candidate) => {
+  const providers = config?.providers ?? [];
+  return providers.map((candidate) => {
     const rawConfig = config?.settings.providerInstances[candidate.instanceId]?.config;
     const instanceConfig =
       rawConfig !== null && typeof rawConfig === "object"
@@ -148,6 +149,7 @@ function normalizeServerProviders(config: ServerConfig | null | undefined) {
     const agentId = instanceConfig?.source === "local" ? undefined : instanceConfig?.agentId;
     return {
       ...candidate,
+      displayName: resolveProviderInstanceDisplayName(candidate, providers),
       driverKind: candidate.driver,
       accentColor: normalizeProviderAccentColor(candidate.accentColor),
       acpRegistryAgentId: typeof agentId === "string" ? agentId.trim() || undefined : undefined,

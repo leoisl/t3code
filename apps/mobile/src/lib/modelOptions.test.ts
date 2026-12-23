@@ -134,7 +134,7 @@ describe("mobile model options", () => {
     } as unknown as ServerConfig;
     const groups = groupByProvider(buildModelOptions(config, null, undefined, null));
 
-    expect(groups.map((group) => group.providerLabel)).toEqual(["Antigravity", "Antigravity 2"]);
+    expect(groups.map((group) => group.providerLabel)).toEqual(["Antigravity", "Antigravity (2)"]);
     expect(groups.map((group) => group.models[0]?.providerBadge?.showBadge)).toEqual([true, true]);
   });
 
