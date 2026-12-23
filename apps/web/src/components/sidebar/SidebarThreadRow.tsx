@@ -18,6 +18,7 @@ import { CSS } from "@dnd-kit/utilities";
 import {
   canSnooze,
   hasQueuedTurnStart,
+  isIndefiniteSnooze,
   QUEUED_TURN_START_GRACE_MS,
 } from "@t3tools/client-runtime/state/thread-settled";
 import {
@@ -85,7 +86,9 @@ import { useUiStateStore } from "../../uiStateStore";
 import { useThreadSelectionStore } from "../../threadSelectionStore";
 import { useNowMinute } from "../../hooks/useNowMinute";
 import { vcsEnvironment, vcsBranchRevalidation } from "../../state/vcs";
+import { useQuietThreadShellSelector } from "../../state/entities";
 import { useEnvironmentQuery } from "../../state/query";
+import { settleWaitsAtom } from "../../state/settleWaits";
 import { threadEnvironment } from "../../state/threads";
 import {
   readEnvironmentScope,
@@ -215,10 +218,28 @@ export function RelativeTimeLabel(props: { timestamp: string | null }) {
     : formatCompactRelativeTime(props.timestamp, m, Date.parse(`${nowMinute}:00.000Z`));
 }
 
-export function SnoozeWakeLabel(props: { snoozedUntil: string }) {
+export function SnoozeWakeLabel(props: { snoozedUntil: string; thread: SidebarThreadSummary }) {
   const nowMinute = useNowMinute();
   const m = useMessages();
-  return snoozeWakeLabel(props.snoozedUntil, { now: `${nowMinute}:00.000Z` }, m);
+  const { environmentId, id } = props.thread;
+  const wait = useAtomValue(settleWaitsAtom)[scopedThreadKey(scopeThreadRef(environmentId, id))];
+  const liveTitle = useQuietThreadShellSelector(wait?.blocker ?? null, (shell) => shell?.title);
+  if (!wait || !isIndefiniteSnooze(props.snoozedUntil)) {
+    return snoozeWakeLabel(props.snoozedUntil, { now: `${nowMinute}:00.000Z` }, m);
+  }
+  const title = liveTitle ?? wait.blockerTitleSnapshot;
+  const blocker = (
+    <bdi dir={textDirection(title)} className="truncate">
+      {title}
+    </bdi>
+  );
+  return (
+    <span className="flex min-w-0 overflow-hidden whitespace-pre">
+      <T context="a snoozed thread wakes once the named thread settles">
+        Until <Var>{blocker}</Var>
+      </T>
+    </span>
+  );
 }
 
 export function JumpHintBadge(props: { label: string }) {
@@ -361,6 +382,8 @@ function SidebarThreadTooltip({
     .filter((instanceId) => instanceId !== modelInstanceId)
     .map((instanceId) => providerEntryByInstanceId.get(instanceId)?.displayName ?? instanceId);
   const supportsMultiplePullRequests = useSupportsMultiplePullRequests(thread.environmentId);
+  const threadKey = scopedThreadKey(scopeThreadRef(thread.environmentId, thread.id));
+  const waits = useAtomValue(settleWaitsAtom)[threadKey] !== undefined;
   const gt = useGT();
   const m = useMessages();
   return (
@@ -415,6 +438,15 @@ function SidebarThreadTooltip({
           <div className="flex min-w-0 items-center gap-2">
             <GitBranchIcon className="size-3 shrink-0 stroke-muted-foreground" />
             <MiddleTruncate value={thread.branch} className="flex" />
+          </div>
+        ) : null}
+        {waits && thread.snoozedUntil ? (
+          <div className="flex min-w-0 items-start gap-2 text-foreground/75 [&_bdi]:whitespace-normal">
+            <AlarmClockIcon
+              aria-hidden
+              className="mt-0.5 size-3 shrink-0 stroke-muted-foreground"
+            />
+            <SnoozeWakeLabel snoozedUntil={thread.snoozedUntil} thread={thread} />
           </div>
         ) : null}
         {worktreePath ? (
@@ -2023,21 +2055,26 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
             ) : (
               <span
                 className={cn(
-                  "relative flex h-6 shrink-0 items-center justify-end",
+                  "relative flex h-6 min-w-0 shrink-0 items-center justify-end",
                   outline ? "-ml-2.5 *:not-empty:ml-2.5" : "ml-auto min-w-8",
+                  props.snoozedUntil !== null && "max-w-1/2 shrink",
                   props.sweepAction !== null && "hidden",
                   jumpHintLabel && JUMP_HINT_SLOT_CLASS_NAME,
                 )}
               >
                 <span
                   className={cn(
-                    "inline-flex justify-end tabular-nums text-secondary-label transition-opacity",
+                    "inline-flex min-w-0 justify-end tabular-nums text-secondary-label transition-opacity",
                     hoverControlRenders && "group-any-hover/sidebar-row:opacity-0",
                     // Snooze and Settle are wider than the time, so they take its place instead of
                     // covering the title. Hidden, it must not take their clicks.
                     hoverControlRenders &&
                       ((variantAction === "settle" && showSnoozeButton) || outline) &&
                       "group-any-hover/sidebar-row:pointer-events-none group-any-hover/sidebar-row:absolute group-any-hover/sidebar-row:right-0",
+                    // A thread's name is too wide to fade out over the title.
+                    hoverControlRenders &&
+                      variantAction === "unsnooze" &&
+                      "group-any-hover/sidebar-row:hidden",
                     // The open menu takes the row's hover, so it holds the label where hover put it.
                     snoozeMenuOpen && "pointer-events-none absolute right-0 opacity-0",
                   )}
@@ -2047,10 +2084,10 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
                       <PendingSyncLabel />
                     </span>
                   ) : variantAction === "unsnooze" && props.snoozedUntil !== null ? (
-                    <span className="inline-flex items-center gap-1 text-xs text-info-foreground tabular-nums">
+                    <span className="inline-flex min-w-0 items-center gap-1 whitespace-nowrap text-xs text-info-foreground tabular-nums">
                       {/* The clock tells a wake time from an age at a glance. */}
-                      <AlarmClockIcon aria-hidden className="size-3" />
-                      <SnoozeWakeLabel snoozedUntil={props.snoozedUntil} />
+                      <AlarmClockIcon aria-hidden className="size-3 shrink-0" />
+                      <SnoozeWakeLabel snoozedUntil={props.snoozedUntil} thread={thread} />
                     </span>
                   ) : (inFolder || isWokeStatus) && topStatus ? (
                     // Folder rows have no status line, so the status takes the time slot.

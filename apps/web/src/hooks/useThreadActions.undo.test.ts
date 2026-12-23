@@ -1,9 +1,12 @@
 import { EnvironmentId, ThreadId } from "@t3tools/contracts";
+import { INDEFINITE_SNOOZE_UNTIL } from "@t3tools/contracts/settings";
+import { scopedThreadKey } from "@t3tools/client-runtime/environment";
 import * as Cause from "effect/Cause";
 import { AsyncResult } from "effect/reactivity";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
 
 import { useThreadActions } from "./useThreadActions";
+import { readSettleWaits, saveSettleWait } from "../state/settleWaits";
 import { threadEnvironment } from "../state/threads";
 import { toastManager } from "../components/ui/toast";
 import { useThreadUndoNotice } from "./showThreadUndoNotice";
@@ -131,7 +134,7 @@ function currentUndo() {
 beforeEach(() => {
   vi.useFakeTimers();
   for (const command of Object.values(commands)) {
-    command.mockReset().mockResolvedValue({ _tag: "Success", value: undefined });
+    command.mockReset().mockResolvedValue({ _tag: "Success", value: { sequence: 1 } });
   }
   router.navigate.mockClear();
   router.state.location.href = "/";
@@ -336,5 +339,68 @@ describe("Undo of a snooze that replaced an earlier wake time", () => {
       input: { threadId: target.threadId, reason: "user" },
     });
     expect(add).not.toHaveBeenCalled();
+  });
+});
+
+describe("Undo with a wait for another thread to settle", () => {
+  const waitFor = (id: string) => ({
+    blocker: { ...target, threadId: ThreadId.make(id) },
+    blockerTitleSnapshot: id,
+  });
+  const stored = (id: string, sequence: number) => ({
+    [scopedThreadKey(target)]: { ...waitFor(id), sequence },
+  });
+
+  beforeEach(() => {
+    threadShell.snoozedUntil = INDEFINITE_SNOOZE_UNTIL;
+    commands.snooze
+      .mockResolvedValueOnce({ _tag: "Success", value: { sequence: 7 } })
+      .mockResolvedValueOnce({ _tag: "Success", value: { sequence: 9 } });
+    saveSettleWait(target, undefined);
+  });
+
+  it("goes back to the wait that a reschedule replaced", async () => {
+    saveSettleWait(target, { ...waitFor("earlier"), sequence: 1 });
+    await useThreadActions().snoozeThread(target, INDEFINITE_SNOOZE_UNTIL, {
+      wait: waitFor("later"),
+    });
+    expect(readSettleWaits()).toEqual(stored("later", 7));
+    await currentUndo()();
+    expect(readSettleWaits()).toEqual(stored("earlier", 9));
+  });
+
+  it("goes back to an indefinite snooze that waited for nothing", async () => {
+    await useThreadActions().snoozeThread(target, INDEFINITE_SNOOZE_UNTIL, {
+      wait: waitFor("later"),
+    });
+    await currentUndo()();
+    expect(readSettleWaits()).toEqual({});
+  });
+
+  it("clears the wait on a plain snooze, and Undo brings it back", async () => {
+    saveSettleWait(target, { ...waitFor("earlier"), sequence: 1 });
+    await useThreadActions().snoozeThread(target, INDEFINITE_SNOOZE_UNTIL);
+    expect(readSettleWaits()).toEqual({});
+    await currentUndo()();
+    expect(readSettleWaits()).toEqual(stored("earlier", 9));
+  });
+
+  it("waits again when archiving the snoozed thread is undone", async () => {
+    commands.unarchive.mockResolvedValue({ _tag: "Success", value: { sequence: 7 } });
+    saveSettleWait(target, { ...waitFor("earlier"), sequence: 1 });
+    await useThreadActions().archiveThread(target);
+    // The archived row left the live list, so the watcher forgot the wait.
+    saveSettleWait(target, undefined);
+    await currentUndo()();
+    expect(readSettleWaits()).toEqual(stored("earlier", 7));
+  });
+
+  it("waits again when settling the snoozed thread is undone", async () => {
+    saveSettleWait(target, { ...waitFor("earlier"), sequence: 1 });
+    await useThreadActions().settleThread(target);
+    // Settling ended the snooze, so the watcher forgot the wait.
+    saveSettleWait(target, undefined);
+    await currentUndo()();
+    expect(readSettleWaits()).toEqual(stored("earlier", 7));
   });
 });

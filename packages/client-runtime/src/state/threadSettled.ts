@@ -1,5 +1,6 @@
 // oxlint-disable effecttsgo/global-date -- UI snooze presets use local calendar boundaries and Intl labels.
 import * as DateTime from "effect/DateTime";
+import type { ScopedThreadRef } from "@t3tools/contracts";
 import {
   DEFAULT_SNOOZE_PRESETS,
   INDEFINITE_SNOOZE_UNTIL,
@@ -222,6 +223,10 @@ export interface SnoozePreset {
   readonly label: string;
   readonly whenLabel: string;
   readonly snoozedUntil: string;
+  /** The snooze also ends once this thread settles. */
+  readonly wait?:
+    | { readonly blocker: ScopedThreadRef; readonly blockerTitleSnapshot: string }
+    | undefined;
 }
 
 export interface SnoozePresetOptions {
