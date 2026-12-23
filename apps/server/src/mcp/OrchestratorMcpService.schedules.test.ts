@@ -142,24 +142,38 @@ const boundTask = Effect.gen(function* () {
 it.effect.each([
   { name: "drops the old project's thread", bindToCurrentThread: undefined },
   { name: "can bind the caller's thread there", bindToCurrentThread: true },
-])("moving a task to another project $name and keeps its state", ({ bindToCurrentThread }) =>
-  Effect.gen(function* () {
-    const { schedules, id, before } = yield* boundTask;
-    const mcp = yield* Mcp.OrchestratorMcpService;
-    yield* mcp.updateScheduledTask(threadCaller(destinationThread), {
-      scheduledTaskId: id,
-      projectId: destinationProject,
-      bindToCurrentThread,
-    });
-    expect((yield* schedules.list()).tasks[0]).toEqual({
-      ...before,
-      projectId: destinationProject,
-      threadId: bindToCurrentThread ? destinationThread : null,
-      workspaceStrategy: bindToCurrentThread
-        ? { type: "root" }
-        : { type: "worktree", baseRef: "origin/develop", startFromOrigin: true },
-    });
-  }).pipe(Effect.provide(layerTwoProjects)),
+  {
+    name: "resolves an unbound worktree again",
+    bindToCurrentThread: undefined,
+    unbound: true,
+  },
+])(
+  "moving a task to another project $name and keeps its state",
+  ({ bindToCurrentThread, unbound }) =>
+    Effect.gen(function* () {
+      const { schedules, id, before: bound } = yield* boundTask;
+      const sql = yield* SqlClient.SqlClient;
+      if (unbound) {
+        yield* sql`UPDATE scheduled_tasks SET thread_id = NULL, thread_mode = 'new_thread',
+        workspace_strategy_json = '{"type":"worktree","baseRef":"origin/main","startFromOrigin":true}'
+        WHERE task_id = ${id}`;
+      }
+      const before = unbound ? (yield* schedules.list()).tasks[0]! : bound;
+      const mcp = yield* Mcp.OrchestratorMcpService;
+      yield* mcp.updateScheduledTask(threadCaller(destinationThread), {
+        scheduledTaskId: id,
+        projectId: destinationProject,
+        bindToCurrentThread,
+      });
+      expect((yield* schedules.list()).tasks[0]).toEqual({
+        ...before,
+        projectId: destinationProject,
+        threadId: bindToCurrentThread ? destinationThread : null,
+        workspaceStrategy: bindToCurrentThread
+          ? { type: "root" }
+          : { type: "worktree", baseRef: "origin/develop", startFromOrigin: true },
+      });
+    }).pipe(Effect.provide(layerTwoProjects)),
 );
 
 it.effect("an update without projectId keeps the task's project and thread", () =>
