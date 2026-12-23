@@ -82,12 +82,19 @@ export function PreviewChromeRow({
   leadingActions,
 }: Props) {
   const gt = useGT();
-  const [draft, setDraft] = useState(url);
-  const [inputFocused, setInputFocused] = useState(false);
+  const [edit, setEdit] = useState<{ text: string; url: string } | null>(null);
+  // The URL shown since focus: a redirect must not replace text the user has selected.
+  const [focusedUrl, setFocusedUrl] = useState<string | null>(null);
+  const inputFocused = focusedUrl !== null;
+
+  // A navigation discards typed text, unless the user is still typing it.
+  if (edit !== null && edit.url !== url) setEdit(inputFocused ? { ...edit, url } : null);
+  const addressText = edit?.text ?? focusedUrl ?? url;
 
   const submit = (event?: FormEvent | KeyboardEvent) => {
     event?.preventDefault();
-    const next = draft.trim();
+    const next = addressText.trim();
+    setEdit(null);
     if (next.length === 0) return;
     onSubmit(next);
     inputRef.current?.blur();
@@ -164,15 +171,15 @@ export function PreviewChromeRow({
               render={
                 <InputGroupInput
                   ref={inputRef}
-                  value={inputFocused ? draft : url}
-                  onChange={(event) => setDraft(event.target.value)}
+                  value={addressText}
+                  onChange={(event) => setEdit({ text: event.target.value, url })}
                   onFocus={() => {
-                    setDraft(url);
-                    setInputFocused(true);
+                    setFocusedUrl(url);
                     queueMicrotask(() => inputRef.current?.select());
                   }}
                   onBlur={() => {
-                    setInputFocused(false);
+                    setFocusedUrl(null);
+                    if (edit?.text.trim() === "") setEdit(null);
                   }}
                   onKeyDown={(event) => {
                     if (event.nativeEvent.isComposing || event.keyCode === 229) {
@@ -183,7 +190,7 @@ export function PreviewChromeRow({
                     if (event.key === "Enter") submit(event);
                     if (event.key === "Escape") {
                       event.preventDefault();
-                      setDraft(url);
+                      setEdit(null);
                       inputRef.current?.blur();
                     }
                   }}
