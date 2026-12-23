@@ -255,7 +255,10 @@ export const make = Effect.fn("cloud.server_self_update.make")(function* () {
           }),
       }).pipe(
         Effect.mapError((error) => {
-          if (error._tag === "PinnedRuntimePreflightBlockedError") {
+          if (
+            error._tag === "PinnedRuntimePreflightBlockedError" ||
+            error._tag === "PinnedRuntimeDownloadRefusedError"
+          ) {
             return failWith(error.reason, error);
           }
           if (mirror !== undefined && isUnpublishedRelease(error)) {

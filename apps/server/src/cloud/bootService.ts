@@ -38,6 +38,7 @@ import {
   pinnedRuntimePaths,
   pinnedRuntimeVersionsDir,
   type PinnedRuntimePaths,
+  type PinnedRuntimeDownloadRefusedError,
   type PinnedRuntimePreflightBlockedError,
   type PinnedRuntimeProgress,
 } from "./pinnedRuntime.ts";
@@ -845,6 +846,7 @@ export type BootServiceError =
   | BootServicePrerequisiteError
   | BootServiceUpdatePendingError
   | BootServiceDowngradeRefusedError
+  | PinnedRuntimeDownloadRefusedError
   | PinnedRuntimePreflightBlockedError;
 
 export interface BootServiceStatus {
@@ -867,6 +869,10 @@ export class BootService extends Context.Service<
       readonly allowDowngrade?: boolean;
       readonly start?: boolean;
       readonly onProgress?: (progress: PinnedRuntimeProgress) => void;
+      /** The managed policy's update mirror. It wins over the environment, which a user can set. */
+      readonly releaseBaseUrl?: string | undefined;
+      /** Why the managed policy refuses a runtime download. An installed runtime still installs. */
+      readonly downloadRefusal?: string | undefined;
     }) => Effect.Effect<BootServicePlan, BootServiceError>;
     /**
      * Only when the unit serves this base dir: the unit name is per user, so
@@ -1512,6 +1518,8 @@ export const make = Effect.fn("cloud.boot_service.make")(function* (input: {
     readonly allowDowngrade?: boolean;
     readonly start?: boolean;
     readonly onProgress?: (progress: PinnedRuntimeProgress) => void;
+    readonly releaseBaseUrl?: string | undefined;
+    readonly downloadRefusal?: string | undefined;
   }) {
     let manager = yield* requireManager;
     if (manager.kind === "systemd" && systemdUnsafeValue(plan)) {
@@ -1563,7 +1571,8 @@ export const make = Effect.fn("cloud.boot_service.make")(function* (input: {
       httpClient,
       platform,
       arch,
-      releaseBaseUrl,
+      releaseBaseUrl: options?.releaseBaseUrl ?? releaseBaseUrl,
+      downloadRefusal: options?.downloadRefusal,
       validate: (runtime) =>
         runStagedServicePreflight({
           runner,

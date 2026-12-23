@@ -289,7 +289,7 @@ const makeHarness = Effect.fn("test.make_boot_service_harness")(function* (
           Layer.succeed(HostProcess.ExecutablePath, hostExecPath),
           Layer.succeed(
             HttpClient.HttpClient,
-            HttpClient.make(() => Effect.die("no release download expected")),
+            HttpClient.make((request) => Effect.die(`unexpected release download: ${request.url}`)),
           ),
           ConfigProvider.layer(
             ConfigProvider.fromEnv({
@@ -1485,6 +1485,32 @@ it.layer(NodeServices.layer)("boot service install", (it) => {
       expect(yield* fs.readFileString(plan.unitPath)).toContain(
         `    <key>PATH</key>\n    <string>/opt/homebrew/bin:${root}/tools:/usr/bin:/usr/local/bin:/bin:/usr/sbin:/sbin</string>`,
       );
+    }),
+  );
+
+  it.effect("follows the managed policy only when the runtime has to be downloaded", () =>
+    Effect.gen(function* () {
+      const releaseBaseUrl = "https://updates.example.com/t3code";
+      const downloadRefusal = "Example Corp manages T3 Code updates.";
+      const { service, fs, statePath, runtime } = yield* makeHarness();
+
+      // The harness dies on any request, so an installed runtime contacts nothing.
+      yield* service.install({ releaseBaseUrl, downloadRefusal });
+      expect((yield* service.status).current).toBe(true);
+      yield* service.uninstall;
+      yield* fs.remove(statePath);
+      yield* fs.remove(runtime.versionDir, { recursive: true });
+
+      expect(
+        yield* service.install({ releaseBaseUrl, downloadRefusal }).pipe(Effect.flip),
+      ).toMatchObject({
+        _tag: "PinnedRuntimeDownloadRefusedError",
+        message: downloadRefusal,
+      });
+      expect(yield* fs.exists(statePath)).toBe(false);
+
+      const download = yield* service.install({ releaseBaseUrl }).pipe(Effect.exit);
+      expect(String(download)).toContain(`${releaseBaseUrl}/v1.2.3/`);
     }),
   );
 

@@ -1,5 +1,6 @@
 import * as NodeUtil from "node:util";
 
+import { cliReleaseChannelOf } from "@t3tools/shared/cliRelease";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import * as Console from "effect/Console";
 import * as Effect from "effect/Effect";
@@ -15,6 +16,8 @@ import type { PinnedRuntimeProgress } from "../cloud/pinnedRuntime.ts";
 import * as ServiceProtection from "../cloud/serviceProtection.ts";
 import { compareExactServiceVersions, SERVICE_ENV_FILE } from "../cloud/serviceProtocol.ts";
 import * as ServerConfig from "../config.ts";
+import * as ManagedPolicy from "../policy/ManagedPolicy.ts";
+import { managedUpdateMirror, managedUpdateRefusal } from "../policy/managedUpdates.ts";
 import * as ProcessRunner from "../processRunner.ts";
 import { projectLocationFlags, resolveCliAuthConfig } from "./config.ts";
 import { resolveEntryPath, resolveHostCliHint } from "./invocation.ts";
@@ -155,7 +158,12 @@ export const reconcileService = Effect.fn("cli.service.reconcile")(function* (op
       targetVersion: packageJson.version,
     });
   }
-  const plan = yield* service.install(options);
+  const { document } = yield* ManagedPolicy.ManagedPolicy;
+  const plan = yield* service.install({
+    ...options,
+    releaseBaseUrl: managedUpdateMirror(document)?.feedUrl,
+    downloadRefusal: managedUpdateRefusal(document, cliReleaseChannelOf(packageJson.version)),
+  });
   return {
     changed: true,
     previouslyInstalled: status.installed,
@@ -268,7 +276,11 @@ const serviceInstallCommand = Command.make("install", serviceReconcileFlags).pip
         const result = yield* reconcileService({
           allowDowngrade: flags.allowDowngrade,
           onProgress: progress.report,
-        }).pipe(Effect.ensuring(Effect.sync(progress.finish)));
+        }).pipe(
+          Effect.ensuring(Effect.sync(progress.finish)),
+          // Not in runServiceCommand: status, restart and uninstall must survive a broken policy.
+          Effect.provide(ManagedPolicy.layer),
+        );
         if (!result.changed) {
           yield* Console.log(
             `T3 Code service is already installed with t3@${packageJson.version} (${yield* resolveEntryPath}).`,
@@ -295,7 +307,9 @@ const serviceUpdateCommand = Command.make("update", serviceReconcileFlags).pipe(
         yield* Console.log(
           "`t3 service update` is deprecated: run `t3 update` to move to a newer release, or `t3 service install` to repair the service. Repairing now.",
         );
-        const result = yield* reconcileService({ allowDowngrade: flags.allowDowngrade });
+        const result = yield* reconcileService({ allowDowngrade: flags.allowDowngrade }).pipe(
+          Effect.provide(ManagedPolicy.layer),
+        );
         if (!result.changed) {
           yield* Console.log(
             `T3 Code service is already using t3@${packageJson.version} (${yield* resolveEntryPath}).`,

@@ -11,6 +11,7 @@ import * as Option from "effect/Option";
 import * as Schedule from "effect/Schedule";
 import * as Stream from "effect/Stream";
 import * as Semaphore from "effect/Semaphore";
+import * as CliError from "effect/cli/CliError";
 import { HttpClient, HttpClientError, HttpClientRequest, HttpClientResponse } from "effect/http";
 
 import {
@@ -113,6 +114,20 @@ export class PinnedRuntimePreflightBlockedError extends Schema.TaggedError<Pinne
   }
 }
 
+/** The managed policy refuses the download a missing runtime needs. */
+export class PinnedRuntimeDownloadRefusedError extends Schema.TaggedError<PinnedRuntimeDownloadRefusedError>()(
+  "PinnedRuntimeDownloadRefusedError",
+  { version: Schema.String, reason: Schema.String },
+) {
+  override get message(): string {
+    return this.reason;
+  }
+
+  override get [CliError.userMessage]() {
+    return this.message;
+  }
+}
+
 export type PinnedRuntimeProgress =
   | { readonly stage: "download"; readonly received: number; readonly total: number | undefined }
   | { readonly stage: "verify" | "extract" | "validate" | "cached" };
@@ -135,6 +150,8 @@ interface PinnedRuntimeInstallInput {
   readonly githubToken?: string | undefined;
   /** Reuse a cached runtime only while the release source still lists it, as a policy mirror does. */
   readonly requirePublishedRelease?: boolean;
+  /** Why the managed policy refuses a download, if it does. A cached runtime needs none. */
+  readonly downloadRefusal?: string | undefined;
   readonly onProgress?: (progress: PinnedRuntimeProgress) => void;
 }
 
@@ -604,6 +621,12 @@ const installPinnedRuntime = Effect.fn("cloud.pinned_runtime.ensure_installed")(
         ),
       );
     return paths;
+  }
+  if (input.downloadRefusal !== undefined) {
+    return yield* new PinnedRuntimeDownloadRefusedError({
+      version: input.version,
+      reason: input.downloadRefusal,
+    });
   }
   if (versionDirExists) {
     yield* fs.remove(paths.versionDir, { recursive: true, force: true }).pipe(

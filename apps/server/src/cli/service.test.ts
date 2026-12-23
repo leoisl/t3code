@@ -1,3 +1,4 @@
+import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { expect, it } from "@effect/vitest";
 import * as HostProcess from "@t3tools/shared/HostProcess";
@@ -50,7 +51,38 @@ function makeTestService(serviceStatus: BootService.BootServiceStatus) {
   return { service, installOptions, uninstalls };
 }
 
-const layerTest = Layer.mergeAll(NodeServices.layer, NetService.layer, FetchHttpClient.layer);
+const runWithPolicy = Effect.fn("test.run_with_policy")(function* (
+  command: "install" | "uninstall",
+  policy: string,
+) {
+  const fs = yield* FileSystem.FileSystem;
+  const baseDir = yield* fs.makeTempDirectoryScoped({ prefix: "t3-service-cli-test-" });
+  // Source builds read the policy from here instead of the administrator's path.
+  const policyPath = `${baseDir}/policy.json`;
+  yield* fs.writeFileString(policyPath, policy);
+  const test = makeTestService({ ...status, current: false });
+  yield* Command.runWith(serviceCommand, { version: packageJson.version })([
+    command,
+    "--base-dir",
+    baseDir,
+  ]).pipe(
+    Effect.provideService(BootService.BootService, test.service),
+    Effect.provideService(HostProcess.Environment, {}),
+    Effect.provide(
+      ConfigProvider.layer(
+        ConfigProvider.fromEnv({ env: { T3CODE_DEV_MANAGED_POLICY_PATH: policyPath } }),
+      ),
+    ),
+  );
+  return test;
+});
+
+const layerTest = Layer.mergeAll(
+  NodeServices.layer,
+  NodeCrypto.layer,
+  NetService.layer,
+  FetchHttpClient.layer,
+);
 
 it.layer(layerTest)("service commands", (it) => {
   it.effect.each(
@@ -173,6 +205,39 @@ it.layer(layerTest)("service commands", (it) => {
       );
       expect(uninstalls).toEqual(input.removed);
       expect(output).toContain(input.otherHome ? "--base-dir '/home/me/.t3'" : "Removed");
+    }),
+  );
+
+  it.effect.each([
+    {
+      label: "the update mirror",
+      updates: { mode: "auto", feedUrl: "https://updates.example.com/t3code" },
+      expected: {
+        releaseBaseUrl: "https://updates.example.com/t3code",
+        downloadRefusal: undefined,
+      },
+    },
+    {
+      label: "updates turned off",
+      updates: { mode: "off" },
+      expected: {
+        releaseBaseUrl: undefined,
+        downloadRefusal: "Example Corp manages T3 Code updates.",
+      },
+    },
+  ])("install applies $label from the managed policy", ({ updates, expected }) =>
+    Effect.gen(function* () {
+      const { installOptions } = yield* runWithPolicy(
+        "install",
+        JSON.stringify({ schemaVersion: 1, organization: "Example Corp", limits: { updates } }),
+      );
+      expect(installOptions).toMatchObject([expected]);
+    }),
+  );
+
+  it.effect("uninstall works while the managed policy is broken", () =>
+    Effect.gen(function* () {
+      expect((yield* runWithPolicy("uninstall", "{ not json")).uninstalls).toEqual([true]);
     }),
   );
 });
