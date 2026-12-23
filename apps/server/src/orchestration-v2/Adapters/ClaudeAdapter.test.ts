@@ -8908,6 +8908,17 @@ describe("ClaudeAdapter background tasks, wakes, ScheduleWakeup, Monitor, Stop &
       // A comment on the artifact wakes Claude with a turn of its own.
       yield* h.claude.emitAll([wakeTurnInit, wakeAssistant, wakeResult]);
       yield* h.awaitContinuation(1);
+      yield* h.startWakeTurn("Background task completed.", { providerTurnOrdinal: 3 });
+      yield* h.awaitTerminal(3);
+
+      // Without the ambient flag, a monitor_ws task is still work the thread waits on.
+      yield* h.startTurn("Watch the socket.", { providerTurnOrdinal: 4 });
+      yield* h.claude.emitAll([
+        F.taskStarted({ taskId: "requested-ws", taskType: "monitor_ws", description: "socket" }),
+        F.result({ result: "Watching." }),
+      ]);
+      yield* h.awaitTerminal(4);
+      assert.isTrue(yield* h.hasPendingBackgroundWork);
     }).pipe(Effect.provide(layerAdapterTest)),
   );
 
