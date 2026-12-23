@@ -127,6 +127,49 @@ const normalizeUrl = (rawUrl: string): Effect.Effect<string, PreviewInvalidUrlEr
 
 const currentIsoTimestamp = DateTime.now.pipe(Effect.map(DateTime.formatIso));
 
+// Older clients cannot decode a longer address and would lose every browser tab of the thread.
+const LEGACY_PREVIEW_URL_MAX_LENGTH = 2_048;
+
+const shortenPreviewSnapshot = (snapshot: PreviewSessionSnapshot): PreviewSessionSnapshot => {
+  const { navStatus } = snapshot;
+  if (navStatus._tag === "Idle") return snapshot;
+  const url = navStatus.url.slice(0, LEGACY_PREVIEW_URL_MAX_LENGTH);
+  return { ...snapshot, navStatus: { ...navStatus, url } };
+};
+
+const shortenPreviewEvent = (event: PreviewEvent): PreviewEvent => {
+  switch (event.type) {
+    case "closed":
+      return event;
+    case "failed":
+      return { ...event, url: event.url.slice(0, LEGACY_PREVIEW_URL_MAX_LENGTH) };
+    default:
+      return { ...event, snapshot: shortenPreviewSnapshot(event.snapshot) };
+  }
+};
+
+/** The manager as one client sees it; clients without `longPreviewUrls` get cut addresses. */
+export const previewManagerForClient = (
+  manager: PreviewManager["Service"],
+  longPreviewUrls: boolean,
+): PreviewManager["Service"] => {
+  if (longPreviewUrls) return manager;
+  return {
+    ...manager,
+    open: (input) => manager.open(input).pipe(Effect.map(shortenPreviewSnapshot)),
+    resize: (input) => manager.resize(input).pipe(Effect.map(shortenPreviewSnapshot)),
+    adjust: (input) => manager.adjust(input).pipe(Effect.map(shortenPreviewSnapshot)),
+    list: (input) =>
+      manager.list(input).pipe(
+        Effect.map((result) => ({
+          ...result,
+          sessions: result.sessions.map(shortenPreviewSnapshot),
+        })),
+      ),
+    events: manager.events.pipe(Stream.map(shortenPreviewEvent)),
+  };
+};
+
 /** @public */
 export const make = Effect.gen(function* PreviewManagerMake() {
   const random = yield* SecureRandom.SecureRandom;

@@ -145,8 +145,6 @@ import {
   EnvironmentAuthorizationError,
   ThreadId,
   type TerminalMetadataStreamEvent,
-  type PreviewEvent,
-  type PreviewSessionSnapshot,
   type PullRequestRef,
   WS_METHODS,
   WsRpcGroup,
@@ -1423,27 +1421,6 @@ function readSettingsClient(url: URL) {
     httpUsageLimitSources: capabilities.includes(HTTP_USAGE_LIMIT_SOURCES_CAPABILITY),
   };
 }
-
-// Older clients cannot decode a longer address and would lose every browser tab of the thread.
-const LEGACY_PREVIEW_URL_MAX_LENGTH = 2_048;
-
-const shortenPreviewSnapshot = (snapshot: PreviewSessionSnapshot): PreviewSessionSnapshot => {
-  const { navStatus } = snapshot;
-  if (navStatus._tag === "Idle") return snapshot;
-  const url = navStatus.url.slice(0, LEGACY_PREVIEW_URL_MAX_LENGTH);
-  return { ...snapshot, navStatus: { ...navStatus, url } };
-};
-
-const shortenPreviewEvent = (event: PreviewEvent): PreviewEvent => {
-  switch (event.type) {
-    case "closed":
-      return event;
-    case "failed":
-      return { ...event, url: event.url.slice(0, LEGACY_PREVIEW_URL_MAX_LENGTH) };
-    default:
-      return { ...event, snapshot: shortenPreviewSnapshot(event.snapshot) };
-  }
-};
 
 function shouldUseBoundedThreadSnapshot(input: {
   readonly acceptBoundedSnapshot?: boolean;
@@ -3545,10 +3522,10 @@ const layerWsRpc = (
         const review = yield* ReviewService.ReviewService;
         const vcsProvisioning = yield* VcsProvisioningService.VcsProvisioningService;
         const vcsStatusBroadcaster = yield* VcsStatusBroadcaster.VcsStatusBroadcaster;
-        const previewManager = yield* PreviewManager.PreviewManager;
-        const previewSnapshotForClient = longPreviewUrls
-          ? (snapshot: PreviewSessionSnapshot) => snapshot
-          : shortenPreviewSnapshot;
+        const previewManager = PreviewManager.previewManagerForClient(
+          yield* PreviewManager.PreviewManager,
+          longPreviewUrls,
+        );
         const portDiscovery = yield* PortScanner.PortDiscovery;
         const providerRegistry = yield* ProviderRegistry.ProviderRegistry;
         const providerInstances = yield* ProviderInstanceRegistry.ProviderInstanceRegistry;
@@ -5094,27 +5071,15 @@ const layerWsRpc = (
               .pipe(Effect.tap(() => refreshStatusForCwd(input.cwd))),
           [WS_METHODS.reviewGetBranchCommits]: (input) => review.getBranchCommits(input),
           [WS_METHODS.reviewGetDiffFileContents]: (input) => review.getDiffFileContents(input),
-          [WS_METHODS.previewOpen]: (input) =>
-            previewManager.open(input).pipe(Effect.map(previewSnapshotForClient)),
-          [WS_METHODS.previewResize]: (input) =>
-            previewManager.resize(input).pipe(Effect.map(previewSnapshotForClient)),
-          [WS_METHODS.previewAdjust]: (input) =>
-            previewManager.adjust(input).pipe(Effect.map(previewSnapshotForClient)),
+          [WS_METHODS.previewOpen]: (input) => previewManager.open(input),
+          [WS_METHODS.previewResize]: (input) => previewManager.resize(input),
+          [WS_METHODS.previewAdjust]: (input) => previewManager.adjust(input),
           [WS_METHODS.previewClose]: (input) => previewManager.close(input),
-          [WS_METHODS.previewList]: (input) =>
-            previewManager.list(input).pipe(
-              Effect.map((result) => ({
-                ...result,
-                sessions: result.sessions.map(previewSnapshotForClient),
-              })),
-            ),
+          [WS_METHODS.previewList]: (input) => previewManager.list(input),
           [WS_METHODS.previewClearProfile]: (input) => serverBrowser.clearProfile(input.profileId),
           [WS_METHODS.previewReportProfiles]: (input) => reportProfiles(input),
           [WS_METHODS.previewReportStatus]: (input) => previewManager.reportStatus(input),
-          [WS_METHODS.subscribePreviewEvents]: (_input) =>
-            longPreviewUrls
-              ? previewManager.events
-              : previewManager.events.pipe(Stream.map(shortenPreviewEvent)),
+          [WS_METHODS.subscribePreviewEvents]: (_input) => previewManager.events,
           [WS_METHODS.subscribeHtmlPreviewTheme]: ({ threadId, theme }) =>
             threadViewers.watchPreviewTheme(threadId, theme),
           [WS_METHODS.deviceConfigure]: (input) => deviceService.configure(input),
