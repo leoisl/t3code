@@ -637,7 +637,7 @@ export const make = Effect.gen(function* () {
         };
       }
 
-      const push = (pushUrl: string) =>
+      const push = (pushUrl: string, failureNote = "") =>
         git.pushCurrentBranch(input.cwd, null, { remoteName }).pipe(
           Effect.map((result) => ({ branch: result.branch, remoteUrl: pushUrl })),
           Effect.mapError(
@@ -645,12 +645,13 @@ export const make = Effect.gen(function* () {
               new SourceControlRepositoryError({
                 operation: "publishRepository",
                 provider: providerKind,
-                detail: publishPushFailureDetail({
-                  urls,
-                  remoteName,
-                  remoteUrl: pushUrl,
-                  reason: cause.reason,
-                }),
+                detail:
+                  publishPushFailureDetail({
+                    urls,
+                    remoteName,
+                    remoteUrl: pushUrl,
+                    reason: cause.reason,
+                  }) + failureNote,
                 cause,
               }),
           ),
@@ -671,7 +672,12 @@ export const make = Effect.gen(function* () {
               })
               .pipe(
                 Effect.mapError(() => sshError),
-                Effect.andThen(push(urls.url)),
+                Effect.andThen(
+                  push(
+                    urls.url,
+                    ` SSH failed first, so the remote now uses HTTPS. To switch it back, run "git remote set-url ${remoteName} ${urls.sshUrl}".`,
+                  ),
+                ),
               ),
         ),
       );

@@ -1035,8 +1035,9 @@ function fetchFailureDetail(stderr: string): string | undefined {
     return "Git could not authenticate with the remote. Check Git credentials or SSH access on the server, then retry.";
   }
   if (
+    SSH_CONNECTION_FAILURE_PATTERN.test(stderr) ||
     lines.some((line) =>
-      /^(?:(?:fatal: |ssh: )?Could not resolve host(?:name)?\b|fatal: unable to access .+: (?:Could not resolve host|Failed to connect)\b|ssh: connect to host \S+ port \d+: (?:Connection timed out|Connection refused|Network is unreachable)\b)/i.test(
+      /^(?:(?:fatal: )?Could not resolve host(?:name)?\b|fatal: unable to access .+: (?:Could not resolve host|Failed to connect)\b)/i.test(
         line,
       ),
     )
@@ -7032,7 +7033,7 @@ export const makeGitVcsDriverCore = Effect.fn("makeGitVcsDriverCore")(function* 
       const reason = classifyGitFailure(result.stderr);
       return yield* new GitCommandError({
         ...gitCommandContext({ operation: "GitVcsDriver.pullCurrentBranch.pull", cwd, args }),
-        ...(reason === null ? {} : { reason }),
+        ...gitFailureAttributes(reason, result.stderr),
         detail: fetchFailureDetail(result.stderr) ?? "git pull failed",
         exitCode: result.exitCode,
         stdoutLength: result.stdout.length,
@@ -11572,7 +11573,7 @@ export const makeGitVcsDriverCore = Effect.fn("makeGitVcsDriverCore")(function* 
           cwd: input.cwd,
           args,
         }),
-        ...(reason === null ? {} : { reason }),
+        ...gitFailureAttributes(reason, result.stderr),
         detail: fetchFailureDetail(result.stderr) ?? gitFailureDetail(reason),
         ...(result.exitCode === null ? {} : { exitCode: result.exitCode }),
         stdoutLength: result.stdout.length,
