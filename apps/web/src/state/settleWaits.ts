@@ -42,6 +42,7 @@ export function saveSettleWait(thread: ScopedThreadRef, wait: SettleWait | undef
   else if (readSettleWaits()[key]) updateSettleWaits((waits) => omit(waits, [key]));
 }
 
+/** Only for a machine the user removes. The app itself also drops machines that come back later. */
 export function clearSettleWaitsEnvironment(environmentId: EnvironmentId): void {
   updateSettleWaits((waits) => settleWaitsWithoutEnvironment(waits, environmentId));
 }
