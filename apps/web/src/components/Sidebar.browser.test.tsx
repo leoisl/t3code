@@ -26,7 +26,7 @@ import { isMacPlatform } from "@t3tools/shared/keybindings";
 import * as AsyncResult from "effect/reactivity/AsyncResult";
 import { describe, expect, it, vi } from "vite-plus/test";
 import { page, userEvent } from "vite-plus/test/browser";
-import { useState } from "react";
+import { useState, type ReactNode } from "react";
 
 import { act, fakeTimers, render, stubGlobal } from "../../test/render";
 import { openCommandPalette } from "../commandPaletteBus";
@@ -50,6 +50,7 @@ import { useOrchestrationCommand } from "../state/use-orchestration-command";
 import { useThreadRunningTerminalIds } from "../state/terminalSessions";
 import { useTerminalUiStateStore } from "../terminalUiStateStore";
 import { useThreadSelectionStore } from "../threadSelectionStore";
+import { useSidebarProfileStore } from "../sidebarProfile";
 import { useUiStateStore } from "../uiStateStore";
 import type { Project } from "../types";
 import Sidebar from "./Sidebar";
@@ -91,7 +92,7 @@ vi.mock("../commandPaletteBus", () => ({
 }));
 vi.mock("./sidebar/SidebarChrome", () => ({
   SidebarChromeHeader: () => null,
-  SidebarChromeFooter: () => null,
+  SidebarChromeFooter: (props: { children?: ReactNode }) => props.children ?? null,
 }));
 
 function project(id: string): Project {
@@ -239,6 +240,65 @@ it("offers a way back when the environment filter hides every thread", async () 
   await screen.getByRole("button", { name: "Show all environments" }).click();
   await expect.element(screen.getByText("Thread 0").first()).toBeInTheDocument();
   expect(useUiStateStore.getState().sidebarExcludedEnvironmentIds).toEqual([]);
+});
+
+it("lists one profile's threads, and changes profile only for a click or a newly opened thread", async () => {
+  using stack = new DisposableStack();
+  const previousProfile = useSidebarProfileStore.getState().profile;
+  stack.defer(() => useSidebarProfileStore.getState().setProfile(previousProfile));
+  useSidebarProfileStore.getState().setProfile("personal");
+  const web = project("web");
+  const account = (instanceId: string) => ({
+    modelSelection: { instanceId: ProviderInstanceId.make(instanceId), model: "model" },
+    runtime: null,
+  });
+  vi.mocked(useProjects).mockReturnValue([web]);
+  // The list never updates, so nothing but the clicks and the route can change what it shows.
+  vi.mocked(useQuietThreadShells).mockReturnValue([
+    { ...threadShell(web.id, 0), ...account("claudeAgent") },
+    { ...threadShell(web.id, 1), ...account("claudeAgent_personal_claude") },
+  ]);
+  const open = (id: string) =>
+    vi.mocked(useThreadRouteTarget).mockReturnValue({
+      kind: "server",
+      threadRef: scopeThreadRef(web.environmentId, ThreadId.make(id)),
+    });
+  stack.defer(() => vi.mocked(useProjects).mockReset());
+  stack.defer(() => vi.mocked(useQuietThreadShells).mockReset());
+  stack.defer(() => vi.mocked(useThreadRouteTarget).mockReset());
+  const routeReveal = { observedKey: null, pendingKey: null };
+  const sidebar = () => (
+    <SidebarProvider>
+      <Sidebar routeReveal={routeReveal} />
+    </SidebarProvider>
+  );
+
+  // A reload can open on a thread of another profile.
+  open("thread-0");
+  await using screen = await render(sidebar());
+  const work = screen.getByText("Thread 0", { exact: true });
+  const personal = screen.getByText("Thread 1", { exact: true });
+  await expect.element(personal).toBeInTheDocument();
+  await expect.element(work).not.toBeInTheDocument();
+
+  await screen.getByRole("button", { name: /^All projects/ }).click();
+  await expect.element(work).toBeInTheDocument();
+  await expect.element(personal).toBeInTheDocument();
+  await screen.getByRole("button", { name: /^Personal/ }).click();
+  await expect.element(work).not.toBeInTheDocument();
+
+  open("thread-1");
+  await screen.rerender(sidebar());
+  open("thread-0");
+  await screen.rerender(sidebar());
+  await expect.element(work).toBeInTheDocument();
+  await expect.element(personal).not.toBeInTheDocument();
+  await vi.waitFor(() => expect(useSidebarProfileStore.getState().profile).toBe("work"));
+
+  await screen.getByRole("button", { name: /^Personal/ }).click();
+  await expect.element(personal).toBeInTheDocument();
+  await expect.element(work).not.toBeInTheDocument();
+  expect(useSidebarProfileStore.getState().profile).toBe("personal");
 });
 
 // regression: #38623 unsent drafts are listed above threads but mod+1..9 skipped them

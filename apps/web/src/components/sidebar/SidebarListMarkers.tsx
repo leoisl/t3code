@@ -115,6 +115,8 @@ export function SidebarSectionHeader(props: {
   label: string;
   /** A muted trailing count. */
   count: number;
+  /** There may be more than the count, so it reads "3+" and the section opens even at zero. */
+  partial?: boolean;
   className?: string;
   dragging?: boolean;
   isDropTarget?: boolean;
@@ -126,6 +128,7 @@ export function SidebarSectionHeader(props: {
       : props.marker === "snoozed-header"
         ? "snoozed"
         : "settled";
+  const canToggle = props.count > 0 || props.partial === true;
   return (
     <SortableSidebarMarker
       marker={props.marker}
@@ -133,12 +136,16 @@ export function SidebarSectionHeader(props: {
       className={cn("relative mx-0.5 h-8", props.className)}
     >
       <CollapsibleSectionHeader
-        data-sidebar-row={props.count > 0 ? `shelf:${shelf}` : undefined}
-        onClick={props.count > 0 ? props.toggle.onToggle : undefined}
-        expanded={props.count > 0 ? props.toggle.expanded : undefined}
+        data-sidebar-row={canToggle ? `shelf:${shelf}` : undefined}
+        onClick={canToggle ? props.toggle.onToggle : undefined}
+        expanded={canToggle ? props.toggle.expanded : undefined}
         tone={props.isDropTarget ? "accent" : props.dragging ? "emphasized" : "muted"}
-        data-testid={props.count > 0 ? `sidebar-${shelf}-shelf-toggle` : undefined}
-        accessory={<span className="font-normal tabular-nums">{props.count}</span>}
+        data-testid={canToggle ? `sidebar-${shelf}-shelf-toggle` : undefined}
+        accessory={
+          <span className="font-normal tabular-nums">
+            {props.partial ? (props.count > 0 ? `${props.count}+` : null) : props.count}
+          </span>
+        }
       >
         {props.label}
       </CollapsibleSectionHeader>

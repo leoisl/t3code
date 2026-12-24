@@ -27,6 +27,24 @@ export function resolveProviderInstanceDisplayName(
   return trimmedSnapshotName || kindLabel;
 }
 
+export type ProviderInstanceProfile = "work" | "personal";
+
+/**
+ * The sidebar profile an account belongs to: Personal when its name starts with "Personal", else
+ * Work. A removed account leaves only its id, which holds the name it was added with after the
+ * driver, as in `claudeAgent_personal_claude`.
+ */
+export function resolveProviderInstanceProfile(
+  instanceId: string,
+  displayName: string | undefined,
+): ProviderInstanceProfile {
+  const isPersonal =
+    displayName === undefined
+      ? /^(?:[^_]*_)?personal/i.test(instanceId)
+      : /^\s*personal/i.test(displayName);
+  return isPersonal ? "personal" : "work";
+}
+
 // Stripping punctuation from "#️⃣ Work" leaves marks that cannot supply an initial.
 const hasVisibleGlyph = (text: string) => /[^\p{M}\u200d]/u.test(text);
 

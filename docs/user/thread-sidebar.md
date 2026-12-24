@@ -8,6 +8,15 @@ On web and desktop, open **Projects** beside Search. If you have multiple enviro
 
 The app remembers your choices on this device. New environments appear by default. If you hide the last environment that contains your selected project, the filter switches to **All projects**. If you uncheck every environment, the app remembers the project and restores it when you select an environment that contains it.
 
+### Switch between work and personal
+
+On web and desktop, the icons above **Settings** switch the sidebar between **All projects**, **Work**, and **Personal**. A thread is personal when the name of the account that runs it starts with "Personal", and work otherwise. To move an account to the other profile, change its **Display name** in **Settings → Providers**.
+
+- Opening a thread from another profile, for example from the command palette, switches the sidebar to that profile. Reloading keeps the profile you chose.
+- A dot marks a profile with threads that are running, finished, failed, or waiting for you.
+- Choosing a profile clears the project filter.
+- A **Settled** count such as **3+** means older threads are not loaded yet. Open **Settled** to load them.
+
 ## Start a thread
 
 - **Web and desktop**: **New thread** opens the project picker when you have multiple open projects (unless the sidebar is filtered to one project). `Shift`-click to start in the current project. To reuse an existing worktree, choose **New thread in this worktree** from the branch toolbar.

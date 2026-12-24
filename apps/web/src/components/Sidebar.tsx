@@ -51,6 +51,7 @@ import {
   searchThreadList,
   THREAD_LIST_SETTLED_INITIAL_COUNT,
   THREAD_LIST_SETTLED_PAGE_COUNT,
+  filterVisibleThreadListThreads,
 } from "@t3tools/client-runtime/state/thread-list";
 import { activeSortKeys, sortSettledThreads } from "@t3tools/client-runtime/state/thread-sort";
 import {
@@ -247,6 +248,14 @@ import { pickSnoozePreset, resolveSnoozePresets, type SnoozePreset } from "./Sid
 import { deriveProviderEntriesByEnvironment } from "../providerInstances";
 import { useStableCallback } from "../hooks/useStableCallback";
 import {
+  resolveSidebarProfile,
+  resolveThreadSidebarProfile,
+  useSidebarProfileStore,
+  type SidebarProfile,
+} from "../sidebarProfile";
+import {
+  completeSidebarRouteReveal,
+  resolveSidebarRouteProfile,
   resolveSidebarRouteReveal,
   type SidebarRouteReveal,
   useActiveRowReveal,
@@ -277,6 +286,11 @@ import { onNavigationBlocked } from "../lib/navigationBlockers";
 import { restoreFocusOnThreadReenter } from "../lib/terminalFocus";
 import { SidebarThreadHeader } from "./sidebar/SidebarThreadHeader";
 import { SidebarProjectScopeMenu } from "./sidebar/SidebarProjectScopeMenu";
+import {
+  SidebarProfilePill,
+  SidebarProfileSwitcher,
+  useSidebarProfileLabel,
+} from "./sidebar/SidebarProfiles";
 import {
   composerDraftHasUserContent,
   DraftId,
@@ -544,7 +558,12 @@ function useSidebarThreads(input: {
   // Set in boring mode: the project groups to fold active threads into, in order.
   readonly folderGroups: readonly SidebarProjectSnapshot[] | null;
   // Keeps folders with no active threads, so a project the user filtered to or pinned can start one.
-  readonly keepEmptyFolders: (group: SidebarProjectSnapshot) => boolean;
+  readonly keepEmptyFolders: (
+    group: SidebarProjectSnapshot,
+    listedThreads: readonly EnvironmentThreadShell[],
+  ) => boolean;
+  /** Null lists every profile. */
+  readonly isInProfile: ((thread: EnvironmentThreadShell) => boolean) | null;
 }) {
   const {
     projectScopeKey,
@@ -558,6 +577,7 @@ function useSidebarThreads(input: {
     departingThreadKey,
     folderGroups,
     keepEmptyFolders: keepEmpty,
+    isInProfile,
   } = input;
   const shelfRouteThreadKey = routeRowThreadKey === departingThreadKey ? null : routeRowThreadKey;
   // Folders already separate the work, so boring mode has no Working shelf.
@@ -600,17 +620,22 @@ function useSidebarThreads(input: {
       ? settledTail.count
       : THREAD_LIST_SETTLED_INITIAL_COUNT;
 
-  const partition = partitionSidebarThreads({
-    threads,
-    scopedProjectKeys,
-    delegatedUnderParent,
-    serverConfigs,
-    connectedEnvironmentIds,
-    optimisticDrop,
-    workingShelfEnabled,
-    sortActiveBySend: folderGroups !== null,
-    clockKey: `${snoozeWakeClock}:${inboxReturnsVersion}`,
-  });
+  // The profile narrows the finished lists: the inbox tracker and the older settled count need
+  // every thread.
+  const partition = narrowPartitionToProfile(
+    partitionSidebarThreads({
+      threads,
+      scopedProjectKeys,
+      delegatedUnderParent,
+      serverConfigs,
+      connectedEnvironmentIds,
+      optimisticDrop,
+      workingShelfEnabled,
+      sortActiveBySend: folderGroups !== null,
+      clockKey: `${snoozeWakeClock}:${inboxReturnsVersion}`,
+    }),
+    isInProfile,
+  );
 
   const { pinnedThreads, activeThreads, workingThreads, snoozedThreads, settledThreads } =
     partition;
@@ -623,6 +648,10 @@ function useSidebarThreads(input: {
     expanded: settledShelfExpanded,
     visibleCount: settledVisibleCount,
   });
+  const unloadedSettledCount = olderSettledShelf.unloadedCount(partition.visibleThreads);
+  // The server counts older settled threads per project, not per account, so a profile cannot tell
+  // how many of them are its own.
+  const settledPartial = isInProfile !== null && unloadedSettledCount > 0;
   const shelves = deriveThreadListShelves({
     workingThreads,
     snoozedThreads,
@@ -634,10 +663,17 @@ function useSidebarThreads(input: {
     parkedRouteThreadKey: shelfRouteThreadKey,
     settledLimit: settledVisibleCount,
     isListedSettled: olderSettledShelf.isListed,
-    unloadedSettledCount: olderSettledShelf.unloadedCount(partition.visibleThreads),
+    unloadedSettledCount: settledPartial ? 0 : unloadedSettledCount,
   });
+  // Few of the older threads may be in the profile, so a step stops after this many pages instead
+  // of reading the whole history to fill the list. Show more reads on.
+  const settledSteps =
+    1 + (settledVisibleCount - THREAD_LIST_SETTLED_INITIAL_COUNT) / THREAD_LIST_SETTLED_PAGE_COUNT;
+  const hasReadStep =
+    isInProfile !== null &&
+    Math.max(0, ...olderSettledShelf.pages.values()) >= settledSteps * PROFILE_SETTLED_STEP_PAGES;
   const olderSettledFailed = useOlderSettledShelfGrowth(
-    olderSettledShelf,
+    hasReadStep ? { ...olderSettledShelf, visibleCount: 0 } : olderSettledShelf,
     shelves.listedSettledThreads,
   );
   const {
@@ -650,7 +686,9 @@ function useSidebarThreads(input: {
   const projectFolders =
     folderGroups === null
       ? null
-      : groupSidebarThreadsByProject(folderGroups, activeThreads, keepEmpty).map((folder) => {
+      : groupSidebarThreadsByProject(folderGroups, activeThreads, (group) =>
+          keepEmpty(group, partition.searchableThreads),
+        ).map((folder) => {
           const collapsed = !resolveProjectExpanded(
             projectExpandedById,
             sidebarFolderExpansionKeys(folder.group),
@@ -709,6 +747,7 @@ function useSidebarThreads(input: {
           ],
     settledVisibleCount,
     settledCount,
+    settledPartial,
     olderSettledShelf,
     olderSettledFailed,
     hiddenSettledCount,
@@ -744,6 +783,22 @@ function useSidebarThreads(input: {
     sectionByThreadKey,
     pinnedKeys: pinnedThreads.map(threadShellKey),
     activeKeys: activeThreads.map(threadShellKey),
+  };
+}
+
+function narrowPartitionToProfile(
+  partition: ReturnType<typeof partitionSidebarThreads>,
+  isInProfile: ((thread: EnvironmentThreadShell) => boolean) | null,
+) {
+  if (isInProfile === null) return partition;
+  return {
+    ...partition,
+    pinnedThreads: partition.pinnedThreads.filter(isInProfile),
+    activeThreads: partition.activeThreads.filter(isInProfile),
+    workingThreads: partition.workingThreads.filter(isInProfile),
+    snoozedThreads: partition.snoozedThreads.filter(isInProfile),
+    settledThreads: partition.settledThreads.filter(isInProfile),
+    searchableThreads: partition.searchableThreads.filter(isInProfile),
   };
 }
 
@@ -993,6 +1048,8 @@ function checkThreadOperations(
 }
 
 const SIDEBAR_DRAG_DISTANCE = 6;
+
+const PROFILE_SETTLED_STEP_PAGES = 20;
 
 // dnd-kit's 20% edge zone at full speed runs the list away while the pointer rests near the bottom.
 const SIDEBAR_AUTO_SCROLL: AutoScrollOptions = { threshold: { x: 0, y: 0.05 }, acceleration: 3 };
@@ -1285,7 +1342,53 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
         : undefined,
   });
   const projectScopeKeys = revealWidensScope ? [] : chosenProjectScopeKeys;
-  const projectScopeKey = JSON.stringify([projectScopeKeys, excludedIds]);
+  const chosenProfile = useSidebarProfileStore((store) => store.profile);
+  const setProfile = useSidebarProfileStore((store) => store.setProfile);
+  const profileOf = (thread: EnvironmentThreadShell) =>
+    resolveThreadSidebarProfile(providerEntriesByEnvironment, thread);
+  // Going to a thread the profile hides, from the palette, a link or a first send, follows it.
+  const profile: SidebarProfile =
+    chosenProfile === "all"
+      ? chosenProfile
+      : resolveSidebarRouteProfile({
+          chosenProfile,
+          profileOf,
+          reveal: routeReveal,
+          routeKey: routeRevealKey,
+          routeKeyInPlace,
+          isSearching: !showThreadList,
+          delegatedUnderParent,
+          findThread: () =>
+            threads.find((candidate) => threadShellKey(candidate) === routeRowThreadKey),
+        });
+  const profileLabel = useSidebarProfileLabel(profile);
+  const isInProfile =
+    profile === "all" ? null : (thread: EnvironmentThreadShell) => profileOf(thread) === profile;
+  const isDraftInProfile = (
+    session: { readonly environmentId: string },
+    composer: { readonly activeProvider: string | null } | null | undefined,
+  ) =>
+    profile === "all" ||
+    // A draft whose account is not picked yet could end up in either.
+    composer?.activeProvider == null ||
+    resolveSidebarProfile(
+      providerEntriesByEnvironment,
+      session.environmentId,
+      composer.activeProvider,
+    ) === profile;
+  // The profile's name covers all of its projects, so picking one also drops the project filter.
+  const selectProfile = useStableCallback((next: SidebarProfile) => {
+    completeSidebarRouteReveal(routeReveal);
+    setProfile(next);
+    setProjectScopeKeys([]);
+  });
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- writes the profile a route change followed its thread into back to the persisted profile and clears selection
+  useEffect(() => {
+    if (profile === chosenProfile) return;
+    clearSelection();
+    setProfile(profile);
+  }, [chosenProfile, clearSelection, profile, setProfile]);
+  const projectScopeKey = JSON.stringify([projectScopeKeys, excludedIds, profile]);
   const changeEnvironmentFilter = useStableCallback((next: ReadonlySet<EnvironmentId>) => {
     const keys = filterSidebarProjectScopeKeysByEnvironment({
       groups: projectGroups,
@@ -1467,6 +1570,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
     searchableThreads,
     settledVisibleCount,
     settledCount,
+    settledPartial,
     olderSettledShelf,
     olderSettledFailed,
     hiddenSettledCount,
@@ -1506,8 +1610,19 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
           [...scopeGroups, ...projectGroups.filter((project) => project.archived)]
         : scopedProjectGroups
       : null,
-    keepEmptyFolders: (group) =>
-      scopedProjectGroups.length > 0 || (group.pinned && !group.archived),
+    // A pinned project stays out of a profile that has no threads in it.
+    keepEmptyFolders: (group, profileThreads) =>
+      scopedProjectGroups.length > 0 ||
+      (group.pinned &&
+        !group.archived &&
+        (isInProfile === null ||
+          profileThreads.some((thread) =>
+            group.memberProjectRefs.some(
+              (ref) =>
+                ref.environmentId === thread.environmentId && ref.projectId === thread.projectId,
+            ),
+          ))),
+    isInProfile,
   });
 
   const setThreadGroups = useSetThreadGroups();
@@ -1665,6 +1780,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
     routeDraftIdForRows,
     draftTerminalLabels,
     excludedEnvironmentIds,
+    isDraftInProfile,
   );
   // Draft rows sit above the threads, so jumps and traversal reach them first.
   // Search hides them, so they drop out while it is open.
@@ -2480,7 +2596,9 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
     !hasProjectFolders &&
     pinnedThreads.length + activeThreads.length + workingThreads.length + snoozedThreads.length ===
       0 &&
-    (settledCount === 0 || scopedProjectGroups.length > 0);
+    ((settledCount === 0 && !settledPartial) ||
+      scopedProjectGroups.length > 0 ||
+      profile !== "all");
   const showEmptyState = useComposerDraftStore(
     (store) =>
       canShowEmptyState &&
@@ -2490,6 +2608,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
           !excludedEnvironmentIds.has(session.environmentId) &&
           (scopedProjectKeys === null ||
             scopedProjectKeys.has(`${session.environmentId}:${session.projectId}`)) &&
+          isDraftInProfile(session, store.draftsByThreadKey[draftKey]) &&
           (draftTerminalLabel(session, draftTerminalLabels) !== null ||
             composerDraftHasUserContent(store.draftsByThreadKey[draftKey])),
       ),
@@ -2529,6 +2648,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
     // Boring mode keeps a pinned open project or one the user filtered to, so it can start a thread.
     if (
       !hasProjectFolders &&
+      !settledPartial &&
       pinnedThreads.length +
         activeThreads.length +
         workingThreads.length +
@@ -3755,6 +3875,12 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
     openCommandPalette({ open: "new-thread-in" });
   };
 
+  const emptyProfileName = [
+    ...(scopedProjectGroups.length > 0
+      ? [scopedProjectGroups.map((project) => project.displayName).join(", ")]
+      : []),
+    profileLabel,
+  ].join(" · ");
   const newThreadShortcutLabel =
     shortcutLabelForCommand(keybindings, "chat.new") ??
     (canReuseCurrentProject ? shortcutLabelForCommand(keybindings, "chat.newLocal") : undefined);
@@ -3949,6 +4075,21 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                   >
                     <PlusIcon className="-mx-0.5 size-3" />
                     <T>Add project</T>
+                  </button>
+                </>
+              ) : profile !== "all" ? (
+                <>
+                  <span>
+                    {settledCount > 0 || settledPartial
+                      ? gt`No active threads in ${{ project: emptyProfileName }}`
+                      : gt`No threads in ${{ project: emptyProfileName }} yet`}
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => selectProfile("all")}
+                    className="inline-flex cursor-pointer items-center gap-1.5 rounded-md border border-sidebar-border px-2.5 py-1 text-2xs font-medium text-sidebar-muted-foreground transition-colors hover:bg-sidebar-row-hover hover:text-sidebar-foreground"
+                  >
+                    <T>Show all projects</T>
                   </button>
                 </>
               ) : scopedProjectGroups.length > 0 ? (
@@ -4412,6 +4553,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                               )}
                               label={gt({ context: "sidebar section" })`Settled`}
                               count={settledCount}
+                              partial={settledPartial}
                               dragging={from !== null}
                               isDropTarget={dragTargetSection === "settled"}
                               toggle={{
@@ -4443,7 +4585,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                     }
                     return items;
                   })()}
-                  {settledShelfExpanded && hiddenSettledCount > 0 ? (
+                  {settledShelfExpanded && (hiddenSettledCount > 0 || settledPartial) ? (
                     <li className="list-none">
                       <button
                         type="button"
@@ -4464,18 +4606,20 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                           ? gt`Loading`
                           : olderSettledFailed
                             ? gt`Could not load older threads. Retry`
-                            : gt`${plural(
-                                {
-                                  count: Math.min(
-                                    hiddenSettledCount,
-                                    THREAD_LIST_SETTLED_PAGE_COUNT,
-                                  ),
-                                },
-                                {
-                                  one: part`Show ${{ count: Math.min(hiddenSettledCount, THREAD_LIST_SETTLED_PAGE_COUNT) }} more`,
-                                  other: part`Show ${{ count: Math.min(hiddenSettledCount, THREAD_LIST_SETTLED_PAGE_COUNT) }} more`,
-                                },
-                              )}`}
+                            : settledPartial
+                              ? gt`Show more`
+                              : gt`${plural(
+                                  {
+                                    count: Math.min(
+                                      hiddenSettledCount,
+                                      THREAD_LIST_SETTLED_PAGE_COUNT,
+                                    ),
+                                  },
+                                  {
+                                    one: part`Show ${{ count: Math.min(hiddenSettledCount, THREAD_LIST_SETTLED_PAGE_COUNT) }} more`,
+                                    other: part`Show ${{ count: Math.min(hiddenSettledCount, THREAD_LIST_SETTLED_PAGE_COUNT) }} more`,
+                                  },
+                                )}`}
                       </button>
                     </li>
                   ) : null}
@@ -4485,7 +4629,18 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
           ) : null}
         </SidebarGroup>
       </SidebarContent>
-      <SidebarChromeFooter isElectron={isElectron} />
+      <SidebarProfilePill profile={profile} />
+      <SidebarChromeFooter isElectron={isElectron}>
+        <SidebarProfileSwitcher
+          selected={profile}
+          threads={filterVisibleThreadListThreads(listedThreads, { delegatedUnderParent }).filter(
+            (thread) =>
+              thread.settledOverride !== "settled" && !effectiveSnoozed(thread, { now: snoozeNow }),
+          )}
+          profileOf={profileOf}
+          onSelect={selectProfile}
+        />
+      </SidebarChromeFooter>
     </SidebarFolderDrop>
   );
 }

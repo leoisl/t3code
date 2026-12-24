@@ -16,6 +16,9 @@ export interface SidebarRouteReveal {
   pendingKey: string | null;
   // A draft's first send names its thread without navigating; the user is not looking for it.
   pendingInPlace?: boolean;
+  // The route the window opened on, as after a reload. The user went nowhere, so the sidebar keeps
+  // the profile they left it on.
+  pendingInitial?: boolean;
 }
 
 function pendingSidebarRouteReveal(
@@ -25,6 +28,7 @@ function pendingSidebarRouteReveal(
 ): string | null {
   if (routeKey === null) return null;
   if (reveal.observedKey !== routeKey) {
+    reveal.pendingInitial = reveal.observedKey === null;
     reveal.observedKey = routeKey;
     reveal.pendingKey = routeKey;
     reveal.pendingInPlace = inPlace;
@@ -32,7 +36,7 @@ function pendingSidebarRouteReveal(
   return reveal.pendingKey;
 }
 
-function completeSidebarRouteReveal(reveal: SidebarRouteReveal): void {
+export function completeSidebarRouteReveal(reveal: SidebarRouteReveal): void {
   reveal.pendingKey = null;
 }
 
@@ -131,4 +135,29 @@ export function resolveSidebarRouteReveal<T extends RevealableThread>(input: {
       0 &&
     filterVisibleThreadListThreads([thread], { delegatedUnderParent }).length === 1;
   return { pendingKey, widensScope };
+}
+
+/**
+ * The profile to list: the chosen one, unless the user just went to a thread it hides. A click on
+ * a profile completes the reveal, which React cannot see, so the choice has to be an input here.
+ * Otherwise a cached answer could take the sidebar straight back to that thread's profile.
+ */
+export function resolveSidebarRouteProfile<T extends RevealableThread, Profile>(input: {
+  readonly chosenProfile: Profile;
+  readonly profileOf: (thread: T) => Profile;
+  readonly reveal: SidebarRouteReveal;
+  readonly routeKey: string | null;
+  readonly routeKeyInPlace: boolean;
+  readonly isSearching: boolean;
+  readonly delegatedUnderParent: ReadonlySet<string>;
+  readonly findThread: () => T | undefined;
+}): Profile {
+  const { chosenProfile, reveal, delegatedUnderParent } = input;
+  const pendingKey = pendingSidebarRouteReveal(reveal, input.routeKey, input.routeKeyInPlace);
+  if (pendingKey === null || reveal.pendingInitial || input.isSearching) return chosenProfile;
+  const thread = input.findThread();
+  return thread !== undefined &&
+    filterVisibleThreadListThreads([thread], { delegatedUnderParent }).length === 1
+    ? input.profileOf(thread)
+    : chosenProfile;
 }
