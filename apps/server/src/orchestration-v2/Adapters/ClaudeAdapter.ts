@@ -4765,6 +4765,18 @@ function claudeTaskTypeFromSdkMessage(message: SDKMessage): string | null {
   return typeof taskType === "string" ? taskType : null;
 }
 
+// Claude's live-updates watcher, armed when an Artifact is published, runs until the session ends.
+// It is neither a subagent nor work the thread waits on. Other ambient tasks, such as forked
+// skills, can be subagents.
+function isClaudeArtifactWatcherStarted(message: SDKMessage): boolean {
+  return (
+    message.type === "system" &&
+    message.subtype === "task_started" &&
+    message.ambient === true &&
+    message.task_type === "monitor_ws"
+  );
+}
+
 function isClaudeNonSubagentTask(message: SDKMessage): boolean {
   return isClaudeOpaqueBackgroundTaskType(claudeTaskTypeFromSdkMessage(message));
 }
@@ -7567,6 +7579,7 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
         const backgroundedSubagentTaskIds = yield* Ref.make<ReadonlySet<string>>(new Set());
         // Nested subagent completions notify their owner and never wake the root.
         const nestedSubagentTaskIds = yield* Ref.make<ReadonlySet<string>>(new Set());
+        const artifactWatcherTaskIds = yield* Ref.make<ReadonlySet<string>>(new Set());
         const isNestedSubagentTask = (taskId: string) =>
           Ref.get(nestedSubagentTaskIds).pipe(Effect.map((ids) => ids.has(taskId)));
         const recordWakeReport = (
@@ -13208,6 +13221,18 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
               },
             });
             return;
+          }
+          if (message.type === "system" && "task_id" in message) {
+            const taskId = message.task_id;
+            if (typeof taskId === "string") {
+              if (isClaudeArtifactWatcherStarted(message)) {
+                yield* Ref.update(artifactWatcherTaskIds, (current) =>
+                  current.has(taskId) ? current : new Set(current).add(taskId),
+                );
+              }
+              // Frames after task_started name only the task and can arrive in a later turn.
+              if ((yield* Ref.get(artifactWatcherTaskIds)).has(taskId)) return;
+            }
           }
           // Track before routing: idle-wake Monitors report tasks before replaying their tool calls.
           yield* trackClaudeMonitorCalls(message);
