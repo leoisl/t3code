@@ -388,17 +388,22 @@ export function buildSidebarThreadMenuItems(
       : []),
     ...(state.supports.snooze
       ? [
-          state.isSnoozed
-            ? {
-                id: "unsnooze" as const,
-                label: resolve(msg({ context: "verb, wake a snoozed thread" })`Wake`),
-              }
-            : {
-                id: "snooze" as const,
-                label: resolve(msg({ context: "verb, snooze the thread" })`Snooze`),
-                disabled: !state.canSnoozeNow,
-                children: snoozeChildren(state.snoozePresets, resolve),
-              },
+          ...(state.isSnoozed
+            ? [
+                {
+                  id: "unsnooze" as const,
+                  label: resolve(msg({ context: "verb, wake a snoozed thread" })`Wake`),
+                },
+              ]
+            : []),
+          {
+            id: "snooze" as const,
+            label: state.isSnoozed
+              ? resolve(msg("Reschedule"))
+              : resolve(msg({ context: "verb, snooze the thread" })`Snooze`),
+            disabled: !state.canSnoozeNow,
+            children: snoozeChildren(state.snoozePresets, resolve),
+          },
         ]
       : []),
     ...(state.supports.settlement
@@ -591,15 +596,18 @@ export function buildThreadActionMenuItems(
       : []),
     ...(state.supports.snooze
       ? [
-          state.isSnoozed
-            ? { id: "unsnooze" as const, label: resolve(msg("Wake thread")), icon: "clock" }
-            : {
-                id: "snooze" as const,
-                label: resolve(msg({ context: "verb, snooze the thread" })`Snooze`),
-                icon: "clock",
-                disabled: !state.canSnoozeNow,
-                children: snoozeChildren(state.snoozePresets, resolve),
-              },
+          ...(state.isSnoozed
+            ? [{ id: "unsnooze" as const, label: resolve(msg("Wake thread")), icon: "bell-ring" }]
+            : []),
+          {
+            id: "snooze" as const,
+            label: state.isSnoozed
+              ? resolve(msg("Reschedule"))
+              : resolve(msg({ context: "verb, snooze the thread" })`Snooze`),
+            icon: "clock",
+            disabled: !state.canSnoozeNow,
+            children: snoozeChildren(state.snoozePresets, resolve),
+          },
         ]
       : []),
     ...(state.grouped !== undefined

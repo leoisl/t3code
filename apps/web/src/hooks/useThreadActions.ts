@@ -1176,7 +1176,11 @@ export function useThreadActions() {
     });
   };
 
-  const snoozeThread = async (target: ScopedThreadRef, snoozedUntil: string) => {
+  const snoozeThread = async (
+    target: ScopedThreadRef,
+    snoozedUntil: string,
+    opts: { bulk?: boolean } = {},
+  ) => {
     if (!readEnvironmentServerConfigLoaded(target.environmentId)) {
       return AsyncResult.failure(
         Cause.fail(
@@ -1210,13 +1214,13 @@ export function useThreadActions() {
       return result;
     }
     showThreadUndoNotice({
-      action: "Snoozed",
+      // A batch can mix snoozed and awake threads; one label keeps it one notice with one Undo.
+      action: !opts.bulk && ThreadUndo.isReschedule(undoPlan) ? "Rescheduled" : "Snoozed",
       claim: action,
       undo: () => runUndoPlan(target, undoPlan),
-      failureTitle:
-        undoPlan[0].action === "snooze"
-          ? msg("Failed to undo snooze")
-          : msg("Failed to wake thread"),
+      failureTitle: ThreadUndo.isReschedule(undoPlan)
+        ? msg("Failed to undo snooze")
+        : msg("Failed to wake thread"),
     });
     return result;
   };
