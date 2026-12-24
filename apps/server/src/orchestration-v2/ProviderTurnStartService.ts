@@ -28,6 +28,7 @@ import {
   type OrchestrationV2ThreadProjection,
   type OrchestrationV2TurnItem,
 } from "@t3tools/contracts/orchestrationV2";
+import { isRuntimeModeAbove, type RuntimeMode } from "@t3tools/contracts/providerPolicy";
 import {
   classifyCodexManagedError,
   isCodexRejectedAudioInput,
@@ -71,7 +72,7 @@ import {
 import type * as TaskFolders from "../workspace/TaskFolders.ts";
 import * as DelegateLaunches from "./DelegateLaunches.ts";
 import * as EventSink from "./EventSink.ts";
-import { withMessageReferences } from "./NotificationMailbox.ts";
+import { isBufferedProviderNotification, withMessageReferences } from "./NotificationMailbox.ts";
 import {
   backgroundCompactionApplyReason,
   backgroundCompactionMatches,
@@ -1017,8 +1018,18 @@ export const layer: Layer.Layer<
       if (projection.thread.deletedAt != null || run.status !== "starting") {
         return;
       }
+      const attempt = projection.attempts.find((candidate) => candidate.id === run.activeAttemptId);
+      // A queued message never gains permissions it was not sent with, nor keeps any taken since.
+      const queuedMode = attempt?.queuedRuntimeMode;
+      const requestedMode =
+        queuedMode !== undefined && isRuntimeModeAbove(projection.thread.runtimeMode, queuedMode)
+          ? queuedMode
+          : projection.thread.runtimeMode;
       const resolvePolicy = runtimePolicy
-        .resolve({ thread: projection.thread, modelSelection: run.modelSelection })
+        .resolve({
+          thread: { ...projection.thread, runtimeMode: requestedMode },
+          modelSelection: run.modelSelection,
+        })
         .pipe(Effect.result);
       // A project can gain folders while queued. Check the actual grants before any startup
       // writes and use that same policy so a removed folder stays revoked.
@@ -1033,7 +1044,6 @@ export const layer: Layer.Layer<
       }
       captureStartingRun(run);
       const rootNode = projection.nodes.find((candidate) => candidate.id === run.rootNodeId);
-      const attempt = projection.attempts.find((candidate) => candidate.id === run.activeAttemptId);
       const providerThread = projection.providerThreads.find(
         (candidate) => candidate.id === run.providerThreadId,
       );
@@ -1554,7 +1564,26 @@ export const layer: Layer.Layer<
         });
         return;
       }
-      const resolvedRuntimePolicy = resolvedPolicy.success;
+      // A stricter queued message leaves its session below the thread's mode. The work it still
+      // runs, and a wake whose output it holds, would end with it, so the turn stays in that mode.
+      const openMode = yield* providerSessions.fixedRuntimeMode(providerSessionId);
+      let keptMode: RuntimeMode | undefined;
+      if (
+        openMode !== undefined &&
+        isRuntimeModeAbove(resolvedPolicy.success.runtimeMode, openMode)
+      ) {
+        const live = yield* providerSessions.get(providerSessionId, { touchActivity: false });
+        const pendingWork = Option.getOrUndefined(live)?.hasPendingBackgroundWork;
+        const keepsSession =
+          (message !== undefined && isBufferedProviderNotification(message)) ||
+          (pendingWork !== undefined &&
+            (yield* pendingWork.pipe(Effect.catchCause(() => Effect.succeed(true)))));
+        if (keepsSession) keptMode = openMode;
+      }
+      const resolvedRuntimePolicy = {
+        ...resolvedPolicy.success,
+        runtimeMode: keptMode ?? resolvedPolicy.success.runtimeMode,
+      };
       if (!(yield* isCurrentAttemptInStatus("starting"))) return;
       const existingSessionProjection = projection.providerSessions.find(
         (candidate) => candidate.id === providerSessionId,
@@ -3160,7 +3189,7 @@ export const layer: Layer.Layer<
         status: "running",
         startedAt: now,
         startedModes: {
-          runtimeMode: projection.thread.runtimeMode,
+          runtimeMode: keptMode ?? requestedMode,
           interactionMode: projection.thread.interactionMode,
         },
       };

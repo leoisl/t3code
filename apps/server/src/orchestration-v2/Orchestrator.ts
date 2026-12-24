@@ -3442,13 +3442,24 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
           busySessionIds.add(session.id);
         }
       }
+      const openSession = projection.providerSessions.find(
+        (session) => session.id === queuedProviderThread.providerSessionId,
+      );
+      // Running this message in its stricter mode would replace the session too.
+      const modeAwaitsWork =
+        openSession !== undefined &&
+        isRuntimeModeAbove(
+          (yield* providerSessions.fixedRuntimeMode(openSession.id)) ?? "approval-required",
+          attempt.queuedRuntimeMode,
+        ) &&
+        (yield* sessionHasBackgroundWork(openSession, projection.providerThreads));
       // Nobody waits on a queued start to refuse it. A handoff runs in its own session, so a
       // busy one stays up; a restart resumes the busy session's native thread, so wait instead.
       // A fresh run resumes nothing, so it never waits.
       if (
-        busySessionIds.size > 0 &&
         !freshContext &&
-        switchPlan?.transition.type === "restart_and_resume"
+        (modeAwaitsWork ||
+          (busySessionIds.size > 0 && switchPlan?.transition.type === "restart_and_resume"))
       ) {
         yield* Effect.logInfo(
           "Holding the queue: the replaced provider session still runs background work",
@@ -7879,6 +7890,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
     readonly askingProviderThreadId?: OrchestrationV2ConversationMessage["askingProviderThreadId"];
     readonly notification?: OrchestrationV2ConversationMessage["notification"];
     readonly forceRestart: boolean;
+    readonly queuedRuntimeMode?: RuntimeMode | undefined;
   }) {
     const targetRun = input.projection.runs.find((candidate) => candidate.id === input.targetRunId);
     if (targetRun === undefined) {
@@ -8464,6 +8476,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       status: "pending",
       startedAt: null,
       completedAt: null,
+      queuedRuntimeMode: input.queuedRuntimeMode,
     };
     const nextRootNode: OrchestrationV2ExecutionNode = {
       id: nextRootNodeId,
@@ -10003,6 +10016,10 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         status: "pending",
         startedAt: null,
         completedAt: null,
+        // Automatic deliveries continue the conversation in whatever mode it has by then.
+        ...(command.notification === undefined && delegatedCompletion === undefined
+          ? { queuedRuntimeMode: projection.thread.runtimeMode }
+          : {}),
       };
       const rootNode: OrchestrationV2ExecutionNode = {
         id: rootNodeId,
@@ -14700,6 +14717,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         ? {}
         : { idleCompaction: queuedMessage.idleCompaction }),
       forceRestart: false,
+      queuedRuntimeMode: queuedAttempt.queuedRuntimeMode,
     });
   });
 

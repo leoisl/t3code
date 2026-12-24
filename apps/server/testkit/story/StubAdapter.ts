@@ -111,6 +111,7 @@ export const make = (input: {
           threadId: session.threadId,
           providerSessionId: session.providerSessionId,
           model: session.modelSelection.model,
+          runtimeMode: session.runtimePolicy.runtimeMode,
           cwd: session.runtimePolicy.cwd,
         });
       }
@@ -249,6 +250,7 @@ export const make = (input: {
             text: turn.message.text,
             attachments: turn.message.attachments.map((attachment) => attachment.name),
             model: turn.modelSelection.model,
+            runtimeMode: turn.runtimePolicy.runtimeMode,
             cwd: turn.runtimePolicy.cwd,
             providerThreadId: turn.providerThread.id,
             raw: turn,

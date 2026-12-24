@@ -1051,7 +1051,9 @@ export const OrchestrationV2RunAttempt = Schema.Struct({
   ]),
   startedAt: Schema.NullOr(Schema.DateTimeUtc),
   completedAt: Schema.NullOr(Schema.DateTimeUtc),
-  /** The thread's modes when this attempt's turn started. A later change reaches only the next turn. */
+  /** The thread's permission mode when this message was queued. Its turn never starts above it. */
+  queuedRuntimeMode: Schema.optional(RuntimeMode),
+  /** The modes this attempt's turn started in. A later change reaches only the next turn. */
   startedModes: Schema.optional(
     Schema.Struct({ runtimeMode: RuntimeMode, interactionMode: ProviderInteractionMode }),
   ),

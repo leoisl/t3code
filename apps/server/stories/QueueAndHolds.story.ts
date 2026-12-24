@@ -1,6 +1,8 @@
 import { assert, describe, it } from "@effect/vitest";
 import { ScheduledTaskId } from "@t3tools/contracts/baseSchemas";
 import { ProviderInstanceId } from "@t3tools/contracts/providerInstance";
+import type { RuntimeMode } from "@t3tools/contracts/providerPolicy";
+import * as Effect from "effect/Effect";
 
 import { Provider, Story, Thread } from "../testkit/story/Story.ts";
 
@@ -9,6 +11,89 @@ const altModel = { instanceId: ProviderInstanceId.make("codex_alt"), model: "gpt
 const claudeModel = { instanceId: ProviderInstanceId.make("claude"), model: "claude-sonnet-4-6" };
 
 describe("Spec: Queue and Holds", () => {
+  it.effect("runs a queued message in the stricter of its own and the thread's permissions", () => {
+    let busy = false;
+    const story = Story.make({
+      name: "queue-keeps-permissions",
+      providers: {
+        codex: {
+          scriptOpenSession: true,
+          capabilities: {
+            sessions: {
+              supportsMultipleProviderThreadsPerSession: false,
+              supportsRuntimeModeSwitchInSession: false,
+            },
+          },
+          hasPendingBackgroundWork: Effect.sync(() => busy),
+        },
+      },
+    });
+    const t1 = Thread.ref("queue-keeps-permissions");
+    const setBusy = (value: boolean) =>
+      Story.projection(t1, () => {
+        busy = value;
+      });
+    const opens = (runtimeMode: RuntimeMode) => [
+      Story.call(Provider.openSession, { threadId: t1, runtimeMode }),
+      Story.succeed(Provider.openSession),
+    ];
+    const runs = (text: RegExp, runtimeMode: RuntimeMode) => [
+      Story.call(Provider.startTurn, { threadId: t1, text, runtimeMode }),
+      Story.succeed(Provider.startTurn),
+      Story.emit(Provider.turnRunning(t1)),
+      Story.projection(t1, (p) =>
+        assert.equal(
+          p.attempts.find((attempt) => attempt.status === "running")?.startedModes?.runtimeMode,
+          runtimeMode,
+        ),
+      ),
+    ];
+    return story(
+      Story.when(Thread.create(t1, { runtimeMode: "approval-required" })),
+      Story.when(Thread.send(t1, "one")),
+      ...opens("approval-required"),
+      ...runs(/one/, "approval-required"),
+      Story.when(Thread.queue(t1, "two")),
+      Story.when(Thread.interrupt(t1, { holdQueue: true })),
+      ...Story.turnInterrupts(t1),
+      Story.when(Thread.setRuntimeMode(t1, "full-access")),
+      Story.when(Thread.send(t1, "three")),
+      ...opens("full-access"),
+      ...runs(/three/, "full-access"),
+
+      // The full-access session still works in the background, so the stricter message waits.
+      setBusy(true),
+      Story.emit(Provider.turnCompleted(t1)),
+      Story.when(Thread.resumeQueue(t1)),
+      Story.runs(t1, ["interrupted", "queued:held", "completed"]),
+      setBusy(false),
+      Story.when(Thread.resumeQueue(t1)),
+      ...opens("approval-required"),
+      ...runs(/two/, "approval-required"),
+
+      // Work the stricter turn left running keeps its session; afterwards the thread's mode is back.
+      setBusy(true),
+      Story.emit(Provider.turnCompleted(t1)),
+      Story.when(Thread.send(t1, "four")),
+      ...runs(/four/, "approval-required"),
+      setBusy(false),
+      Story.emit(Provider.turnCompleted(t1)),
+      Story.when(Thread.send(t1, "five")),
+      ...opens("full-access"),
+      ...runs(/five/, "full-access"),
+
+      // Lowering the thread still reaches a message queued in Full access.
+      Story.when(Thread.queue(t1, "six")),
+      Story.when(Thread.interrupt(t1, { holdQueue: true })),
+      ...Story.turnInterrupts(t1),
+      Story.when(Thread.setRuntimeMode(t1, "approval-required")),
+      Story.when(Thread.resumeQueue(t1)),
+      ...opens("approval-required"),
+      ...runs(/six/, "approval-required"),
+      Story.emit(Provider.turnCompleted(t1)),
+    );
+  });
+
   it.effect.each(["provider_error", "usage_limit"] as const)(
     "holds a queued message after a %s failure until resumed or reset passes",
     (failureClass) => {

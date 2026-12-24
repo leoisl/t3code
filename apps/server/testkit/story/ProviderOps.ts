@@ -13,6 +13,7 @@ import type { ProviderDriverKind, ProviderInstanceId } from "@t3tools/contracts/
 import type {
   ProviderApprovalDecision,
   ProviderUserInputAnswers,
+  RuntimeMode,
 } from "@t3tools/contracts/providerPolicy";
 import * as ProviderAdapter from "@t3tools/provider-core/server/ProviderAdapter";
 
@@ -25,6 +26,7 @@ interface CallViewBase {
 interface OpenSessionCallView extends CallViewBase {
   readonly providerSessionId: ProviderSessionId;
   readonly model: string;
+  readonly runtimeMode: RuntimeMode;
   readonly cwd: string | null;
 }
 
@@ -45,6 +47,7 @@ export interface StartTurnCallView extends CallViewBase {
   readonly text: string;
   readonly attachments: ReadonlyArray<string>;
   readonly model: string;
+  readonly runtimeMode: RuntimeMode;
   readonly cwd: string | null;
   readonly providerThreadId: ProviderThreadId;
   readonly raw: ProviderAdapter.ProviderAdapterTurnInput;

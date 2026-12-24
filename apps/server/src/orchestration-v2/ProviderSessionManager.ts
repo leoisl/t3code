@@ -26,6 +26,7 @@ import {
   type OrchestrationV2TurnItem,
 } from "@t3tools/contracts/orchestrationV2";
 import { ProviderDriverKind, ProviderInstanceId } from "@t3tools/contracts/providerInstance";
+import type { RuntimeMode } from "@t3tools/contracts/providerPolicy";
 import type { ServerSettings as ServerSettingsValue } from "@t3tools/contracts/settings";
 import * as Cause from "effect/Cause";
 import * as Clock from "effect/Clock";
@@ -311,6 +312,10 @@ export interface ProviderSessionManagerV2Shape {
     ProviderSessionManagerV2Error
   >;
   readonly isLive: (providerSessionId: ProviderSessionId) => Effect.Effect<boolean>;
+  /** The mode a live session keeps until it is replaced; undefined when each turn sets its own. */
+  readonly fixedRuntimeMode: (
+    providerSessionId: ProviderSessionId,
+  ) => Effect.Effect<RuntimeMode | undefined>;
   readonly close: (
     providerSessionId: ProviderSessionId,
   ) => Effect.Effect<void, ProviderSessionManagerV2Error>;
@@ -387,6 +392,7 @@ export class ProviderSessionManagerV2 extends Context.Service<
 
 interface LiveSessionEntry {
   readonly openedCwd: string | null;
+  readonly fixedRuntimeMode: RuntimeMode | undefined;
   readonly attachedThreadIds: ReadonlySet<ThreadId>;
   readonly lastDetachedThreadId?: ThreadId;
   readonly loadedProviderThreadKeyByThread: ReadonlyMap<ThreadId, string>;
@@ -3986,9 +3992,14 @@ export const layerWithOptions = (
                 !existing.supportsMultipleProviderThreads &&
                 existing.attachedThreadIds.has(input.threadId) &&
                 existing.openedCwd !== cwd;
+              const runtimeModeChanged =
+                existing?.fixedRuntimeMode !== undefined &&
+                existing.attachedThreadIds.has(input.threadId) &&
+                existing.fixedRuntimeMode !== input.runtimePolicy.runtimeMode;
               if (
                 existing &&
                 (workspaceChanged ||
+                  runtimeModeChanged ||
                   (existing.superseded && (yield* Deferred.isDone(existing.superseded))))
               ) {
                 // Pins such as a listening dev server must not keep a new turn on a stale catalog or directory.
@@ -3997,16 +4008,17 @@ export const layerWithOptions = (
                   reason: "manual_shutdown",
                   detail: workspaceChanged
                     ? "The thread's working directory changed."
-                    : `Provider instance ${existing.runtime.instanceId} was reconfigured.`,
+                    : runtimeModeChanged
+                      ? "Runtime mode changed."
+                      : `Provider instance ${existing.runtime.instanceId} was reconfigured.`,
                   keepIfBusyOtherThan: { providerThreadIds: [], throughRunOrdinal: 0 },
                 });
                 existing = (yield* Ref.get(sessions)).get(key);
-                if (workspaceChanged && existing !== undefined) {
+                if ((workspaceChanged || runtimeModeChanged) && existing !== undefined) {
                   return yield* new ProviderSessionOpenError({
                     instanceId: target.instanceId,
                     providerSessionId: target.providerSessionId,
-                    cause:
-                      "The session is still busy in the previous working directory. Retry when the turn finishes.",
+                    cause: `The session is still busy in the previous ${workspaceChanged ? "working directory" : "runtime mode"}. Retry when the turn finishes.`,
                   });
                 }
               }
@@ -4144,11 +4156,14 @@ export const layerWithOptions = (
                 preparingCompactions,
                 readyCompactions,
               );
-              const shared =
-                runtime.providerSession.capabilities.sessions
-                  .supportsMultipleProviderThreadsPerSession;
+              const sessionCapabilities = runtime.providerSession.capabilities.sessions;
+              const shared = sessionCapabilities.supportsMultipleProviderThreadsPerSession;
               const entry: LiveSessionEntry = {
                 openedCwd: cwd,
+                fixedRuntimeMode:
+                  shared || sessionCapabilities.supportsRuntimeModeSwitchInSession
+                    ? undefined
+                    : input.runtimePolicy.runtimeMode,
                 attachedThreadIds: new Set([input.threadId]),
                 loadedProviderThreadKeyByThread: new Map(),
                 mcpCredentialIdByThread:
@@ -4236,6 +4251,10 @@ export const layerWithOptions = (
               yield* holdOpen(entry);
               return exposedRuntime;
             }),
+          ),
+        fixedRuntimeMode: (providerSessionId) =>
+          Ref.get(sessions).pipe(
+            Effect.map((current) => current.get(sessionKey(providerSessionId))?.fixedRuntimeMode),
           ),
         isLive: (providerSessionId) =>
           Ref.get(sessions).pipe(
