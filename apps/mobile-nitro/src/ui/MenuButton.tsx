@@ -1,4 +1,5 @@
 import { MenuButton, type NavigationFilter } from "app-t3uikit";
+import { Platform } from "nitro-ui-core";
 import { useCallback, useLayoutEffect, useRef } from "react";
 import { registerView, type SharedViewProps, viewPropsSetters } from "nitro-ui-renderer";
 
@@ -33,22 +34,29 @@ export type MenuItem = NavigationFilter;
 
 /**
  * A native menu over its parent's frame: lay it last inside a view drawn in JS. It opens on tap,
- * or with `onPress` set, on long press while a tap calls `onPress`.
+ * or with `onPress` set, on long press while a tap calls `onPress`. A hardware keyboard's Enter on
+ * the focused button calls `onEnter` when set; without it, Android presses and iOS does nothing.
  */
 export function MenuOverlay(props: {
   readonly items: ReadonlyArray<MenuItem>;
   readonly onSelect: (id: string) => void;
   readonly onPress?: () => void;
+  readonly onEnter?: (() => void) | undefined;
   readonly accessibilityTitle?: string;
 }) {
-  const handlers = useRef({ onSelect: props.onSelect, onPress: props.onPress });
+  const { onSelect, onPress, onEnter } = props;
+  const handlers = useRef({ onSelect, onPress, onEnter });
   useLayoutEffect(() => {
-    handlers.current = { onSelect: props.onSelect, onPress: props.onPress };
+    handlers.current = { onSelect, onPress, onEnter };
   });
   const ref = useCallback((view: MenuButton | null) => {
     if (view === null) return;
     view.setOnSelect((id) => handlers.current.onSelect(id));
-    view.setOnPress(() => handlers.current.onPress?.());
+    view.setOnPress((fromEnter) => {
+      const { onPress, onEnter } = handlers.current;
+      if (fromEnter && onEnter) onEnter();
+      else if (!fromEnter || Platform.OS === "android") onPress?.();
+    });
     return () => {
       view.setOnSelect(undefined);
       view.setOnPress(undefined);

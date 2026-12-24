@@ -103,7 +103,7 @@ import {
   folderDropTarget,
   resolveLocalFilePath,
 } from "./folderDrop";
-import { wslImagePasteReader } from "./composerFocusRedirect";
+import { pendingUserInputOptionsHaveFocus, wslImagePasteReader } from "./composerFocusRedirect";
 import { splitTransferredFiles } from "./workspaceFileDrop";
 import { createModelSelection, normalizeModelSlug } from "@t3tools/shared/model";
 import { USAGE_LIMITS_COMMAND } from "@t3tools/shared/usageLimits";
@@ -2506,7 +2506,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
     attachmentBlockReason,
     environmentUnavailable: environmentUnavailable !== null,
   });
-  const submitAfterPreparingImages = useSubmitAfterPreparingImages(
+  const { hold: submitAfterPreparingImages, isHeld: isSubmitHeld } = useSubmitAfterPreparingImages(
     attachmentTargetKey,
     submissionBlocked,
     JSON.stringify([
@@ -3919,6 +3919,14 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
       insertLocalFileFallbackPaths: insertLocalFileFallbackPathsStable,
     });
 
+  // Enter on a question's option can hold its Submit for these images. Its focus then belongs to
+  // the next question's options.
+  const focusComposerAfterIntake = () => {
+    const doc = composerFormRef.current?.ownerDocument ?? document;
+    if (isSubmitHeld() && pendingUserInputOptionsHaveFocus(doc)) return;
+    focusComposer();
+  };
+
   const addComposerAttachmentsAndFocus = (files: File[]) => {
     if (speechInput.freezesEditor) return;
     const draftKey = attachmentTargetKeyRef.current;
@@ -3926,7 +3934,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
     // switch to another chat; leave that chat's focus alone.
     void addComposerAttachments(files).then((inserted) => {
       const sameDraft = composerMountedRef.current && attachmentTargetKeyRef.current === draftKey;
-      if (!inserted && sameDraft) focusComposer();
+      if (!inserted && sameDraft) focusComposerAfterIntake();
     });
   };
 
@@ -3981,7 +3989,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
       insertedCount += 1;
     }
     // An insert focuses the editor next frame; focusing now would write the old prompt back.
-    if (insertedCount === 0) focusComposer();
+    if (insertedCount === 0) focusComposerAfterIntake();
     return insertedCount === folders.length;
   };
 
@@ -4291,7 +4299,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
           if (!appendAtEnd || inserted) return;
           const sameDraft =
             composerMountedRef.current && attachmentTargetKeyRef.current === draftKey;
-          if (sameDraft) focusComposer();
+          if (sameDraft) focusComposerAfterIntake();
         });
       }
       return { handled: true };
@@ -4615,7 +4623,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
           // Intake can finish after a switch to another chat; leave that chat's caret alone.
           const sameDraft =
             composerMountedRef.current && attachmentTargetKeyRef.current === draftKey;
-          if (!inserted && sameDraft && options?.focus !== false) focusComposer();
+          if (!inserted && sameDraft && options?.focus !== false) focusComposerAfterIntake();
           return staged > 0;
         });
       },
@@ -5121,6 +5129,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
                       questionIndex={activePendingQuestionIndex}
                       onToggleOption={onSelectActivePendingUserInputOption}
                       onAdvance={onAdvanceActivePendingUserInput}
+                      onSubmit={submitComposerStable}
                       onDismiss={onDismissActivePendingUserInput}
                     />
                   </FileLinkOpenerContext>

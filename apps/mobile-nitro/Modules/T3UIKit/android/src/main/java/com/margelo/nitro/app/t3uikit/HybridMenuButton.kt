@@ -1,5 +1,6 @@
 package com.margelo.nitro.app.t3uikit
 
+import android.view.KeyEvent
 import android.view.MotionEvent
 import android.view.ViewConfiguration
 import com.margelo.nitro.core.Callback
@@ -25,13 +26,13 @@ private constructor(
   override var opensOnLongPress: Boolean = false
 
   private var onSelectListener: Callback<(id: String) -> Unit>? = null
-  private var onPressListener: Callback<() -> Unit>? = null
+  private var onPressListener: Callback<(fromEnter: Boolean) -> Unit>? = null
 
   override fun setOnSelect(listener: Callback<(id: String) -> Unit>?) {
     onSelectListener = listener
   }
 
-  override fun setOnPress(listener: Callback<() -> Unit>?) {
+  override fun setOnPress(listener: Callback<(fromEnter: Boolean) -> Unit>?) {
     onPressListener = listener
   }
 
@@ -46,6 +47,7 @@ private constructor(
 
   private val feedback = MenuTriggerFeedback(nativeState.view)
   private var longPressed = false
+  private var enterReleased = false
 
   init {
     nativeState.bind(this)
@@ -53,9 +55,17 @@ private constructor(
     view.isClickable = true
     view.isLongClickable = true
     view.foreground = feedback.drawable
+    // Android clicks the focused view while it handles the release of Enter or Space.
+    view.setOnKeyListener { _, keyCode, event ->
+      enterReleased = event.action == KeyEvent.ACTION_UP && event.hasNoModifiers() &&
+        (keyCode == KeyEvent.KEYCODE_ENTER || keyCode == KeyEvent.KEYCODE_NUMPAD_ENTER)
+      false
+    }
     view.setOnClickListener {
+      val fromEnter = enterReleased
+      enterReleased = false
       if (opensOnLongPress) {
-        onPressListener?.callAndForget()
+        onPressListener?.callAndForget(fromEnter)
       } else {
         showPopup()
       }
@@ -72,7 +82,10 @@ private constructor(
     // JavaScript shares the main thread, so a busy app can take the release before Android's
     // long-press timer. The touch's own times still tell a hold from a tap.
     view.setOnTouchListener { _, event ->
-      if (event.actionMasked == MotionEvent.ACTION_DOWN) longPressed = false
+      if (event.actionMasked == MotionEvent.ACTION_DOWN) {
+        longPressed = false
+        enterReleased = false
+      }
       val lateHold =
         event.actionMasked == MotionEvent.ACTION_UP &&
           opensOnLongPress &&

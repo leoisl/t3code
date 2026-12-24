@@ -27,6 +27,7 @@ import { ControlPill } from "../../components/ui/ControlPill";
 import { ListSection } from "../../components/ui/ListSection";
 import { cn } from "../../lib/cn";
 import { resolveMarkdownLinkPresentation } from "../../lib/markdownLinks";
+import { answerSubmitNativeId, useAnswerSubmitOnEnter } from "../keyboard/answerSubmitKey";
 import { SelectableMarkdownText } from "../../native/SelectableMarkdownText";
 import { useOpenPullRequest } from "../../native/useOpenPullRequest";
 import { useMarkdownPreviewStyles } from "../files/FileMarkdownPreview";
@@ -138,6 +139,11 @@ export function PendingUserInputCard(props: PendingUserInputCardProps) {
   const canRespond = props.pendingUserInput.responseCapability !== "not_resumable";
   const isResponding = props.respondingUserInputId === props.pendingUserInput.requestId;
   const responseDisabled = !canRespond || isResponding;
+  const submitDisabled = !props.canOperateThread || responseDisabled || props.answers === null;
+  const submit = () => {
+    if (!submitDisabled) void props.onSubmit();
+  };
+  useAnswerSubmitOnEnter(props.pendingUserInput.requestId, submit);
   const setDirection = markdownFieldsDirection(
     props.pendingUserInput.questions.flatMap((question) => [
       question.header,
@@ -292,6 +298,11 @@ export function PendingUserInputCard(props: PendingUserInputCardProps) {
                       className={index > 0 ? "border-t border-border-subtle" : undefined}
                     >
                       <Pressable
+                        nativeID={
+                          question.multiSelect
+                            ? answerSubmitNativeId(props.pendingUserInput.requestId)
+                            : undefined
+                        }
                         accessibilityRole={question.multiSelect ? "checkbox" : "radio"}
                         accessibilityState={{ checked: selected, disabled: responseDisabled }}
                         disabled={responseDisabled}
@@ -385,8 +396,8 @@ export function PendingUserInputCard(props: PendingUserInputCardProps) {
             label={count === 1 ? gt`Submit answer` : gt`Submit answers`}
             fullWidth
             tone={props.answers ? "primary" : "secondary"}
-            disabled={!props.canOperateThread || responseDisabled || props.answers === null}
-            onPress={() => void props.onSubmit()}
+            disabled={submitDisabled}
+            onPress={submit}
           />
         </View>
         {stopButton(false)}
