@@ -11,7 +11,11 @@ import {
   scopedThreadKey,
 } from "@t3tools/client-runtime/environment";
 import { settlePromise, squashAtomCommandFailure } from "@t3tools/client-runtime/state/runtime";
-import { canSnooze, threadWokeAt } from "@t3tools/client-runtime/state/thread-settled";
+import {
+  canSnooze,
+  isIndefiniteSnooze,
+  threadWokeAt,
+} from "@t3tools/client-runtime/state/thread-settled";
 import { threadRuntimeCanArchive } from "@t3tools/client-runtime/state/models";
 import {
   AuthOrchestrationOperateScope,
@@ -79,6 +83,7 @@ import * as ThreadUndo from "@t3tools/client-runtime/state/thread-undo";
 import type { SnoozeChoice } from "../components/customSnoozeDialogStore";
 import { showThreadUndoNotice } from "./showThreadUndoNotice";
 import { readSettleWaits, readSettleWaitsFor, saveSettleWait } from "../state/settleWaits";
+import { liveShellEnvironmentIdsAtom } from "../state/shell";
 import { useAtomCommand } from "../state/use-atom-command";
 import { threadTriagePermitted, useOrchestrationCommand } from "../state/use-orchestration-command";
 import { useAtomQueryRunner } from "../state/use-atom-query-runner";
@@ -1195,10 +1200,23 @@ export function useThreadActions() {
     });
   };
 
+  const replaceSettleWait = (
+    target: ScopedThreadRef,
+    snoozedUntil: string,
+    wait: SnoozeChoice["wait"],
+    accepted: { readonly sequence: number },
+  ) => {
+    // A new time queued offline can still be dropped on reconnect, and the thread then needs its
+    // old wait. Once the server has the new time, the watcher forgets that wait by itself.
+    const live = appAtomRegistry.get(liveShellEnvironmentIdsAtom).has(target.environmentId);
+    if (!wait && !live && !isIndefiniteSnooze(snoozedUntil)) return;
+    saveSettleWait(target, wait && { ...wait, sequence: accepted.sequence });
+  };
+
   const snoozeThread = async (
     target: ScopedThreadRef,
     snoozedUntil: string,
-    opts: Pick<SnoozeChoice, "wait"> = {},
+    opts: Pick<SnoozeChoice, "wait"> & { bulk?: boolean } = {},
   ) => {
     if (!readEnvironmentServerConfigLoaded(target.environmentId)) {
       return AsyncResult.failure(
@@ -1233,15 +1251,15 @@ export function useThreadActions() {
       action.finish();
       return result;
     }
-    saveSettleWait(target, opts.wait && { ...opts.wait, sequence: result.value.sequence });
+    replaceSettleWait(target, snoozedUntil, opts.wait, result.value);
     showThreadUndoNotice({
-      action: "Snoozed",
+      // A batch can mix snoozed and awake threads; one label keeps it one notice with one Undo.
+      action: !opts.bulk && ThreadUndo.isReschedule(undoPlan) ? "Rescheduled" : "Snoozed",
       claim: action,
       undo: () => runUndoPlan(target, undoPlan, previousWait),
-      failureTitle:
-        undoPlan[0].action === "snooze"
-          ? msg("Failed to undo snooze")
-          : msg("Failed to wake thread"),
+      failureTitle: ThreadUndo.isReschedule(undoPlan)
+        ? msg("Failed to undo snooze")
+        : msg("Failed to wake thread"),
     });
     return result;
   };
@@ -1306,8 +1324,7 @@ export function useThreadActions() {
             if (result === "wake") return unsnoozeThread(target);
             if (result === "skip") return AsyncResult.success(undefined);
             if (result._tag === "Success") {
-              const { sequence } = result.value;
-              saveSettleWait(target, previousWait && { ...previousWait, sequence });
+              replaceSettleWait(target, step.snoozedUntil, previousWait, result.value);
             }
             return result;
           }

@@ -112,7 +112,7 @@ On web and desktop, set **Settings → General → Project order** to **Manual**
 
 ### Snooze options
 
-Customize presets in **Settings → Threads → Snooze options** (durations like `3 hours` or times like `9:00 PM tomorrow`), or pick **Snooze → Custom…** for an exact date/time or duration. **Snooze → Indefinitely** keeps a thread snoozed until you wake it (it still wakes early on approvals, questions, errors, or new messages). Choose **Wake thread** to bring a thread back early.
+Customize presets in **Settings → Threads → Snooze options** (durations like `3 hours` or times like `9:00 PM tomorrow`), or pick **Snooze → Custom…** for an exact date/time or duration. **Snooze → Indefinitely** keeps a thread snoozed until you wake it (it still wakes early on approvals, questions, errors, or new messages). Choose **Wake thread** to bring a thread back early. Choose **Reschedule** from a snoozed thread's menu to change its wake time.
 
 On web and desktop, pick **Snooze → Until thread settles…** to keep a thread snoozed until another thread is settled, archived, deleted, or moved to another machine. The menu lists up to 12 open threads: those in the same group first, then those in the same project. The choice is saved in the app or browser where you made it, so the thread wakes while that one is open, or the next time you open it.
 
