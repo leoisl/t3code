@@ -1,6 +1,8 @@
 import { describe, expect, it } from "vite-plus/test";
 
+import { EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
 import type { ContextMenuItem } from "@t3tools/contracts/ipc";
+import { INDEFINITE_SNOOZE_UNTIL } from "@t3tools/contracts/settings";
 
 import {
   buildSidebarThreadMenuItems,
@@ -112,6 +114,43 @@ describe("buildSidebarThreadMenuItems", () => {
       "continue-elsewhere",
       "archive",
       "delete",
+    ]);
+  });
+});
+
+describe("waiting until another thread settles", () => {
+  const until = {
+    id: "until:env:review",
+    label: "Review",
+    whenLabel: "",
+    snoozedUntil: INDEFINITE_SNOOZE_UNTIL,
+    wait: {
+      blocker: { environmentId: EnvironmentId.make("env"), threadId: ThreadId.make("review") },
+      blockerTitleSnapshot: "Review",
+    },
+  };
+
+  it.each([
+    ["thread", buildThreadActionMenuItems],
+    [
+      "sidebar",
+      (state: ThreadActionMenuState) =>
+        buildSidebarThreadMenuItems({ ...state, grouped: false, confirmsDelete: true }),
+    ],
+  ])("lists the threads to wait for under one item of the %s menu", (_, build) => {
+    const children = (presets: ThreadActionMenuState["snoozePresets"]) =>
+      build({ ...baseState, snoozePresets: presets })
+        .find((item) => item.id === "snooze")
+        ?.children?.map((item) => [item.id, item.children?.map((child) => child.label)]);
+
+    expect(children([...baseState.snoozePresets, until])).toEqual([
+      ["snooze:hour", undefined],
+      ["snooze:custom", undefined],
+      ["snooze:until", ["Review"]],
+    ]);
+    expect(children(baseState.snoozePresets)).toEqual([
+      ["snooze:hour", undefined],
+      ["snooze:custom", undefined],
     ]);
   });
 });

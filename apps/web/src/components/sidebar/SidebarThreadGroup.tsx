@@ -10,12 +10,14 @@ import {
   hasQueuedTurnStart,
   QUEUED_TURN_START_GRACE_MS,
 } from "@t3tools/client-runtime/state/thread-settled";
+import type { SettleWaits } from "@t3tools/client-runtime/state/thread-settle-waits";
 import {
   hasUnseenCompletion,
   resolveThreadListRowStatus,
   type ThreadListStatus,
 } from "@t3tools/client-runtime/state/thread-status";
 import type { TimestampFormat } from "@t3tools/contracts/settings";
+import { useAtomValue } from "@effect/atom-react";
 import { useSortable } from "@dnd-kit/sortable";
 import { CSS } from "@dnd-kit/utilities";
 import * as Schema from "effect/Schema";
@@ -23,6 +25,7 @@ import { useLayoutEffect, useState } from "react";
 import { useLocalStorage } from "../../hooks/useLocalStorage";
 import { useDeadlinePassed } from "../../hooks/useDeadline";
 import { observeResize } from "~/lib/observeResize";
+import { settleWaitsAtom } from "../../state/settleWaits";
 import { useUiStateStore } from "../../uiStateStore";
 import { pickSnoozePreset, resolveSnoozePresets, type SnoozePreset } from "../Sidebar.snooze";
 import { requestCustomSnooze } from "../customSnoozeDialogStore";
@@ -149,6 +152,7 @@ function sidebarOutlines(
   activeKey: string | null,
   settledThreads: readonly Thread[],
   loadedThreads: readonly Thread[],
+  settleWaits: SettleWaits,
 ) {
   const result = new Map<string, Outline>();
   const settledGroups = threadGroups(settledThreads);
@@ -174,7 +178,9 @@ function sidebarOutlines(
         active: activeKey !== null && keys.includes(activeKey),
         collapsed: toggled.has(collapseKey(section, groupId)) !== startsCollapsed(section),
         sharedWakeAt:
-          section === "snoozed" && members.every((t) => t.snoozedUntil === members[0]!.snoozedUntil)
+          section === "snoozed" &&
+          members.every((t) => t.snoozedUntil === members[0]!.snoozedUntil) &&
+          new Set(keys.map((key) => settleWaits[key]?.blocker.threadId)).size === 1
             ? (members[0]!.snoozedUntil ?? null)
             : null,
       };
@@ -205,6 +211,7 @@ export function useSidebarOutlines(input: {
   readonly loadedThreads: readonly Thread[];
 }) {
   const { routeKey, threadKeys } = input;
+  const settleWaits = useAtomValue(settleWaitsAtom);
   const [stored, setStored] = useLocalStorage(
     COLLAPSED_GROUPS_KEY,
     NO_COLLAPSED_GROUPS,
@@ -225,6 +232,7 @@ export function useSidebarOutlines(input: {
     routeKey,
     input.settledThreads,
     input.loadedThreads,
+    settleWaits,
   );
   return {
     /** By thread key. */
@@ -422,9 +430,9 @@ export function SidebarThreadGroup(props: {
           {group.name}
         </SharedTooltipTrigger>
         {sharedWake ? (
-          <span className="flex shrink-0 items-center gap-1 text-xs font-normal text-info-foreground">
-            <ClockIcon className="size-3" />
-            <SnoozeWakeLabel snoozedUntil={sharedWake} />
+          <span className="flex max-w-1/2 shrink-0 items-center gap-1 text-xs font-normal text-info-foreground">
+            <ClockIcon className="size-3 shrink-0" />
+            <SnoozeWakeLabel snoozedUntil={sharedWake} thread={props.outline.members[0]!} />
           </span>
         ) : null}
         {pullRequestCount > 0 ? (

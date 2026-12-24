@@ -279,8 +279,10 @@ function snoozeChildren(
   presets: ReadonlyArray<SnoozePreset>,
   resolve: MessageResolver,
 ): ReadonlyArray<ContextMenuItem<ThreadActionMenuId>> {
+  const times = presets.filter((preset) => !preset.wait);
+  const threads = presets.filter((preset) => preset.wait);
   return [
-    ...presets.map((preset) => ({
+    ...times.map((preset) => ({
       id: `snooze:${preset.id}` as const,
       label: preset.label,
       detail: preset.whenLabel,
@@ -288,8 +290,17 @@ function snoozeChildren(
     {
       id: "snooze:custom" as const,
       label: resolve(msg("Custom…")),
-      separatorBefore: presets.length > 0,
+      separatorBefore: times.length > 0,
     },
+    ...(threads.length > 0
+      ? [
+          {
+            id: "snooze:until" as const,
+            label: resolve(msg("Until thread settles…")),
+            children: threads.map(({ id, label }) => ({ id: `snooze:${id}` as const, label })),
+          },
+        ]
+      : []),
   ];
 }
 
