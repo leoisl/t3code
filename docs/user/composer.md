@@ -98,7 +98,7 @@ On web and desktop, select **Edit from here** under a sent message to rewind the
 - **Revert and keep changes**: Rewinds the conversation only.
 - **Revert files too**: Restores workspace files to the checkpoint before that message (including your own edits). Only available for worktree threads when no other thread or active session shares that directory.
 
-Rewinding removes later messages from the active thread and provider history (requires provider rewind support), but cannot undo external actions or separate provider memory. It also stops the [subagents](./subagents.md) that the removed messages started, and their results no longer reach the thread.
+Rewinding removes later messages from the active thread and provider history (requires provider rewind support), but cannot undo external actions or separate provider memory. It also stops the delegated [subagents](./subagents.md) that the removed messages started, and their results no longer reach the thread.
 
 ## Prompt stash
 

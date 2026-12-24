@@ -232,6 +232,38 @@ describe("Spec: Delegated Completion Delivery", () => {
     );
   });
 
+  it.effect("a rewind leaves a message the user sent a kept turn's subagent alone", () => {
+    const parent = Thread.ref("rewind-followup-parent");
+    const child = Thread.ref("rewind-followup-child");
+    return story(
+      Story.runningTurn(parent, "one"),
+      Story.when(Thread.delegate(parent, "first job", { as: child, completionWake: "always" })),
+      Story.turnStarts(child, /first job/),
+      Story.emit(Provider.turnCompleted(parent)),
+      Story.emit(Provider.assistantMessage(child, "FIRST")),
+      Story.emit(Provider.turnCompleted(child)),
+      Story.turnStarts(parent, /FIRST/),
+      Story.emit(Provider.turnCompleted(parent)),
+
+      Story.when(Thread.send(parent, "two")),
+      Story.turnStarts(parent, "two"),
+      Story.when(Thread.send(child, "from the user")),
+      Story.turnStarts(child, "from the user"),
+      Story.when(
+        Thread.queue(child, "from the agent", { createdBy: "agent", creationSource: "mcp" }),
+      ),
+      Story.emit(Provider.turnCompleted(parent)),
+      Story.when(Thread.rollback(parent, 2, { restoreFiles: false })),
+      Story.call(Provider.rollbackThread, { threadId: parent }),
+      Story.succeed(Provider.rollbackThread),
+
+      Story.emit(Provider.assistantMessage(child, "SECOND")),
+      Story.emit(Provider.turnCompleted(child)),
+      Story.turnStarts(parent, /SECOND/),
+      Story.turnStarts(child, /from the agent/),
+    );
+  });
+
   it.effect("waits for a child's self-queued run before settling and waking the parent", () => {
     const parent = Thread.ref("self-queued-parent");
     const child = Thread.ref("self-queued-child");

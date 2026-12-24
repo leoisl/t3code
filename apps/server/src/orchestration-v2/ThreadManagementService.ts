@@ -636,8 +636,8 @@ export interface ThreadManagementServiceShape {
     readonly commandId: CommandId;
     readonly reason?: string | undefined;
     readonly stoppedBy?: OrchestrationV2ThreadReference | undefined;
-    /** Only the tasks these runs started; all of the thread's tasks when absent. */
-    readonly runIds?: ReadonlyArray<RunId> | undefined;
+    /** All of the thread's tasks when absent. */
+    readonly taskIds?: ReadonlyArray<NodeId> | undefined;
   }) => Effect.Effect<
     void,
     Orchestrator.OrchestratorV2Error | ThreadManagementProviderInstanceDisabledError
@@ -2433,8 +2433,8 @@ const make = Effect.gen(function* () {
     );
     const stoppedChildThreadIds = new Set<ThreadId>();
     const isSelected = (task: (typeof subagents)[number]) =>
-      input.runIds === undefined || (task.runId !== null && input.runIds.includes(task.runId));
-    // A follow-up shares its child thread, so a child still working for another run goes on.
+      input.taskIds === undefined || input.taskIds.includes(task.id);
+    // A follow-up shares its child thread, so a child still working on another task goes on.
     for (const task of subagents) {
       if (
         task.childThreadId !== null &&
