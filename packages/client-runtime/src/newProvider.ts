@@ -889,10 +889,7 @@ export const newProviderLateFailure = (
 
 export type NewProviderProblem = "name" | "id" | "variables" | ProviderTextId;
 
-/**
- * The provider's own name is ignored for another account, which then goes by its ID. So the form
- * asks for one that the lists show as it is.
- */
+/** The provider's own name would not tell another account from the default one. */
 function newProviderNameProblem(
   { driver, label, chatGptId }: Pick<NewProviderDraft, "driver" | "label" | "chatGptId">,
   instanceId: ProviderInstanceId,
@@ -903,7 +900,10 @@ function newProviderNameProblem(
   if (name === "") return resolve(msg("Enter a name for this account."));
   // A ChatGPT account's name is added to "ChatGPT", so any will do.
   if (chatGptId !== undefined) return null;
-  return resolveProviderInstanceDisplayName({ instanceId, driver, displayName: name }) === name
+  return resolveProviderInstanceDisplayName({
+    instanceId: defaultInstanceIdForDriver(driver),
+    driver,
+  }) !== name
     ? null
     : resolve(
         msg`T3 Code uses the name ${{ name }} for the provider itself. Choose another one for this account.`,

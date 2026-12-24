@@ -1,3 +1,4 @@
+import { resolveProviderInstanceProfile } from "@t3tools/client-runtime/state/provider-instance-display";
 import { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import { ProviderDriverKind, ProviderInstanceId } from "@t3tools/contracts/providerInstance";
 import type { ServerProvider } from "@t3tools/contracts/server";
@@ -365,6 +366,36 @@ describe("resolveProviderInstanceInitials", () => {
     ]);
   });
 
+  // regression: #34507 a set name equal to the driver label was replaced by the instance id
+  it("shows set names as they are and tells accounts that share one apart by instance id", () => {
+    const codex = (instanceId: string, displayName: string, enabled = true) =>
+      provider({
+        provider: ProviderDriverKind.make("codex"),
+        instanceId,
+        displayName,
+        enabled,
+      });
+    const labels = (providers: ReadonlyArray<ServerProvider>) => {
+      const entries = deriveProviderInstanceEntries(providers);
+      return entries.map(
+        (entry) => `${entry.displayName} ${resolveProviderInstanceInitials(entry, entries)}`,
+      );
+    };
+
+    expect(labels([codex("codex", "Codex", false), codex("codex_pool", "Codex")])).toEqual([
+      "Codex CO",
+      "Codex CO",
+    ]);
+    expect(
+      labels([codex("codex", "Codex"), codex("codex_2", "Codex"), codex("codex_work", "Work")]),
+    ).toEqual(["Codex CO", "Codex (2) C2", "Work WO"]);
+    // Old threads can belong to accounts that are all switched off.
+    expect(labels([codex("codex", "Codex", false), codex("codex_2", "Codex", false)])).toEqual([
+      "Codex CO",
+      "Codex (2) C2",
+    ]);
+  });
+
   it("gives two groups of colliding siblings different pairs", () => {
     const entries = deriveProviderInstanceEntries([
       acpInstance("acpRegistry_job_owen", "Job Harness · Owen"),
@@ -417,6 +448,39 @@ describe("resolveThreadSidebarProfile", () => {
     expect(profileOf("claudeAgent", "antigravity")).toBe("personal");
     expect(profileOf("claudeAgent_personal_claude", undefined, "removed")).toBe("personal");
     expect(profileOf("claudeAgent", undefined, "removed")).toBe("work");
+  });
+
+  it("goes by the id of an account that is only called like its provider", () => {
+    const account = (driver: string, instanceId: string, displayName = "") =>
+      provider({ provider: ProviderDriverKind.make(driver), instanceId, displayName });
+    const entries = deriveProviderInstanceEntries([
+      account("claudeAgent", "claudeAgent"),
+      account("codex", "codex"),
+      account("claudeAgent", "personal-claude"),
+      account("codex", "personal_codex"),
+      account("claudeAgent", "claudeAgent_personal_claude"),
+      account("claudeAgent", "claude_work", "Claude"),
+      account("claudeAgent", "claudeAgent_personal_office", "Office Claude"),
+      account("claudeAgent", "claude_work_2", "Personal Claude"),
+      account("grok", "personal_grok"),
+    ]);
+
+    expect(
+      entries.map(
+        ({ instanceId, displayName }) =>
+          `${displayName}: ${resolveProviderInstanceProfile(instanceId, displayName)}`,
+      ),
+    ).toEqual([
+      "Claude: work",
+      "Codex: work",
+      "Claude (personal-claude): personal",
+      "Codex (personal_codex): personal",
+      "Claude (personal_claude): personal",
+      "Claude (claude_work): work",
+      "Office Claude: work",
+      "Personal Claude: personal",
+      "Grok Build (legacy ACP): personal",
+    ]);
   });
 });
 
