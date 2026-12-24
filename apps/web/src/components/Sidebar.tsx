@@ -53,8 +53,14 @@ import {
   THREAD_LIST_SETTLED_PAGE_COUNT,
   filterVisibleThreadListThreads,
 } from "@t3tools/client-runtime/state/thread-list";
-import { activeSortKeys, sortSettledThreads } from "@t3tools/client-runtime/state/thread-sort";
 import {
+  activeSortKeys,
+  sortActiveThreadsByOrderKey,
+  sortPinnedThreadsByOrderKey,
+  sortSettledThreads,
+} from "@t3tools/client-runtime/state/thread-sort";
+import {
+  adjacentGroupMembers,
   pinnedThreadsByGroup,
   threadGroupPinTargets,
 } from "@t3tools/client-runtime/state/thread-groups";
@@ -645,6 +651,7 @@ function useSidebarThreads(input: {
       clockKey: `${snoozeWakeClock}:${inboxReturnsVersion}`,
     }),
     isInProfile,
+    { optimisticDrop, sortActiveBySend: folderGroups !== null, workingShelfEnabled },
   );
 
   const { pinnedThreads, activeThreads, workingThreads, snoozedThreads, settledThreads } =
@@ -800,12 +807,43 @@ function useSidebarThreads(input: {
 function narrowPartitionToProfile(
   partition: ReturnType<typeof partitionSidebarThreads>,
   isInProfile: ((thread: EnvironmentThreadShell) => boolean) | null,
+  input: Pick<
+    SidebarThreadPartitionInput,
+    "optimisticDrop" | "sortActiveBySend" | "workingShelfEnabled"
+  >,
 ) {
   if (isInProfile === null) return partition;
+  const pinned = partition.pinnedThreads.filter(isInProfile);
+  const active = partition.activeThreads.filter(isInProfile);
+  // An unpinned thread lists in Pinned for its group's pin. If only a hidden thread has that pin,
+  // it still says where the group goes.
+  const groupsWithPin = new Set(
+    pinned.flatMap((thread) => (thread.group && thread.pinnedAt != null ? [thread.group.id] : [])),
+  );
+  const pinnedOrder = partition.pinnedThreads.filter(
+    (thread) => isInProfile(thread) || (thread.group && !groupsWithPin.has(thread.group.id)),
+  );
+  const { optimisticDrop } = input;
+  const droppedIn = optimisticDrop?.order ? optimisticDrop.section : null;
+  // A group sits at its first member. One the profile hides must not hold the group in place, or
+  // moving the group's heading in the profile would do nothing. A drop keeps its order until it lands.
   return {
     ...partition,
-    pinnedThreads: partition.pinnedThreads.filter(isInProfile),
-    activeThreads: partition.activeThreads.filter(isInProfile),
+    pinnedThreads:
+      droppedIn === "pinned"
+        ? pinned
+        : adjacentGroupMembers(sortPinnedThreadsByOrderKey(pinnedOrder)).filter(isInProfile),
+    activeThreads:
+      input.sortActiveBySend || droppedIn === "active"
+        ? active
+        : adjacentGroupMembers(
+            sortActiveThreadsByOrderKey(
+              active,
+              input.workingShelfEnabled ? inboxActiveOrder(partition.inboxReturnAt) : undefined,
+              partition.visibleThreads,
+            ),
+            true,
+          ),
     workingThreads: partition.workingThreads.filter(isInProfile),
     snoozedThreads: partition.snoozedThreads.filter(isInProfile),
     settledThreads: partition.settledThreads.filter(isInProfile),

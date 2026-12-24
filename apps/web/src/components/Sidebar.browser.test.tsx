@@ -320,6 +320,58 @@ it("lists one profile's threads, and changes profile only for a click or a newly
   expect(useSidebarProfileStore.getState().profile).toBe("personal");
 });
 
+it("places a group by the threads the profile lists", async () => {
+  using stack = new DisposableStack();
+  const previousProfile = useSidebarProfileStore.getState().profile;
+  stack.defer(() => useSidebarProfileStore.getState().setProfile(previousProfile));
+  useSidebarProfileStore.getState().setProfile("work");
+  const workspace = project("inbox");
+  const thread = (id: string, instanceId: string, groupId: string, activeOrderKey: string) =>
+    makeThreadFixture({
+      environmentId: workspace.environmentId,
+      projectId: workspace.id,
+      id: ThreadId.make(id),
+      title: id,
+      modelSelection: { instanceId: ProviderInstanceId.make(instanceId), model: "model" },
+      group: { id: groupId, name: groupId },
+      activeOrderKey,
+    });
+  const pin = (pinOrderKey: string) => ({ pinnedAt: "2026-01-02T00:00:00.000Z", pinOrderKey });
+  vi.mocked(useProjects).mockReturnValue([workspace]);
+  // The user moved "mixed" below "work" in this profile, which leaves its hidden thread on top.
+  vi.mocked(useQuietThreadShells).mockReturnValue([
+    thread("hidden", "claudeAgent_personal_claude", "mixed", "a"),
+    thread("moved", "claudeAgent", "mixed", "z"),
+    thread("other", "claudeAgent", "work", "m"),
+    // The hidden thread's pin keeps this group in Pinned, at the pin's place.
+    { ...thread("hidden-pin", "claudeAgent_personal_claude", "kept", "b"), ...pin("c") },
+    thread("follower", "claudeAgent", "kept", "c"),
+    { ...thread("lone-pin", "claudeAgent", "", "d"), group: null, ...pin("m") },
+  ]);
+  vi.mocked(useServerConfigEnvironmentIds).mockReturnValue(new Set([workspace.environmentId]));
+  vi.mocked(useThreadRouteTarget).mockReturnValue(null);
+  await using screen = await render(
+    <SidebarProvider>
+      <Sidebar routeReveal={{ observedKey: null, pendingKey: null }} />
+    </SidebarProvider>,
+  );
+  const headings = () =>
+    Array.from(
+      screen.container.querySelectorAll<HTMLElement>('[data-sidebar-row^="group:"]'),
+      (row) => row.dataset.sidebarRow,
+    );
+  await expect.element(screen.getByText("moved", { exact: true })).toBeVisible();
+  expect(headings()).toEqual(["group:pinned:kept", "group:active:work", "group:active:mixed"]);
+  const follower = screen.getByText("follower", { exact: true }).element();
+  const lonePin = screen.getByText("lone-pin", { exact: true }).element();
+  expect(follower.compareDocumentPosition(lonePin)).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
+
+  await screen.getByRole("button", { name: /^All projects/ }).click();
+  await vi.waitFor(() =>
+    expect(headings()).toEqual(["group:pinned:kept", "group:active:mixed", "group:active:work"]),
+  );
+});
+
 // regression: #33251 opening a thread outside the project filter reset it to All projects
 it("keeps unrelated projects filtered out when a thread outside the filter opens", async () => {
   using stack = new DisposableStack();
