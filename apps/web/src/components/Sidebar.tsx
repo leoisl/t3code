@@ -677,9 +677,8 @@ function useSidebarThreads(input: {
     shelves.listedSettledThreads,
     isInProfile === null ? undefined : settledTail.maxPages,
   );
-  const settledAtPageLimit =
-    isInProfile !== null &&
-    Math.max(0, ...olderSettledShelf.pages.values()) >= settledTail.maxPages;
+  const settledPagesRead = Math.max(0, ...olderSettledShelf.pages.values());
+  const settledAtPageLimit = isInProfile !== null && settledPagesRead >= settledTail.maxPages;
   const {
     settledCount,
     hiddenSettledCount,
@@ -761,7 +760,7 @@ function useSidebarThreads(input: {
         scopeKey: current.scopeKey,
         count: current.count + THREAD_LIST_SETTLED_PAGE_COUNT,
         // Counted from the pages read, which outlive this count across a profile switch.
-        maxPages: Math.max(0, ...olderSettledShelf.pages.values()) + PROFILE_SETTLED_STEP_PAGES,
+        maxPages: settledPagesRead + PROFILE_SETTLED_STEP_PAGES,
       })),
     settledShelfExpanded,
     toggleSettledShelf: () => setSettledShelfExpanded((value) => !value),

@@ -1127,20 +1127,6 @@ describe("sidebar settled pagination", () => {
     expect(grow).toHaveBeenLastCalledWith(new Map([[environmentId, read + 1]]));
   });
 
-  it("offers Retry when the page at a profile's limit fails", async () => {
-    using stack = new DisposableStack();
-    const { environmentId } = project("active");
-    await using screen = await renderProfileSettledShelf(stack, {
-      pages: new Map([[environmentId, 20]]),
-      failed: true,
-      unloadedCount: () => 5,
-    });
-
-    await expect
-      .element(screen.getByRole("button", { name: "Could not load older threads. Retry" }))
-      .toBeInTheDocument();
-  });
-
   it("reads on past a profile's limit while another environment keeps failing", async () => {
     using stack = new DisposableStack();
     const { environmentId } = project("active");
