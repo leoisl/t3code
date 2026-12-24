@@ -16,10 +16,9 @@ export interface SidebarRouteReveal {
   pendingKey: string | null;
   // A draft's first send names its thread without navigating; the user is not looking for it.
   pendingInPlace?: boolean;
-  // Until the user leaves the route the window opened on, as after a reload, the sidebar keeps the
-  // profile they left it on. A page with no row counts, so that route can be null.
-  openedRoute?: string | null;
-  hasLeftOpenedRoute?: boolean;
+  // The route the sidebar's profile last saw, and whether the profile goes along with its thread.
+  profileRoute?: string | null | undefined;
+  profileFollows?: boolean;
 }
 
 function pendingSidebarRouteReveal(
@@ -36,7 +35,7 @@ function pendingSidebarRouteReveal(
   return reveal.pendingKey;
 }
 
-export function completeSidebarRouteReveal(reveal: SidebarRouteReveal): void {
+function completeSidebarRouteReveal(reveal: SidebarRouteReveal): void {
   reveal.pendingKey = null;
 }
 
@@ -111,63 +110,66 @@ export function useActiveRowReveal(
 
 type RevealableThread = VisibleThreadListThread;
 
-interface PendingRouteInput<T> {
+// Render records the route before deciding, so the first render of a new route
+// already widens the scope. Only a route reveal widens: the once-per-mount
+// scroll never changes a scope the user chose.
+export function resolveSidebarRouteReveal<T extends RevealableThread>(input: {
   readonly reveal: SidebarRouteReveal;
   readonly routeKey: string | null;
   readonly routeKeyInPlace: boolean;
   readonly isSearching: boolean;
+  readonly scopedProjectKeys: ReadonlySet<string> | null;
   readonly delegatedUnderParent: ReadonlySet<string>;
   readonly findThread: (key: string) => T | undefined;
-}
-
-// Records the route and finds the thread it still owes a reveal, if the list can show that thread.
-function pendingListedThread<T extends RevealableThread>(input: PendingRouteInput<T>) {
-  const { reveal, routeKey, isSearching, delegatedUnderParent, findThread } = input;
+}): { readonly pendingKey: string | null; readonly widensScope: boolean } {
+  const { reveal, routeKey, isSearching, scopedProjectKeys, delegatedUnderParent, findThread } =
+    input;
   const pendingKey = pendingSidebarRouteReveal(reveal, routeKey, input.routeKeyInPlace);
   // Search results replace the thread list; the reveal waits for it to return.
-  const found = pendingKey === null || isSearching ? undefined : findThread(pendingKey);
-  const thread =
-    found !== undefined &&
-    filterVisibleThreadListThreads([found], { delegatedUnderParent }).length === 1
-      ? found
-      : undefined;
-  return { pendingKey, thread };
-}
-
-// Render records the route before deciding, so the first render of a new route
-// already widens the scope. Only a route reveal widens: the once-per-mount
-// scroll never changes a scope the user chose.
-export function resolveSidebarRouteReveal<T extends RevealableThread>(
-  input: PendingRouteInput<T> & { readonly scopedProjectKeys: ReadonlySet<string> | null },
-): { readonly pendingKey: string | null; readonly widensScope: boolean } {
-  const { scopedProjectKeys, delegatedUnderParent } = input;
-  const { pendingKey, thread } = pendingListedThread(input);
+  const thread = pendingKey === null || isSearching ? undefined : findThread(pendingKey);
   const widensScope =
     thread !== undefined &&
     scopedProjectKeys !== null &&
     filterVisibleThreadListThreads([thread], { scopedProjectKeys, delegatedUnderParent }).length ===
-      0;
+      0 &&
+    filterVisibleThreadListThreads([thread], { delegatedUnderParent }).length === 1;
   return { pendingKey, widensScope };
 }
 
 /**
- * The profile to list: the chosen one, unless the user just went to a thread it hides. A click on
- * a profile completes the reveal, which React cannot see, so the choice has to be an input here.
- * Otherwise a cached answer could take the sidebar straight back to that thread's profile.
+ * The profile to list. It goes along with the open thread, which stays listed when the user goes
+ * to it and when it moves to another account. Picking a profile or reloading keeps the profile
+ * instead, until the user goes elsewhere or the two agree again.
  */
-export function resolveSidebarRouteProfile<T extends RevealableThread, Profile>(
-  input: PendingRouteInput<T> & {
-    // The open route itself: a subagent keeps it when its row becomes a listed parent.
-    readonly route: string | null;
-    readonly chosenProfile: Profile;
-    readonly profileOf: (thread: T) => Profile;
-  },
-): Profile {
-  const { reveal, route } = input;
-  if (reveal.openedRoute === undefined) reveal.openedRoute = route;
-  else if (reveal.openedRoute !== route) reveal.hasLeftOpenedRoute = true;
-  const { thread } = pendingListedThread(input);
-  return thread === undefined || !reveal.hasLeftOpenedRoute
-    ? input.chosenProfile
-    : input.profileOf(thread);
+export function resolveSidebarRouteProfile<T extends RevealableThread, Profile>(input: {
+  readonly reveal: SidebarRouteReveal;
+  // The open route itself: a subagent keeps it when its row becomes a listed parent. Undefined on
+  // the index page, which the app leaves by itself for a draft or the current folder's thread.
+  readonly route: string | null | undefined;
+  readonly thread: T | undefined;
+  readonly delegatedUnderParent: ReadonlySet<string>;
+  readonly chosenProfile: Profile;
+  readonly profileOf: (thread: T) => Profile;
+}): Profile {
+  const { reveal, route, thread, delegatedUnderParent, chosenProfile } = input;
+  const isFirstRoute = reveal.profileRoute === undefined;
+  // The window can open on a page with no row. Later on, null is only Settings' gap.
+  if (route !== reveal.profileRoute && (isFirstRoute || route !== null)) {
+    reveal.profileRoute = route;
+    reveal.profileFollows = !isFirstRoute;
+  }
+  if (
+    thread === undefined ||
+    filterVisibleThreadListThreads([thread], { delegatedUnderParent }).length === 0
+  ) {
+    return chosenProfile;
+  }
+  const threadProfile = input.profileOf(thread);
+  if (threadProfile === chosenProfile) reveal.profileFollows = true;
+  return reveal.profileFollows ? threadProfile : chosenProfile;
+}
+
+/** Lets go of the open thread, for a profile the user picks. */
+export function releaseSidebarRouteProfile(reveal: SidebarRouteReveal): void {
+  reveal.profileFollows = false;
 }

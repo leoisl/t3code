@@ -52,6 +52,7 @@ import { ProviderInstanceId } from "@t3tools/contracts/providerInstance";
 import { DEFAULT_INTERACTION_MODE, DEFAULT_RUNTIME_MODE, type Thread } from "../types";
 import { makeThreadFixture, type ThreadFixtureOverrides } from "../test-fixtures";
 import {
+  releaseSidebarRouteProfile,
   resolveSidebarRouteProfile,
   resolveSidebarRouteReveal,
   type SidebarRouteReveal,
@@ -1003,56 +1004,77 @@ describe("resolveSidebarRouteReveal", () => {
 });
 
 describe("resolveSidebarRouteProfile", () => {
-  const hidden = makeThreadFixture();
+  type Profile = "work" | "personal";
 
-  // Each step is one render: the open route, the key of the row standing for it, and the answer.
-  it.each<[string, Array<[string | null, string | null, "work" | "personal"]>]>([
+  // Each step is one render: the open route, its thread's profile once the list has the thread,
+  // and the profile the sidebar should list. A pick is a click on a profile.
+  it.each<
+    [string, Array<{ pick: Profile } | [string | null | undefined, Profile | null, Profile]>]
+  >([
     [
       "follows the first thread opened after a page with no row",
       [
-        [null, null, "work"],
-        ["thread", "thread", "personal"],
+        [null, null, "personal"],
+        ["a", "work", "work"],
       ],
     ],
     [
-      "keeps the profile on the thread the window opened on",
+      "keeps the profile on a thread the app opens by itself from its index page",
       [
-        ["thread", "thread", "work"],
-        ["thread", "thread", "work"],
+        [undefined, null, "personal"],
+        ["a", "work", "personal"],
+        [undefined, null, "personal"],
+        ["b", "work", "personal"],
+        ["c", "work", "work"],
       ],
     ],
     [
-      "keeps the profile when a subagent's row becomes its listed parent",
+      "keeps the profile on the thread the window opened on, also after closing Settings",
       [
-        ["subagent", "subagent", "work"],
-        ["subagent", "parent", "work"],
+        ["a", "work", "personal"],
+        [null, null, "personal"],
+        ["a", "work", "personal"],
       ],
     ],
     [
-      "follows a different thread opened after a reload on a subagent",
+      "keeps a picked profile until another thread opens",
       [
-        ["subagent", "subagent", "work"],
-        ["subagent", "parent", "work"],
-        ["thread", "thread", "personal"],
+        [null, null, "personal"],
+        ["a", "work", "work"],
+        { pick: "personal" },
+        ["a", "work", "personal"],
+        ["b", "personal", "personal"],
+        ["a", "work", "work"],
+      ],
+    ],
+    [
+      "goes along when the open thread moves to another account",
+      [
+        ["a", "personal", "personal"],
+        ["a", "work", "work"],
       ],
     ],
   ])("%s", (_name, steps) => {
     const reveal: SidebarRouteReveal = { observedKey: null, pendingKey: null };
-    const answers = steps.map(([route, routeKey]) =>
-      resolveSidebarRouteProfile({
+    let profile: Profile = "personal";
+    for (const step of steps) {
+      if ("pick" in step) {
+        releaseSidebarRouteProfile(reveal);
+        profile = step.pick;
+        continue;
+      }
+      const [route, threadProfile, listed] = step;
+      profile = resolveSidebarRouteProfile({
         reveal,
         route,
-        routeKey,
-        routeKeyInPlace: false,
-        isSearching: false,
+        // A reloaded thread has no shell on the first render.
+        thread: threadProfile === null ? undefined : makeThreadFixture(),
         delegatedUnderParent: new Set(),
-        // A subagent has no shell yet on the first render after a reload.
-        findThread: (key) => (key === "subagent" ? undefined : hidden),
-        chosenProfile: "work",
-        profileOf: () => "personal",
-      }),
-    );
-    expect(answers).toEqual(steps.map(([, , answer]) => answer));
+        chosenProfile: profile,
+        profileOf: () => threadProfile ?? "work",
+      });
+      expect(profile).toBe(listed);
+    }
   });
 });
 

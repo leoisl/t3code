@@ -254,7 +254,7 @@ import {
   type SidebarProfile,
 } from "../sidebarProfile";
 import {
-  completeSidebarRouteReveal,
+  releaseSidebarRouteProfile,
   resolveSidebarRouteProfile,
   resolveSidebarRouteReveal,
   type SidebarRouteReveal,
@@ -1185,6 +1185,9 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
     select: (matches) =>
       matches.find((match) => isSidebarUtilityPage(match.pathname))?.pathname ?? null,
   });
+  const isIndexPage = useMatches({
+    select: (matches) => matches.some((match) => match.routeId === "/_chat/"),
+  });
   const routeDraftThread = useComposerDraftStore((store) =>
     routeTarget?.kind === "draft" ? store.getDraftSession(routeTarget.draftId) : null,
   );
@@ -1334,37 +1337,37 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
   // scrolled away; a remount starts at the top, so each mount scrolls to the open
   // thread once. Render decides the widening, so the first frame of the new route
   // already lists the row; the active row's ref callback scrolls to it.
-  const routeRevealInput = {
+  const { widensScope: revealWidensScope } = resolveSidebarRouteReveal({
     reveal: routeReveal,
     routeKey: routeRevealKey,
     routeKeyInPlace,
     isSearching: !showThreadList,
+    scopedProjectKeys: chosenScopeProjectKeys,
     delegatedUnderParent,
     // An unsent draft's key names no thread, so it never scans the list.
-    findThread: (key: string) =>
+    findThread: (key) =>
       key === routeRowThreadKey
         ? threads.find((candidate) => threadShellKey(candidate) === key)
         : undefined,
-  };
-  const { widensScope: revealWidensScope } = resolveSidebarRouteReveal({
-    ...routeRevealInput,
-    scopedProjectKeys: chosenScopeProjectKeys,
   });
   const projectScopeKeys = revealWidensScope ? [] : chosenProjectScopeKeys;
   const chosenProfile = useSidebarProfileStore((store) => store.profile);
   const setProfile = useSidebarProfileStore((store) => store.setProfile);
   const profileOf = (thread: EnvironmentThreadShell) =>
     resolveThreadSidebarProfile(providerEntriesByEnvironment, thread);
-  // Going to a thread the profile hides, from the palette, a link or a first send, follows it.
-  const profile: SidebarProfile =
-    chosenProfile === "all"
-      ? chosenProfile
-      : resolveSidebarRouteProfile({
-          ...routeRevealInput,
-          route: routeThreadKey ?? routeRevealKey,
-          chosenProfile,
-          profileOf,
-        });
+  const routeProfile = resolveSidebarRouteProfile({
+    reveal: routeReveal,
+    route: isIndexPage ? undefined : (routeThreadKey ?? routeRevealKey),
+    // Search results replace the thread list; the profile waits for it to return.
+    thread:
+      showThreadList && routeRowThreadKey !== null
+        ? threads.find((candidate) => threadShellKey(candidate) === routeRowThreadKey)
+        : undefined,
+    delegatedUnderParent,
+    chosenProfile,
+    profileOf,
+  });
+  const profile: SidebarProfile = chosenProfile === "all" ? chosenProfile : routeProfile;
   const profileLabel = useSidebarProfileLabel(profile);
   const isInProfile =
     profile === "all" ? null : (thread: EnvironmentThreadShell) => profileOf(thread) === profile;
@@ -1382,7 +1385,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
     ) === profile;
   // The profile's name covers all of its projects, so picking one also drops the project filter.
   const selectProfile = useStableCallback((next: SidebarProfile) => {
-    completeSidebarRouteReveal(routeReveal);
+    if (next !== profile) releaseSidebarRouteProfile(routeReveal);
     setProfile(next);
     setProjectScopeKeys([]);
   });
