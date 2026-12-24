@@ -1,3 +1,4 @@
+import { resolveProviderInstanceProfile } from "@t3tools/client-runtime/state/provider-instance-display";
 import { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import { ProviderDriverKind, ProviderInstanceId } from "@t3tools/contracts/providerInstance";
 import type { ServerProvider } from "@t3tools/contracts/server";
@@ -447,6 +448,39 @@ describe("resolveThreadSidebarProfile", () => {
     expect(profileOf("claudeAgent", "antigravity")).toBe("personal");
     expect(profileOf("claudeAgent_personal_claude", undefined, "removed")).toBe("personal");
     expect(profileOf("claudeAgent", undefined, "removed")).toBe("work");
+  });
+
+  it("goes by the id of an account that is only called like its provider", () => {
+    const account = (driver: string, instanceId: string, displayName = "") =>
+      provider({ provider: ProviderDriverKind.make(driver), instanceId, displayName });
+    const entries = deriveProviderInstanceEntries([
+      account("claudeAgent", "claudeAgent"),
+      account("codex", "codex"),
+      account("claudeAgent", "personal-claude"),
+      account("codex", "personal_codex"),
+      account("claudeAgent", "claudeAgent_personal_claude"),
+      account("claudeAgent", "claude_work", "Claude"),
+      account("claudeAgent", "claudeAgent_personal_office", "Office Claude"),
+      account("claudeAgent", "claude_work_2", "Personal Claude"),
+      account("grok", "personal_grok"),
+    ]);
+
+    expect(
+      entries.map(
+        ({ instanceId, displayName }) =>
+          `${displayName}: ${resolveProviderInstanceProfile(instanceId, displayName)}`,
+      ),
+    ).toEqual([
+      "Claude: work",
+      "Codex: work",
+      "Claude (personal-claude): personal",
+      "Codex (personal_codex): personal",
+      "Claude (personal_claude): personal",
+      "Claude (claude_work): work",
+      "Office Claude: work",
+      "Personal Claude: personal",
+      "Grok Build (legacy ACP): personal",
+    ]);
   });
 });
 
