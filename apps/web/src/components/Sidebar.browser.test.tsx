@@ -1056,37 +1056,24 @@ describe("sidebar settled pagination", () => {
     await expect.poll(settledRows).toBe(35);
   });
 
-  it("stops reading a profile's older threads at the page limit until Show more", async () => {
-    using stack = new DisposableStack();
+  /** Renders a profile's expanded Settled shelf over a stubbed older settled shelf. */
+  async function renderProfileSettledShelf(
+    stack: DisposableStack,
+    shelfState: Partial<ReturnType<typeof shelfHooks.useOlderSettledShelf>>,
+  ) {
     const previousProfile = useSidebarProfileStore.getState().profile;
     stack.defer(() => useSidebarProfileStore.getState().setProfile(previousProfile));
     useSidebarProfileStore.getState().setProfile("work");
     const activeProject = project("active");
     const { environmentId } = activeProject;
-    const pages = new Map([[environmentId, 20]]);
-    const grow = vi.fn();
-    const environments = new Map([
-      [
-        environmentId,
-        {
-          older: { before: "2026-01-01T00:00:00.000Z", beforeMs: 0, counts: new Map() },
-          pages: {
-            reads: [],
-            frontier: { settledAt: "2026-01-01T00:00:00.000Z" },
-            status: "ready" as const,
-          },
-        },
-      ],
-    ]);
     const originalShelf = vi.mocked(shelfHooks.useOlderSettledShelf).getMockImplementation()!;
-    using _shelf = vi.spyOn(shelfHooks, "useOlderSettledShelf").mockImplementation((input) => ({
-      ...originalShelf(input),
-      environments,
-      pages,
-      grow,
-      isListed: () => true,
-      unloadedCount: () => 100,
-    }));
+    stack.use(
+      vi.spyOn(shelfHooks, "useOlderSettledShelf").mockImplementation((input) => ({
+        ...originalShelf(input),
+        isListed: () => true,
+        ...shelfState,
+      })),
+    );
     vi.mocked(useProjects).mockReturnValue([activeProject]);
     vi.mocked(useQuietThreadShells).mockReturnValue(
       Array.from({ length: 3 }, (_, index) => ({
@@ -1103,7 +1090,7 @@ describe("sidebar settled pagination", () => {
       vi.mocked(useQuietThreadShells).mockReset();
       vi.mocked(useServerConfigEnvironmentIds).mockReset();
     });
-    await using screen = await render(
+    const screen = await render(
       <SidebarProvider>
         <Sidebar routeReveal={{ observedKey: null, pendingKey: null }} />
       </SidebarProvider>,
@@ -1112,6 +1099,28 @@ describe("sidebar settled pagination", () => {
       '[data-sidebar-row="shelf:settled"]',
     )!;
     if (shelf.getAttribute("aria-expanded") === "false") await act(() => shelf.click());
+    return screen;
+  }
+
+  const readyPages = {
+    older: { before: "2026-01-01T00:00:00.000Z", beforeMs: 0, counts: new Map() },
+    pages: {
+      reads: [],
+      frontier: { settledAt: "2026-01-01T00:00:00.000Z" },
+      status: "ready" as const,
+    },
+  };
+
+  it("stops reading a profile's older threads at the page limit until Show more", async () => {
+    using stack = new DisposableStack();
+    const { environmentId } = project("active");
+    const grow = vi.fn();
+    await using screen = await renderProfileSettledShelf(stack, {
+      environments: new Map([[environmentId, readyPages]]),
+      pages: new Map([[environmentId, 20]]),
+      grow,
+      unloadedCount: () => 100,
+    });
     const moreButton = screen.getByRole("button", { name: "Show more", exact: true });
 
     await expect.element(moreButton).toBeInTheDocument();
@@ -1119,6 +1128,20 @@ describe("sidebar settled pagination", () => {
 
     await act(() => (moreButton.element() as HTMLButtonElement).click());
     expect(grow).toHaveBeenLastCalledWith(new Map([[environmentId, 21]]));
+  });
+
+  it("offers Retry when the page at a profile's limit fails", async () => {
+    using stack = new DisposableStack();
+    const { environmentId } = project("active");
+    await using screen = await renderProfileSettledShelf(stack, {
+      pages: new Map([[environmentId, 20]]),
+      failed: true,
+      unloadedCount: () => 5,
+    });
+
+    await expect
+      .element(screen.getByRole("button", { name: "Could not load older threads. Retry" }))
+      .toBeInTheDocument();
   });
 });
 

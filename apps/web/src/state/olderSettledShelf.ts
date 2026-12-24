@@ -83,17 +83,22 @@ export function useOlderSettledShelf(input: {
 /**
  * Reads the next pages while the shelf lists fewer rows than it shows. Returns whether a failed page
  * leaves it short, so only Retry can show more; other environments' loaded rows still reveal.
+ * Reading stops once an environment has `maxPages` pages.
  */
 export function useOlderSettledShelfGrowth(
   shelf: ReturnType<typeof useOlderSettledShelf>,
   listedSettledThreads: ReadonlyArray<EnvironmentThreadShell>,
+  maxPages = Number.POSITIVE_INFINITY,
 ): boolean {
-  const wanted = wantedOlderSettledPages({
-    requested: shelf.pages,
-    environments: shelf.environments,
-    listedCount: listedSettledThreads.length,
-    visibleCount: shelf.visibleCount,
-  });
+  const wanted =
+    Math.max(0, ...shelf.pages.values()) >= maxPages
+      ? shelf.pages
+      : wantedOlderSettledPages({
+          requested: shelf.pages,
+          environments: shelf.environments,
+          listedCount: listedSettledThreads.length,
+          visibleCount: shelf.visibleCount,
+        });
   const { grow, pages } = shelf;
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- requests more older settled pages when the listed threads cannot fill the visible count
   useEffect(() => {

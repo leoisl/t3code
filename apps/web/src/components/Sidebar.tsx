@@ -611,9 +611,14 @@ function useSidebarThreads(input: {
   const [settledTail, setSettledTail] = useState({
     scopeKey: projectScopeKey,
     count: THREAD_LIST_SETTLED_INITIAL_COUNT,
+    maxPages: PROFILE_SETTLED_STEP_PAGES,
   });
   if (settledTail.scopeKey !== projectScopeKey) {
-    setSettledTail({ scopeKey: projectScopeKey, count: THREAD_LIST_SETTLED_INITIAL_COUNT });
+    setSettledTail({
+      scopeKey: projectScopeKey,
+      count: THREAD_LIST_SETTLED_INITIAL_COUNT,
+      maxPages: PROFILE_SETTLED_STEP_PAGES,
+    });
   }
   const settledVisibleCount =
     settledTail.scopeKey === projectScopeKey
@@ -665,16 +670,12 @@ function useSidebarThreads(input: {
     isListedSettled: olderSettledShelf.isListed,
     unloadedSettledCount: settledPartial ? 0 : unloadedSettledCount,
   });
-  // Few of the older threads may be in the profile, so a step stops after this many pages instead
-  // of reading the whole history to fill the list. Show more reads on.
-  const settledSteps =
-    1 + (settledVisibleCount - THREAD_LIST_SETTLED_INITIAL_COUNT) / THREAD_LIST_SETTLED_PAGE_COUNT;
-  const hasReadStep =
-    isInProfile !== null &&
-    Math.max(0, ...olderSettledShelf.pages.values()) >= settledSteps * PROFILE_SETTLED_STEP_PAGES;
+  // Few of the older threads may be in the profile, so a step stops after some pages instead of
+  // reading the whole history to fill the list. Show more reads on.
   const olderSettledFailed = useOlderSettledShelfGrowth(
-    hasReadStep ? { ...olderSettledShelf, visibleCount: 0 } : olderSettledShelf,
+    olderSettledShelf,
     shelves.listedSettledThreads,
+    isInProfile === null ? undefined : settledTail.maxPages,
   );
   const {
     settledCount,
@@ -755,6 +756,7 @@ function useSidebarThreads(input: {
       setSettledTail((current) => ({
         scopeKey: current.scopeKey,
         count: current.count + THREAD_LIST_SETTLED_PAGE_COUNT,
+        maxPages: current.maxPages + PROFILE_SETTLED_STEP_PAGES,
       })),
     settledShelfExpanded,
     toggleSettledShelf: () => setSettledShelfExpanded((value) => !value),
