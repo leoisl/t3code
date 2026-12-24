@@ -49,6 +49,7 @@ describe("buildThreadActionMenuItems", () => {
             "unpin",
             "unsettle",
             "unsnooze",
+            "snooze",
             "rename",
             "regenerate-title",
             "auto-settle",
@@ -83,6 +84,35 @@ describe("buildThreadActionMenuItems", () => {
     expect(items.find((item) => item.id === "archive")?.disabled).toBe(true);
     expect(items.find((item) => item.id === "turn-into-project")?.disabled).toBe(true);
     expect(items.find((item) => item.id === "continue-elsewhere")?.disabled).toBe(true);
+  });
+});
+
+describe("rescheduling a snoozed thread", () => {
+  it.each([
+    { menu: "header and palette", wake: "Wake thread", build: buildThreadActionMenuItems },
+    {
+      menu: "sidebar",
+      wake: "Wake",
+      build: (state: ThreadActionMenuState) =>
+        buildSidebarThreadMenuItems({ ...state, confirmsDelete: true }),
+    },
+  ])("offers Reschedule right after Wake, and only then ($menu)", ({ wake, build }) => {
+    const snoozed = build({ ...baseState, isSnoozed: true });
+    const wakeIndex = snoozed.findIndex((item) => item.id === "unsnooze");
+    expect(snoozed[wakeIndex]).toMatchObject({ label: wake });
+    expect(snoozed[wakeIndex + 1]).toMatchObject({
+      id: "snooze",
+      label: "Reschedule",
+      disabled: false,
+      children: [{ id: "snooze:hour" }, { id: "snooze:custom" }],
+    });
+
+    const waitingOnUser = build({ ...baseState, isSnoozed: true, canSnoozeNow: false });
+    expect(waitingOnUser.find((item) => item.id === "snooze")?.disabled).toBe(true);
+
+    const awake = build(baseState);
+    expect(awake.find((item) => item.id === "snooze")?.label).toBe("Snooze");
+    expect(awake.some((item) => item.id === "unsnooze")).toBe(false);
   });
 });
 
@@ -138,8 +168,8 @@ describe("waiting until another thread settles", () => {
         buildSidebarThreadMenuItems({ ...state, grouped: false, confirmsDelete: true }),
     ],
   ])("lists the threads to wait for under one item of the %s menu", (_, build) => {
-    const children = (presets: ThreadActionMenuState["snoozePresets"]) =>
-      build({ ...baseState, snoozePresets: presets })
+    const children = (presets: ThreadActionMenuState["snoozePresets"], isSnoozed = false) =>
+      build({ ...baseState, isSnoozed, snoozePresets: presets })
         .find((item) => item.id === "snooze")
         ?.children?.map((item) => [item.id, item.children?.map((child) => child.label)]);
 
@@ -148,6 +178,9 @@ describe("waiting until another thread settles", () => {
       ["snooze:custom", undefined],
       ["snooze:until", ["Review"]],
     ]);
+    expect(children([...baseState.snoozePresets, until], true)).toEqual(
+      children([...baseState.snoozePresets, until]),
+    );
     expect(children(baseState.snoozePresets)).toEqual([
       ["snooze:hour", undefined],
       ["snooze:custom", undefined],
