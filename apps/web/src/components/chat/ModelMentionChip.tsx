@@ -41,10 +41,10 @@ const modelMentionPresentationAtom = Atom.family((key: string) =>
     const provider = config?.providers.find((candidate) => candidate.instanceId === instanceId);
     const option = provider?.models.find((candidate) => candidate.slug === model);
     if (!config || !provider || !option) return null;
-    const [entry] = brandProviderInstanceEntries(
-      deriveProviderInstanceEntries([provider]),
+    const entry = brandProviderInstanceEntries(
+      deriveProviderInstanceEntries(config.providers),
       config.settings,
-    );
+    ).find((candidate) => candidate.instanceId === instanceId);
     if (!entry) return null;
     const next: ModelMentionPresentation = {
       label: getDisplayModelName(option),

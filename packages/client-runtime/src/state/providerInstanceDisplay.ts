@@ -14,17 +14,38 @@ function humanizeSlug(slug: string): string {
     .replace(/\b\w/g, (char) => char.toUpperCase());
 }
 
+type ProviderInstanceNameSource = Pick<ServerProvider, "instanceId" | "driver" | "displayName">;
+
+/** The name provider settings shows: the configured one, else the driver label. */
+function providerSettingsName(snapshot: ProviderInstanceNameSource): string {
+  return (
+    snapshot.displayName?.trim() ||
+    PROVIDER_DISPLAY_NAMES[snapshot.driver] ||
+    humanizeSlug(snapshot.driver)
+  );
+}
+
+/**
+ * Pass the environment's `providers` wherever they are at hand: accounts of one provider that share
+ * a name then read "Codex" and "Codex (pool)", from the instance id `codex_pool`. As with badges, a
+ * disabled account only counts beside another disabled one.
+ */
 export function resolveProviderInstanceDisplayName(
-  snapshot: Pick<ServerProvider, "instanceId" | "driver" | "displayName">,
+  snapshot: ProviderInstanceNameSource & Partial<Pick<ServerProvider, "enabled">>,
+  providers: ReadonlyArray<ProviderInstanceNameSource & Pick<ServerProvider, "enabled">> = [],
 ): string {
-  const trimmedSnapshotName = snapshot.displayName?.trim();
-  const kindLabel = PROVIDER_DISPLAY_NAMES[snapshot.driver] ?? humanizeSlug(snapshot.driver);
-  if (trimmedSnapshotName && trimmedSnapshotName !== kindLabel) return trimmedSnapshotName;
-  if (snapshot.instanceId !== defaultInstanceIdForDriver(snapshot.driver)) {
-    const humanized = humanizeSlug(snapshot.instanceId);
-    if (humanized.length > 0) return humanized;
-  }
-  return trimmedSnapshotName || kindLabel;
+  const { driver, instanceId } = snapshot;
+  const name = providerSettingsName(snapshot);
+  if (instanceId === defaultInstanceIdForDriver(driver)) return name;
+  const isShared = providers.some(
+    (other) =>
+      other.instanceId !== instanceId &&
+      other.driver === driver &&
+      (other.enabled || snapshot.enabled === false) &&
+      providerSettingsName(other) === name,
+  );
+  if (!isShared) return name;
+  return `${name} (${instanceId.startsWith(`${driver}_`) ? instanceId.slice(driver.length + 1) : instanceId})`;
 }
 
 export type ProviderInstanceProfile = "work" | "personal";
