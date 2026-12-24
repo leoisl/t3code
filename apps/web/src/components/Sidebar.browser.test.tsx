@@ -1102,21 +1102,17 @@ describe("sidebar settled pagination", () => {
     return screen;
   }
 
-  const readyPages = {
+  const olderPages = (status: "ready" | "failed") => ({
     older: { before: "2026-01-01T00:00:00.000Z", beforeMs: 0, counts: new Map() },
-    pages: {
-      reads: [],
-      frontier: { settledAt: "2026-01-01T00:00:00.000Z" },
-      status: "ready" as const,
-    },
-  };
+    pages: { reads: [], frontier: { settledAt: "2026-01-01T00:00:00.000Z" }, status },
+  });
 
   it("stops reading a profile's older threads at the page limit until Show more", async () => {
     using stack = new DisposableStack();
     const { environmentId } = project("active");
     const grow = vi.fn();
     await using screen = await renderProfileSettledShelf(stack, {
-      environments: new Map([[environmentId, readyPages]]),
+      environments: new Map([[environmentId, olderPages("ready")]]),
       pages: new Map([[environmentId, 20]]),
       grow,
       unloadedCount: () => 100,
@@ -1142,6 +1138,39 @@ describe("sidebar settled pagination", () => {
     await expect
       .element(screen.getByRole("button", { name: "Could not load older threads. Retry" }))
       .toBeInTheDocument();
+  });
+
+  it("reads on past a profile's limit while another environment keeps failing", async () => {
+    using stack = new DisposableStack();
+    const { environmentId } = project("active");
+    const failedId = EnvironmentId.make("failed");
+    const grow = vi.fn();
+    const retry = vi.fn();
+    await using screen = await renderProfileSettledShelf(stack, {
+      environments: new Map([
+        [environmentId, olderPages("ready")],
+        [failedId, olderPages("failed")],
+      ]),
+      pages: new Map([
+        [environmentId, 20],
+        [failedId, 1],
+      ]),
+      failed: true,
+      grow,
+      retry,
+      unloadedCount: () => 5,
+    });
+    const retryButton = screen.getByRole("button", { name: "Could not load older threads. Retry" });
+
+    await expect.element(retryButton).toBeInTheDocument();
+    await act(() => (retryButton.element() as HTMLButtonElement).click());
+    expect(retry).toHaveBeenCalledOnce();
+    expect(grow).toHaveBeenLastCalledWith(
+      new Map([
+        [environmentId, 21],
+        [failedId, 1],
+      ]),
+    );
   });
 });
 

@@ -677,6 +677,9 @@ function useSidebarThreads(input: {
     shelves.listedSettledThreads,
     isInProfile === null ? undefined : settledTail.maxPages,
   );
+  const settledAtPageLimit =
+    isInProfile !== null &&
+    Math.max(0, ...olderSettledShelf.pages.values()) >= settledTail.maxPages;
   const {
     settledCount,
     hiddenSettledCount,
@@ -751,6 +754,7 @@ function useSidebarThreads(input: {
     settledPartial,
     olderSettledShelf,
     olderSettledFailed,
+    settledAtPageLimit,
     hiddenSettledCount,
     showMoreSettled: () =>
       setSettledTail((current) => ({
@@ -1568,6 +1572,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
     settledPartial,
     olderSettledShelf,
     olderSettledFailed,
+    settledAtPageLimit,
     hiddenSettledCount,
     showMoreSettled,
     settledShelfExpanded,
@@ -4588,8 +4593,9 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                         onClick={() => {
                           if (olderSettledShelf.loading) return;
                           olderSettledShelf.retry();
-                          // A failed page was already counted when it was first asked for.
-                          if (!olderSettledFailed) showMoreSettled();
+                          // A failed page was already counted when it was first asked for. At the
+                          // page limit, count again so one failing environment cannot stop others.
+                          if (!olderSettledFailed || settledAtPageLimit) showMoreSettled();
                         }}
                         className={REVEAL_ROW_CLASS_NAME}
                       >
