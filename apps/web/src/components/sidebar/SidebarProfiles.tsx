@@ -1,4 +1,3 @@
-import { scopedThreadKey, scopeThreadRef } from "@t3tools/client-runtime/environment";
 import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/models";
 import { msg, useGT, useMessages } from "gt-react";
 import { LayersIcon } from "lucide-react";
@@ -8,7 +7,7 @@ import { cn } from "~/lib/utils";
 import { projectIconColorClassName } from "../../projectIconColors";
 import { SIDEBAR_PROFILES, type SidebarProfile } from "../../sidebarProfile";
 import { useUiStateStore } from "../../uiStateStore";
-import { resolveSidebarFolderDot, resolveThreadLastVisitedAt } from "../Sidebar.logic";
+import { resolveSidebarThreadsDot } from "../Sidebar.logic";
 import { SharedTooltipTrigger } from "../ui/shared-tooltip";
 import { FOLDER_DOT_CLASS_NAME, FOLDER_DOT_LABEL } from "./SidebarProjectFolderHeader";
 
@@ -64,18 +63,9 @@ export function SidebarProfileSwitcher(props: {
   const gt = useGT();
   const localLastVisitedAtById = useUiStateStore((state) => state.threadLastVisitedAtById);
   const dotOf = (profile: SidebarProfile) =>
-    resolveSidebarFolderDot(
-      props.threads
-        .filter((thread) => profile === "all" || props.profileOf(thread) === profile)
-        .map((thread) => ({
-          ...thread,
-          lastVisitedAt: resolveThreadLastVisitedAt(
-            thread.lastVisitedAt,
-            localLastVisitedAtById[
-              scopedThreadKey(scopeThreadRef(thread.environmentId, thread.id))
-            ],
-          ),
-        })),
+    resolveSidebarThreadsDot(
+      props.threads.filter((thread) => profile === "all" || props.profileOf(thread) === profile),
+      localLastVisitedAtById,
     );
   return (
     <div role="group" aria-label={gt`Profiles`} className="-mb-1 flex">
@@ -95,7 +85,7 @@ export function SidebarProfileSwitcher(props: {
 function ProfileButton(props: {
   profile: SidebarProfile;
   selected: boolean;
-  dot: ReturnType<typeof resolveSidebarFolderDot>;
+  dot: ReturnType<typeof resolveSidebarThreadsDot>;
   onSelect: (profile: SidebarProfile) => void;
 }) {
   const m = useMessages();

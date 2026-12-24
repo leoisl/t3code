@@ -1,10 +1,14 @@
 import { scopeThreadRef, scopedThreadKey } from "@t3tools/client-runtime/environment";
 import {
+  type EnvironmentThreadShell,
   resolveThreadConnectionStatus,
   resolveThreadWorkingStartedAt,
 } from "@t3tools/client-runtime/state/models";
 import { isShownUnderParent } from "@t3tools/client-runtime/state/threads";
-import { type ThreadListSection } from "@t3tools/client-runtime/state/thread-list";
+import {
+  resolveProjectFolderDot,
+  type ThreadListSection,
+} from "@t3tools/client-runtime/state/thread-list";
 import {
   hasUnseenCompletion,
   resolveThreadListStatus,
@@ -1014,6 +1018,22 @@ export function resolveThreadLastVisitedAt(
   return serverLastVisitedAt ?? undefined;
 }
 
+/** The status dot that stands for these threads, counting visits this device holds locally. */
+export function resolveSidebarThreadsDot(
+  threads: ReadonlyArray<EnvironmentThreadShell>,
+  localLastVisitedAtById: Readonly<Record<string, string>>,
+) {
+  return resolveProjectFolderDot(
+    threads.map((thread) => ({
+      ...thread,
+      lastVisitedAt: resolveThreadLastVisitedAt(
+        thread.lastVisitedAt,
+        localLastVisitedAtById[scopedThreadKey(scopeThreadRef(thread.environmentId, thread.id))],
+      ),
+    })),
+  );
+}
+
 // Suppress trailing double-click navigation; keyboard and synthetic clicks use detail 0.
 export function isTrailingDoubleClick(detail: number): boolean {
   return detail > 1;
@@ -1151,8 +1171,6 @@ export function resolveWindowTitleThreadStatus(
       return null;
   }
 }
-
-export { resolveProjectFolderDot as resolveSidebarFolderDot } from "@t3tools/client-runtime/state/thread-list";
 
 /**
  * Keys the old per-project sidebar saved folder open state under, most
