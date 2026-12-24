@@ -42,13 +42,15 @@ import { useThreadRouteTarget } from "../hooks/useThreadRouteTarget";
 import { I18nProvider } from "../i18n/I18nProvider";
 import {
   readEnvironmentServerConfigLoaded,
+  readEnvironmentThreadGroupsEnabled,
   readThreadShell,
   useProjects,
   useQuietThreadShells,
   useServerConfigEnvironmentIds,
 } from "../state/entities";
 import { projectFaviconUrlAtom } from "../state/assets";
-import { useEnvironmentIdentities } from "../state/environments";
+import { readEnvironmentScope, useEnvironmentScope } from "../state/session";
+import { useConnectedEnvironmentIds, useEnvironmentIdentities } from "../state/environments";
 import { useOrchestrationCommand } from "../state/use-orchestration-command";
 import { useThreadRunningTerminalIds } from "../state/terminalSessions";
 import { useTerminalUiStateStore } from "../terminalUiStateStore";
@@ -1052,6 +1054,176 @@ describe("sidebar thread click", () => {
     expect(navigate).toHaveBeenCalledWith(
       expect.objectContaining({ params: expect.objectContaining({ threadId: "thread-1" }) }),
     );
+  });
+});
+
+describe("sidebar thread groups", () => {
+  // regression: #51232 Boring sidebar listed active group members loose in their project folder
+  it("lists active group members under their group with Boring sidebar folders", async () => {
+    using stack = new DisposableStack();
+    const previousSettings = getClientSettings();
+    stack.defer(() => __setClientSettingsForTests(previousSettings));
+    __setClientSettingsForTests({ ...DEFAULT_CLIENT_SETTINGS, boringSidebarEnabled: true });
+    const previousProfile = useSidebarProfileStore.getState().profile;
+    stack.defer(() => useSidebarProfileStore.getState().setProfile(previousProfile));
+    useSidebarProfileStore.getState().setProfile("all");
+    const workspace = project("inbox");
+    const release = { id: "release-checks", name: "Release checks" };
+    const docs = { id: "docs-refresh", name: "Docs refresh" };
+    const thread = (id: string, sentMinute: number, group: typeof release | null) =>
+      makeThreadFixture({
+        environmentId: workspace.environmentId,
+        projectId: workspace.id,
+        id: ThreadId.make(id),
+        title: id,
+        latestUserAuthoredMessageAt: `2026-01-02T00:0${sentMinute}:00.000Z`,
+        group,
+      });
+    vi.mocked(useProjects).mockReturnValue([workspace]);
+    // Folders sort by send time, and these sends alternate between the groups.
+    vi.mocked(useQuietThreadShells).mockReturnValue([
+      {
+        ...thread("release-new", 5, release),
+        modelSelection: {
+          instanceId: ProviderInstanceId.make("claudeAgent_personal_claude"),
+          model: "model",
+        },
+      },
+      thread("docs-new", 4, docs),
+      thread("ungrouped", 3, null),
+      thread("release-old", 2, release),
+      thread("docs-old", 1, docs),
+    ]);
+    vi.mocked(useServerConfigEnvironmentIds).mockReturnValue(new Set([workspace.environmentId]));
+    vi.mocked(useThreadRouteTarget).mockReturnValue(null);
+    await using screen = await render(
+      <SidebarProvider>
+        <Sidebar routeReveal={{ observedKey: null, pendingKey: null }} />
+      </SidebarProvider>,
+    );
+    await expect.element(screen.getByText("ungrouped", { exact: true })).toBeVisible();
+
+    const threadRow = (id: string) =>
+      scopedThreadKey(scopeThreadRef(workspace.environmentId, ThreadId.make(id)));
+    const folder = `folder:local:/projects/${workspace.id}`;
+    const rows = () =>
+      Array.from(
+        screen.container.querySelectorAll<HTMLElement>(
+          '[data-sidebar-row]:not([data-sidebar-row^="shelf:"])',
+        ),
+        (row) => [row.dataset.sidebarRow, row.dataset.sidebarParent ?? null],
+      );
+    expect(rows()).toEqual([
+      [folder, null],
+      [threadRow("ungrouped"), folder],
+      ["group:active:release-checks", null],
+      [threadRow("release-new"), "group:active:release-checks"],
+      [threadRow("release-old"), "group:active:release-checks"],
+      ["group:active:docs-refresh", null],
+      [threadRow("docs-new"), "group:active:docs-refresh"],
+      [threadRow("docs-old"), "group:active:docs-refresh"],
+    ]);
+
+    // A group sorts by the threads the profile lists, not by the newer one it hides.
+    await screen.getByRole("button", { name: /^Work/ }).click();
+    await vi.waitFor(() =>
+      expect(rows()).toEqual([
+        [folder, null],
+        [threadRow("ungrouped"), folder],
+        ["group:active:docs-refresh", null],
+        [threadRow("docs-new"), "group:active:docs-refresh"],
+        [threadRow("docs-old"), "group:active:docs-refresh"],
+        ["group:active:release-checks", null],
+        [threadRow("release-old"), "group:active:release-checks"],
+      ]),
+    );
+  });
+
+  it("drags threads into and out of a group with Boring sidebar folders", async () => {
+    using stack = new DisposableStack();
+    const previousSettings = getClientSettings();
+    stack.defer(() => __setClientSettingsForTests(previousSettings));
+    __setClientSettingsForTests({ ...DEFAULT_CLIENT_SETTINGS, boringSidebarEnabled: true });
+    const [inbox, billing] = [project("inbox"), project("billing")];
+    const release = { id: "release-checks", name: "Release checks" };
+    const thread = (id: string, owner: Project, group: typeof release | null) =>
+      makeThreadFixture({
+        environmentId: owner.environmentId,
+        projectId: owner.id,
+        id: ThreadId.make(id),
+        title: id,
+        group,
+      });
+    // Every inbox thread is grouped, so inbox has no folder until one of them is dragged.
+    const [member, ungrouped] = [thread("member", inbox, release), thread("loose", billing, null)];
+    const setGroup = vi.fn().mockResolvedValue(AsyncResult.success(undefined));
+    vi.mocked(useProjects).mockReturnValue([inbox, billing]);
+    vi.mocked(useQuietThreadShells).mockReturnValue([member, ungrouped]);
+    vi.mocked(useServerConfigEnvironmentIds).mockReturnValue(new Set([inbox.environmentId]));
+    vi.mocked(useThreadRouteTarget).mockReturnValue(null);
+    vi.mocked(useConnectedEnvironmentIds).mockReturnValue([inbox.environmentId]);
+    vi.mocked(useOrchestrationCommand).mockReturnValue(setGroup);
+    vi.mocked(useEnvironmentScope).mockReturnValue(true);
+    vi.mocked(readEnvironmentScope).mockReturnValue(true);
+    vi.mocked(readEnvironmentThreadGroupsEnabled).mockReturnValue(true);
+    vi.mocked(readThreadShell).mockImplementation(
+      (ref) => [member, ungrouped].find((candidate) => candidate.id === ref.threadId) ?? null,
+    );
+    stack.defer(() => {
+      vi.mocked(useConnectedEnvironmentIds).mockReset();
+      vi.mocked(useOrchestrationCommand).mockReset();
+      vi.mocked(useEnvironmentScope).mockReset();
+      vi.mocked(readEnvironmentScope).mockReset();
+      vi.mocked(readEnvironmentThreadGroupsEnabled).mockReset();
+      vi.mocked(readThreadShell).mockReset();
+    });
+    await using screen = await render(
+      <SidebarProvider>
+        <Sidebar routeReveal={{ observedKey: null, pendingKey: null }} />
+      </SidebarProvider>,
+    );
+    const row = (id: string) =>
+      screen.container.querySelector<HTMLElement>(`[data-sidebar-row="${CSS.escape(id)}"]`);
+    const rowOf = ({ environmentId, id }: typeof member) =>
+      row(scopedThreadKey(scopeThreadRef(environmentId, id)));
+    await expect.element(screen.getByText("loose", { exact: true })).toBeVisible();
+
+    const inboxFolder = () => row(`folder:local:/projects/${inbox.id}`);
+    const drag = async (from: HTMLElement, to: () => HTMLElement | null) => {
+      const pointer = (type: string, target: HTMLElement, offsetY: number) => {
+        const { left, top } = target.getBoundingClientRect();
+        return new PointerEvent(type, {
+          bubbles: true,
+          cancelable: true,
+          isPrimary: true,
+          pointerId: 1,
+          buttons: type === "pointerup" ? 0 : 1,
+          clientX: left + 20,
+          clientY: top + offsetY,
+        });
+      };
+      await act(() => from.dispatchEvent(pointer("pointerdown", from, 4)));
+      await act(() => document.dispatchEvent(pointer("pointermove", from, 16)));
+      const target = to()!;
+      await act(() => document.dispatchEvent(pointer("pointermove", target, 8)));
+      await act(() => document.dispatchEvent(pointer("pointerup", target, 8)));
+      // The drag swallows the click a browser ends the press with, or else the next one.
+      await act(() => from.dispatchEvent(new MouseEvent("click", { bubbles: true })));
+    };
+
+    await drag(rowOf(ungrouped)!, () => rowOf(member));
+    expect(setGroup).toHaveBeenLastCalledWith({
+      environmentId: billing.environmentId,
+      input: { threadId: ungrouped.id, group: release, expectedGroup: null },
+    });
+
+    expect(inboxFolder()).toBeNull();
+    await drag(rowOf(member)!, inboxFolder);
+    expect(setGroup).toHaveBeenLastCalledWith({
+      environmentId: inbox.environmentId,
+      input: { threadId: member.id, group: null, expectedGroup: release },
+    });
+    expect(setGroup).toHaveBeenCalledTimes(2);
   });
 });
 
