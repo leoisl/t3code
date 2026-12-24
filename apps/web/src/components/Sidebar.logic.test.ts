@@ -51,7 +51,11 @@ import { ProviderInstanceId } from "@t3tools/contracts/providerInstance";
 
 import { DEFAULT_INTERACTION_MODE, DEFAULT_RUNTIME_MODE, type Thread } from "../types";
 import { makeThreadFixture, type ThreadFixtureOverrides } from "../test-fixtures";
-import { resolveSidebarRouteReveal } from "./sidebar/routeReveal";
+import {
+  resolveSidebarRouteProfile,
+  resolveSidebarRouteReveal,
+  type SidebarRouteReveal,
+} from "./sidebar/routeReveal";
 
 const localEnvironmentId = EnvironmentId.make("environment-local");
 
@@ -995,6 +999,45 @@ describe("resolveSidebarRouteReveal", () => {
         findThread,
       }),
     ).toEqual({ pendingKey: hiddenKey, widensScope: true });
+  });
+});
+
+describe("resolveSidebarRouteProfile", () => {
+  const hidden = makeThreadFixture();
+
+  // Each step is one render: the open route, the key of the row standing for it, and the answer.
+  it.each<[string, Array<[string | null, string | null, "work" | "personal"]>]>([
+    [
+      "follows the first thread opened after a page with no row",
+      [
+        [null, null, "work"],
+        ["thread", "thread", "personal"],
+      ],
+    ],
+    [
+      "keeps the profile on the thread the window opened on",
+      [
+        ["thread", "thread", "work"],
+        ["thread", "thread", "work"],
+      ],
+    ],
+  ])("%s", (_name, steps) => {
+    const reveal: SidebarRouteReveal = { observedKey: null, pendingKey: null };
+    const answers = steps.map(([route, routeKey]) =>
+      resolveSidebarRouteProfile({
+        reveal,
+        route,
+        routeKey,
+        routeKeyInPlace: false,
+        isSearching: false,
+        delegatedUnderParent: new Set(),
+        // A subagent has no shell yet on the first render after a reload.
+        findThread: (key) => (key === "subagent" ? undefined : hidden),
+        chosenProfile: "work",
+        profileOf: () => "personal",
+      }),
+    );
+    expect(answers).toEqual(steps.map(([, , answer]) => answer));
   });
 });
 

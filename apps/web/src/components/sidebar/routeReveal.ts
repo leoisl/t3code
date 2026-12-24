@@ -16,9 +16,10 @@ export interface SidebarRouteReveal {
   pendingKey: string | null;
   // A draft's first send names its thread without navigating; the user is not looking for it.
   pendingInPlace?: boolean;
-  // The route the window opened on, as after a reload. The user went nowhere, so the sidebar keeps
-  // the profile they left it on.
-  pendingInitial?: boolean;
+  // Until the user leaves the route the window opened on, as after a reload, the sidebar keeps the
+  // profile they left it on. A page with no row counts, so that route can be null.
+  openedRoute?: string | null;
+  hasLeftOpenedRoute?: boolean;
 }
 
 function pendingSidebarRouteReveal(
@@ -28,7 +29,6 @@ function pendingSidebarRouteReveal(
 ): string | null {
   if (routeKey === null) return null;
   if (reveal.observedKey !== routeKey) {
-    reveal.pendingInitial = reveal.observedKey === null;
     reveal.observedKey = routeKey;
     reveal.pendingKey = routeKey;
     reveal.pendingInPlace = inPlace;
@@ -157,12 +157,17 @@ export function resolveSidebarRouteReveal<T extends RevealableThread>(
  */
 export function resolveSidebarRouteProfile<T extends RevealableThread, Profile>(
   input: PendingRouteInput<T> & {
+    // The open route itself: a subagent keeps it when its row becomes a listed parent.
+    readonly route: string | null;
     readonly chosenProfile: Profile;
     readonly profileOf: (thread: T) => Profile;
   },
 ): Profile {
+  const { reveal, route } = input;
+  if (reveal.openedRoute === undefined) reveal.openedRoute = route;
+  else if (reveal.openedRoute !== route) reveal.hasLeftOpenedRoute = true;
   const { thread } = pendingListedThread(input);
-  return thread === undefined || input.reveal.pendingInitial
+  return thread === undefined || !reveal.hasLeftOpenedRoute
     ? input.chosenProfile
     : input.profileOf(thread);
 }

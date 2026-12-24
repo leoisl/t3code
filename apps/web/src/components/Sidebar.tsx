@@ -1360,7 +1360,12 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
   const profile: SidebarProfile =
     chosenProfile === "all"
       ? chosenProfile
-      : resolveSidebarRouteProfile({ ...routeRevealInput, chosenProfile, profileOf });
+      : resolveSidebarRouteProfile({
+          ...routeRevealInput,
+          route: routeThreadKey ?? routeRevealKey,
+          chosenProfile,
+          profileOf,
+        });
   const profileLabel = useSidebarProfileLabel(profile);
   const isInProfile =
     profile === "all" ? null : (thread: EnvironmentThreadShell) => profileOf(thread) === profile;
