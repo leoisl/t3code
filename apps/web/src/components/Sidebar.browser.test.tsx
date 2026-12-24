@@ -1055,6 +1055,71 @@ describe("sidebar settled pagination", () => {
 
     await expect.poll(settledRows).toBe(35);
   });
+
+  it("stops reading a profile's older threads at the page limit until Show more", async () => {
+    using stack = new DisposableStack();
+    const previousProfile = useSidebarProfileStore.getState().profile;
+    stack.defer(() => useSidebarProfileStore.getState().setProfile(previousProfile));
+    useSidebarProfileStore.getState().setProfile("work");
+    const activeProject = project("active");
+    const { environmentId } = activeProject;
+    const pages = new Map([[environmentId, 20]]);
+    const grow = vi.fn();
+    const environments = new Map([
+      [
+        environmentId,
+        {
+          older: { before: "2026-01-01T00:00:00.000Z", beforeMs: 0, counts: new Map() },
+          pages: {
+            reads: [],
+            frontier: { settledAt: "2026-01-01T00:00:00.000Z" },
+            status: "ready" as const,
+          },
+        },
+      ],
+    ]);
+    const originalShelf = vi.mocked(shelfHooks.useOlderSettledShelf).getMockImplementation()!;
+    using _shelf = vi.spyOn(shelfHooks, "useOlderSettledShelf").mockImplementation((input) => ({
+      ...originalShelf(input),
+      environments,
+      pages,
+      grow,
+      isListed: () => true,
+      unloadedCount: () => 100,
+    }));
+    vi.mocked(useProjects).mockReturnValue([activeProject]);
+    vi.mocked(useQuietThreadShells).mockReturnValue(
+      Array.from({ length: 3 }, (_, index) => ({
+        ...threadShell(activeProject.id, index),
+        modelSelection: { instanceId: ProviderInstanceId.make("claudeAgent"), model: "model" },
+        runtime: null,
+        settledOverride: "settled" as const,
+        settledAt: "2026-01-01T00:00:00.000Z",
+      })),
+    );
+    vi.mocked(useServerConfigEnvironmentIds).mockReturnValue(new Set([environmentId]));
+    stack.defer(() => {
+      vi.mocked(useProjects).mockReset();
+      vi.mocked(useQuietThreadShells).mockReset();
+      vi.mocked(useServerConfigEnvironmentIds).mockReset();
+    });
+    await using screen = await render(
+      <SidebarProvider>
+        <Sidebar routeReveal={{ observedKey: null, pendingKey: null }} />
+      </SidebarProvider>,
+    );
+    const shelf = screen.container.querySelector<HTMLElement>(
+      '[data-sidebar-row="shelf:settled"]',
+    )!;
+    if (shelf.getAttribute("aria-expanded") === "false") await act(() => shelf.click());
+    const moreButton = screen.getByRole("button", { name: "Show more", exact: true });
+
+    await expect.element(moreButton).toBeInTheDocument();
+    expect(grow).not.toHaveBeenCalled();
+
+    await act(() => (moreButton.element() as HTMLButtonElement).click());
+    expect(grow).toHaveBeenLastCalledWith(new Map([[environmentId, 21]]));
+  });
 });
 
 describe("sidebar settled placement", () => {
