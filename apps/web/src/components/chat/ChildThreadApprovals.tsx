@@ -50,6 +50,11 @@ function ChildApproval({
           Approval needed from <Var>{childLink}</Var>
         </T>
       </p>
+      {approval.commandSummary ? (
+        <p className="mb-2 text-muted-foreground select-text wrap-anywhere">
+          {approval.commandSummary}
+        </p>
+      ) : null}
       {approval.pushHooks ? (
         <>
           <p className="mb-1">{messages(PUSH_HOOKS_APPROVAL_QUESTION)}</p>
