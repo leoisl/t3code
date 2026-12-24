@@ -185,8 +185,8 @@ type CloneFallback =
   | { readonly protocol: "ssh"; readonly url: string };
 
 /**
- * SSH rejection can be retried over HTTPS when the host's credential helper is available,
- * and a GitHub HTTPS authentication failure can be retried over SSH. Explicit protocol
+ * SSH that is refused or cannot connect can be retried over HTTPS when the host's credential
+ * helper is available, and a GitHub HTTPS authentication failure can be retried over SSH. Explicit protocol
  * requests and embedded URL credentials must not fall back; unknown URL shapes must not be guessed.
  */
 function fallbackClone(
@@ -215,9 +215,11 @@ function fallbackClone(
   return null;
 }
 
-const isSshRejection = (error: SourceControlRepositoryError) =>
+const isSshUnusable = (error: SourceControlRepositoryError) =>
   isGitCommandError(error.cause) &&
-  (error.cause.reason === "authentication_failed" || error.cause.reason === "host_key_unverified");
+  (error.cause.reason === "authentication_failed" ||
+    error.cause.reason === "host_key_unverified" ||
+    error.cause.sshConnectionFailed === true);
 
 const isHttpsAuthRejection = (error: SourceControlRepositoryError) =>
   isGitCommandError(error.cause) && error.cause.reason === "authentication_failed";
@@ -226,7 +228,7 @@ function isRetryableFallbackError(
   fallback: CloneFallback,
   error: SourceControlRepositoryError,
 ): boolean {
-  return fallback.protocol === "https" ? isSshRejection(error) : isHttpsAuthRejection(error);
+  return fallback.protocol === "https" ? isSshUnusable(error) : isHttpsAuthRejection(error);
 }
 
 function fallbackFailureDetail(
@@ -634,7 +636,7 @@ export const make = Effect.gen(function* () {
         };
       }
 
-      const push = (pushUrl: string) =>
+      const push = (pushUrl: string, failureNote = "") =>
         git.pushCurrentBranch(input.cwd, null, { remoteName }).pipe(
           Effect.map((result) => ({ branch: result.branch, remoteUrl: pushUrl })),
           Effect.mapError(
@@ -642,23 +644,26 @@ export const make = Effect.gen(function* () {
               new SourceControlRepositoryError({
                 operation: "publishRepository",
                 provider: providerKind,
-                detail: publishPushFailureDetail({
-                  urls,
-                  remoteName,
-                  remoteUrl: pushUrl,
-                  reason: cause.reason,
-                }),
+                detail:
+                  publishPushFailureDetail({
+                    urls,
+                    remoteName,
+                    remoteUrl: pushUrl,
+                    reason: cause.reason,
+                  }) + failureNote,
                 cause,
               }),
           ),
         );
 
-      // Like clone, an auto-selected SSH remote switches to HTTPS when SSH is refused;
+      // Like clone, an auto-selected SSH remote switches to HTTPS when SSH is refused or cannot connect;
       // otherwise the remote keeps failing every later fetch and push.
-      const canSwitchToHttps = input.protocol !== "ssh" && remoteUrl === urls.sshUrl;
+      // Hosts without SSH report their HTTPS address as both.
+      const canSwitchToHttps =
+        input.protocol !== "ssh" && remoteUrl === urls.sshUrl && urls.url !== urls.sshUrl;
       const pushed = yield* push(remoteUrl).pipe(
         Effect.catchIf(
-          (error) => canSwitchToHttps && isSshRejection(error),
+          (error) => canSwitchToHttps && isSshUnusable(error),
           (sshError) =>
             git
               .execute({
@@ -668,7 +673,12 @@ export const make = Effect.gen(function* () {
               })
               .pipe(
                 Effect.mapError(() => sshError),
-                Effect.andThen(push(urls.url)),
+                Effect.andThen(
+                  push(
+                    urls.url,
+                    ` SSH failed first, so the remote now uses HTTPS. To switch it back, run "git remote set-url ${remoteName} ${urls.sshUrl}".`,
+                  ),
+                ),
               ),
         ),
       );

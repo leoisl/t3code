@@ -415,6 +415,11 @@ export class GitCommandError extends Schema.TaggedError<GitCommandError>()("GitC
   stderrLength: Schema.optional(Schema.Number),
   outputLength: Schema.optional(Schema.Number),
   reason: ForwardCompatibleOptional(GitCommandFailureReason),
+  /**
+   * Set when ssh never reached the host. The reason stays `remote_unreachable`, because older
+   * clients drop reasons they don't know and would lose it from their message.
+   */
+  sshConnectionFailed: Schema.optional(Schema.Boolean),
   detail: Schema.String,
   cause: Schema.optional(Schema.Defect()),
 }) {

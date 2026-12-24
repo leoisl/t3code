@@ -899,6 +899,8 @@ const GIT_DIAGNOSTIC_LINE_PATTERN = /^(?:fatal|error):|^!\s|^\s+!\s/;
 // SSH credential refusals are unprefixed; Git's later generic error would otherwise misclassify them as unreachable.
 const SSH_TRANSPORT_REFUSAL_PATTERN =
   /Permission denied \((?:publickey|password|keyboard-interactive)|Permission denied, please try again|Host key verification failed/i;
+// A missing repository is `remote_unreachable` too; only ssh's own line tells them apart.
+const SSH_CONNECTION_FAILURE_PATTERN = /^ssh: (?:connect to host|Could not resolve hostname) /m;
 
 function classifyGitFailure(stderr: string): GitCommandFailureReason | null {
   const diagnostics = stderr
@@ -919,6 +921,13 @@ function classifyGitFailure(stderr: string): GitCommandFailureReason | null {
     return reason;
   }
   return null;
+}
+
+function gitFailureAttributes(reason: GitCommandFailureReason | null, stderr: string) {
+  if (reason === null) return {};
+  return reason === "remote_unreachable" && SSH_CONNECTION_FAILURE_PATTERN.test(stderr)
+    ? { reason, sshConnectionFailed: true }
+    : { reason };
 }
 
 function parseDefaultBranchFromRemoteHeadRef(value: string, remoteName: string): string | null {
@@ -1029,8 +1038,9 @@ function fetchFailureDetail(stderr: string): string | undefined {
     return "Git could not authenticate with the remote. Check Git credentials or SSH access on the server, then retry.";
   }
   if (
+    SSH_CONNECTION_FAILURE_PATTERN.test(stderr) ||
     lines.some((line) =>
-      /^(?:(?:fatal: |ssh: )?Could not resolve host(?:name)?\b|fatal: unable to access .+: (?:Could not resolve host|Failed to connect)\b|ssh: connect to host \S+ port \d+: (?:Connection timed out|Connection refused|Network is unreachable)\b)/i.test(
+      /^(?:(?:fatal: )?Could not resolve host(?:name)?\b|fatal: unable to access .+: (?:Could not resolve host|Failed to connect)\b)/i.test(
         line,
       ),
     )
@@ -2051,7 +2061,7 @@ export const makeGitVcsDriverCore = Effect.fn("makeGitVcsDriverCore")(function* 
           const reason = detail === null ? classifyGitFailure(stderr.text) : "push_hook_failed";
           return yield* new GitCommandError({
             ...gitCommandContext(commandInput),
-            ...(reason === null ? {} : { reason }),
+            ...gitFailureAttributes(reason, stderr.text),
             detail: detail ?? gitFailureDetail(reason),
             exitCode,
             stdoutLength: stdout.text.length,
@@ -2198,7 +2208,7 @@ export const makeGitVcsDriverCore = Effect.fn("makeGitVcsDriverCore")(function* 
         return Effect.fail(
           new GitCommandError({
             ...gitCommandContext({ operation, cwd, args }),
-            ...(reason === null ? {} : { reason }),
+            ...gitFailureAttributes(reason, result.stderr),
             detail: options.fallbackErrorDetail ?? detail ?? gitFailureDetail(reason),
             ...(result.exitCode === null ? {} : { exitCode: result.exitCode }),
             stdoutLength: result.stdout.length,
@@ -7053,7 +7063,7 @@ export const makeGitVcsDriverCore = Effect.fn("makeGitVcsDriverCore")(function* 
       const reason = classifyGitFailure(result.stderr);
       return yield* new GitCommandError({
         ...gitCommandContext({ operation: "GitVcsDriver.pullCurrentBranch.pull", cwd, args }),
-        ...(reason === null ? {} : { reason }),
+        ...gitFailureAttributes(reason, result.stderr),
         detail: fetchFailureDetail(result.stderr) ?? "git pull failed",
         exitCode: result.exitCode,
         stdoutLength: result.stdout.length,
@@ -11611,7 +11621,7 @@ export const makeGitVcsDriverCore = Effect.fn("makeGitVcsDriverCore")(function* 
           cwd: input.cwd,
           args,
         }),
-        ...(reason === null ? {} : { reason }),
+        ...gitFailureAttributes(reason, result.stderr),
         detail: fetchFailureDetail(result.stderr) ?? gitFailureDetail(reason),
         ...(result.exitCode === null ? {} : { exitCode: result.exitCode }),
         stdoutLength: result.stdout.length,
