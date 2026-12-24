@@ -1337,10 +1337,15 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
   const setProfile = useSidebarProfileStore((store) => store.setProfile);
   const profileOf = (thread: EnvironmentThreadShell) =>
     resolveThreadSidebarProfile(providerEntriesByEnvironment, thread);
-  // Search results replace the thread list; the profile waits for it to return.
+  // Search results replace the thread list, and until its account names load a thread can look like
+  // the other profile's. The profile waits for both.
   const routeRowThread =
     showThreadList && routeRowThreadKey !== null
-      ? threads.find((candidate) => threadShellKey(candidate) === routeRowThreadKey)
+      ? threads.find(
+          (candidate) =>
+            threadShellKey(candidate) === routeRowThreadKey &&
+            providerEntriesByEnvironment.has(candidate.environmentId),
+        )
       : undefined;
   const routeProfile = resolveSidebarRouteProfile({
     reveal: routeReveal,
@@ -1364,9 +1369,9 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
     routeKey: routeRevealKey,
     routeKeyInPlace,
     isSearching: !showThreadList,
-    // A thread the profile hides has no row to widen the scope for.
+    // Only a thread the profile lists has a row to widen the scope for.
     scopedProjectKeys:
-      routeRowThread === undefined || isInProfile === null || isInProfile(routeRowThread)
+      isInProfile === null || (routeRowThread !== undefined && isInProfile(routeRowThread))
         ? chosenScopeProjectKeys
         : null,
     delegatedUnderParent,
@@ -1391,7 +1396,10 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
     ) === profile;
   // The profile's name covers all of its projects, so picking one also drops the project filter.
   const selectProfile = useStableCallback((next: SidebarProfile) => {
-    if (next !== profile) releaseSidebarRouteProfile(routeReveal);
+    // A pick lets go of the open thread, unless it lists that thread.
+    if (routeRowThread === undefined || profileOf(routeRowThread) !== next) {
+      releaseSidebarRouteProfile(routeReveal);
+    }
     setProfile(next);
     setProjectScopeKeys([]);
   });

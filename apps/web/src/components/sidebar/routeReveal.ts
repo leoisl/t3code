@@ -144,7 +144,8 @@ export function resolveSidebarRouteReveal<T extends RevealableThread>(input: {
 export function resolveSidebarRouteProfile<T extends RevealableThread, Profile>(input: {
   readonly reveal: SidebarRouteReveal;
   // The open route itself: a subagent keeps it when its row becomes a listed parent. Undefined on
-  // the index page, which the app leaves by itself for a draft or the current folder's thread.
+  // the index page. The app leaves that by itself for a draft or the current folder's thread, so
+  // what opens next counts as the first route again.
   readonly route: string | null | undefined;
   readonly thread: T | undefined;
   readonly delegatedUnderParent: ReadonlySet<string>;

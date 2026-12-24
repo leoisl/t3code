@@ -1,3 +1,4 @@
+import { RegistryContext } from "@effect/atom-react";
 import appCss from "../index.css?inline";
 import {
   createMemoryHistory,
@@ -24,6 +25,8 @@ import { SourceControlProviderKind } from "@t3tools/contracts/sourceControl";
 import { resolveSidebarRowLayout } from "./sidebar/sidebarRowLayout";
 import { isMacPlatform } from "@t3tools/shared/keybindings";
 import * as AsyncResult from "effect/reactivity/AsyncResult";
+import * as Atom from "effect/reactivity/Atom";
+import * as AtomRegistry from "effect/reactivity/AtomRegistry";
 import { describe, expect, it, vi } from "vite-plus/test";
 import { page, userEvent } from "vite-plus/test/browser";
 import { useState, type ReactNode } from "react";
@@ -53,7 +56,7 @@ import { useThreadSelectionStore } from "../threadSelectionStore";
 import { useSidebarProfileStore } from "../sidebarProfile";
 import { useUiStateStore } from "../uiStateStore";
 import type { Project } from "../types";
-import Sidebar from "./Sidebar";
+import Sidebar, { sidebarProviderEntriesAtom } from "./Sidebar";
 import { THREAD_JUMP_HINT_SHOW_DELAY_MS } from "./Sidebar.logic";
 import { SortableThreadRow } from "./sidebar/SidebarThreadRow";
 import { SharedTooltipProvider } from "./ui/shared-tooltip";
@@ -271,11 +274,20 @@ it("lists one profile's threads, and changes profile only for a click or a newly
   stack.defer(() => vi.mocked(useProjects).mockReset());
   stack.defer(() => vi.mocked(useQuietThreadShells).mockReset());
   stack.defer(() => vi.mocked(useThreadRouteTarget).mockReset());
+  const registry = AtomRegistry.make({
+    initialValues: [
+      Atom.initialValue(sidebarProviderEntriesAtom, new Map([[web.environmentId, new Map()]])),
+    ],
+  });
+  stack.defer(() => registry.dispose());
+  registry.mount(sidebarProviderEntriesAtom);
   const routeReveal = { observedKey: null, pendingKey: null };
   const sidebar = () => (
-    <SidebarProvider>
-      <Sidebar routeReveal={routeReveal} />
-    </SidebarProvider>
+    <RegistryContext value={registry}>
+      <SidebarProvider>
+        <Sidebar routeReveal={routeReveal} />
+      </SidebarProvider>
+    </RegistryContext>
   );
 
   // A reload can open on a thread of another profile.
