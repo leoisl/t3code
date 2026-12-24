@@ -142,7 +142,7 @@ export function SidebarProfilePill({ profile }: { profile: SidebarProfile }) {
                     { opacity: 1, transform: "none", offset: 0.8 },
                     { opacity: 0, transform: "none" },
                   ],
-              { duration: PILL_MS, easing: "ease-out" },
+              { duration: PILL_MS, easing: "ease-out", fill: "forwards" },
             );
             animation.onfinish = () => setShown({ profile, visible: false });
             return () => animation.cancel();
