@@ -1328,18 +1328,21 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
   // scrolled away; a remount starts at the top, so each mount scrolls to the open
   // thread once. Render decides the widening, so the first frame of the new route
   // already lists the row; the active row's ref callback scrolls to it.
-  const { widensScope: revealWidensScope } = resolveSidebarRouteReveal({
+  const routeRevealInput = {
     reveal: routeReveal,
     routeKey: routeRevealKey,
     routeKeyInPlace,
     isSearching: !showThreadList,
-    scopedProjectKeys: chosenScopeProjectKeys,
     delegatedUnderParent,
     // An unsent draft's key names no thread, so it never scans the list.
-    findThread: (key) =>
+    findThread: (key: string) =>
       key === routeRowThreadKey
         ? threads.find((candidate) => threadShellKey(candidate) === key)
         : undefined,
+  };
+  const { widensScope: revealWidensScope } = resolveSidebarRouteReveal({
+    ...routeRevealInput,
+    scopedProjectKeys: chosenScopeProjectKeys,
   });
   const projectScopeKeys = revealWidensScope ? [] : chosenProjectScopeKeys;
   const chosenProfile = useSidebarProfileStore((store) => store.profile);
@@ -1350,17 +1353,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
   const profile: SidebarProfile =
     chosenProfile === "all"
       ? chosenProfile
-      : resolveSidebarRouteProfile({
-          chosenProfile,
-          profileOf,
-          reveal: routeReveal,
-          routeKey: routeRevealKey,
-          routeKeyInPlace,
-          isSearching: !showThreadList,
-          delegatedUnderParent,
-          findThread: () =>
-            threads.find((candidate) => threadShellKey(candidate) === routeRowThreadKey),
-        });
+      : resolveSidebarRouteProfile({ ...routeRevealInput, chosenProfile, profileOf });
   const profileLabel = useSidebarProfileLabel(profile);
   const isInProfile =
     profile === "all" ? null : (thread: EnvironmentThreadShell) => profileOf(thread) === profile;

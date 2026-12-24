@@ -111,29 +111,42 @@ export function useActiveRowReveal(
 
 type RevealableThread = VisibleThreadListThread;
 
-// Render records the route before deciding, so the first render of a new route
-// already widens the scope. Only a route reveal widens: the once-per-mount
-// scroll never changes a scope the user chose.
-export function resolveSidebarRouteReveal<T extends RevealableThread>(input: {
+interface PendingRouteInput<T> {
   readonly reveal: SidebarRouteReveal;
   readonly routeKey: string | null;
   readonly routeKeyInPlace: boolean;
   readonly isSearching: boolean;
-  readonly scopedProjectKeys: ReadonlySet<string> | null;
   readonly delegatedUnderParent: ReadonlySet<string>;
   readonly findThread: (key: string) => T | undefined;
-}): { readonly pendingKey: string | null; readonly widensScope: boolean } {
-  const { reveal, routeKey, isSearching, scopedProjectKeys, delegatedUnderParent, findThread } =
-    input;
+}
+
+// Records the route and finds the thread it still owes a reveal, if the list can show that thread.
+function pendingListedThread<T extends RevealableThread>(input: PendingRouteInput<T>) {
+  const { reveal, routeKey, isSearching, delegatedUnderParent, findThread } = input;
   const pendingKey = pendingSidebarRouteReveal(reveal, routeKey, input.routeKeyInPlace);
   // Search results replace the thread list; the reveal waits for it to return.
-  const thread = pendingKey === null || isSearching ? undefined : findThread(pendingKey);
+  const found = pendingKey === null || isSearching ? undefined : findThread(pendingKey);
+  const thread =
+    found !== undefined &&
+    filterVisibleThreadListThreads([found], { delegatedUnderParent }).length === 1
+      ? found
+      : undefined;
+  return { pendingKey, thread };
+}
+
+// Render records the route before deciding, so the first render of a new route
+// already widens the scope. Only a route reveal widens: the once-per-mount
+// scroll never changes a scope the user chose.
+export function resolveSidebarRouteReveal<T extends RevealableThread>(
+  input: PendingRouteInput<T> & { readonly scopedProjectKeys: ReadonlySet<string> | null },
+): { readonly pendingKey: string | null; readonly widensScope: boolean } {
+  const { scopedProjectKeys, delegatedUnderParent } = input;
+  const { pendingKey, thread } = pendingListedThread(input);
   const widensScope =
     thread !== undefined &&
     scopedProjectKeys !== null &&
     filterVisibleThreadListThreads([thread], { scopedProjectKeys, delegatedUnderParent }).length ===
-      0 &&
-    filterVisibleThreadListThreads([thread], { delegatedUnderParent }).length === 1;
+      0;
   return { pendingKey, widensScope };
 }
 
@@ -142,22 +155,14 @@ export function resolveSidebarRouteReveal<T extends RevealableThread>(input: {
  * a profile completes the reveal, which React cannot see, so the choice has to be an input here.
  * Otherwise a cached answer could take the sidebar straight back to that thread's profile.
  */
-export function resolveSidebarRouteProfile<T extends RevealableThread, Profile>(input: {
-  readonly chosenProfile: Profile;
-  readonly profileOf: (thread: T) => Profile;
-  readonly reveal: SidebarRouteReveal;
-  readonly routeKey: string | null;
-  readonly routeKeyInPlace: boolean;
-  readonly isSearching: boolean;
-  readonly delegatedUnderParent: ReadonlySet<string>;
-  readonly findThread: () => T | undefined;
-}): Profile {
-  const { chosenProfile, reveal, delegatedUnderParent } = input;
-  const pendingKey = pendingSidebarRouteReveal(reveal, input.routeKey, input.routeKeyInPlace);
-  if (pendingKey === null || reveal.pendingInitial || input.isSearching) return chosenProfile;
-  const thread = input.findThread();
-  return thread !== undefined &&
-    filterVisibleThreadListThreads([thread], { delegatedUnderParent }).length === 1
-    ? input.profileOf(thread)
-    : chosenProfile;
+export function resolveSidebarRouteProfile<T extends RevealableThread, Profile>(
+  input: PendingRouteInput<T> & {
+    readonly chosenProfile: Profile;
+    readonly profileOf: (thread: T) => Profile;
+  },
+): Profile {
+  const { thread } = pendingListedThread(input);
+  return thread === undefined || input.reveal.pendingInitial
+    ? input.chosenProfile
+    : input.profileOf(thread);
 }
