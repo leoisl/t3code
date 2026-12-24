@@ -754,6 +754,7 @@ export const layerExecutor: Layer.Layer<
                 threadId: effect.threadId,
                 commandId: effect.commandId,
                 reason: effect.request.reason,
+                taskIds: effect.request.taskIds,
               })
               .pipe(
                 Effect.mapError(

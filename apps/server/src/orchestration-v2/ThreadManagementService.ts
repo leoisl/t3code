@@ -636,6 +636,8 @@ export interface ThreadManagementServiceShape {
     readonly commandId: CommandId;
     readonly reason?: string | undefined;
     readonly stoppedBy?: OrchestrationV2ThreadReference | undefined;
+    /** All of the thread's tasks when absent. */
+    readonly taskIds?: ReadonlyArray<NodeId> | undefined;
   }) => Effect.Effect<
     void,
     Orchestrator.OrchestratorV2Error | ThreadManagementProviderInstanceDisabledError
@@ -2432,6 +2434,7 @@ const make = Effect.gen(function* () {
     const stoppedChildThreadIds = new Set<ThreadId>();
     for (const task of subagents) {
       if (task.origin !== "app_owned") continue;
+      if (input.taskIds !== undefined && !input.taskIds.includes(task.id)) continue;
       if (task.childThreadId === null) {
         // A task in a linked environment ends here; its follower then stops it there.
         // One with its result keeps it, but its thread there may run follow-up work.

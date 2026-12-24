@@ -105,7 +105,7 @@ export interface CheckpointRollbackServiceV2Shape {
     readonly checkpointId: CheckpointId;
     readonly scopeId: CheckpointScopeId;
     readonly restoreFiles?: boolean;
-    /** The rewind command: names the request when repositories are reported as left unrestored. */
+    /** The rewind command. Names it in the report of unrestored repositories and in the stop of its subagents. */
     readonly requestId?: CommandId;
   }) => Effect.Effect<void, CheckpointRollbackExecutionError>;
 }
@@ -662,7 +662,57 @@ export const layer: Layer.Layer<
               );
             }
           }
-          yield* eventSink.write({ events });
+          // Nothing shows these subagents once their runs are gone, so stop them as Stop does. One
+          // that a kept run started goes on, whatever a discarded run or the user sent it since.
+          const { subagents } = yield* projections.getThreadRecords(input.threadId, ["subagents"]);
+          const discardedRunIds = new Set(freshContext.runsToRollback.map((run) => run.id));
+          const isDiscarded = (task: (typeof subagents)[number]) =>
+            task.runId !== null && discardedRunIds.has(task.runId);
+          const childOf = (task: (typeof subagents)[number]) =>
+            task.childThreadId ?? task.remoteChild?.threadId;
+          const keptChildren = new Set(
+            subagents.filter((task) => !isDiscarded(task)).map((task) => childOf(task)),
+          );
+          const discardedTasks = subagents.filter(
+            (task) =>
+              task.origin === "app_owned" && isDiscarded(task) && !keptChildren.has(childOf(task)),
+          );
+          for (const task of discardedTasks) {
+            const delivery = task.completionDelivery?.state;
+            if (delivery === "acknowledged" || delivery === "delivered" || delivery === "disposed")
+              continue;
+            events.push(
+              yield* makeEvent({
+                type: "subagent.updated",
+                threadId: input.threadId,
+                ...(task.runId === null ? {} : { runId: task.runId }),
+                nodeId: task.id,
+                driver: task.driver,
+                providerInstanceId: task.providerInstanceId,
+                occurredAt: now,
+                payload: {
+                  ...task,
+                  completionDelivery: { state: "disposed", observedByRunId: null },
+                  updatedAt: now,
+                },
+              }),
+            );
+          }
+          const effects =
+            input.requestId === undefined || discardedTasks.length === 0
+              ? []
+              : [
+                  {
+                    id: `effect:${input.requestId}:delegated-tasks.stop`,
+                    commandId: input.requestId,
+                    threadId: input.threadId,
+                    request: {
+                      type: "delegated-tasks.stop" as const,
+                      taskIds: discardedTasks.map((task) => task.id),
+                    },
+                  },
+                ];
+          yield* eventSink.writeWithEffects({ events, effects });
           return freshContext;
         }),
       );

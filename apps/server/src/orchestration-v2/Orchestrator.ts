@@ -3026,7 +3026,11 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
   ) {
     if (thread.rollbackRequestId === undefined) return;
     const effects = yield* effectOutbox.listByCommandId(thread.rollbackRequestId);
-    return effects.find((effect) => effect.status === "pending" || effect.status === "running");
+    return effects.find(
+      (effect) =>
+        effect.request.type === "provider-thread.rollback" &&
+        (effect.status === "pending" || effect.status === "running"),
+    );
   });
 
   // Queue positions only order messages within their lane. Keep Send now ahead of older
