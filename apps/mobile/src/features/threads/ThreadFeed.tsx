@@ -410,6 +410,7 @@ import {
 import { ThreadWorkflowOpening, useWorkflowOpening } from "./thread-workflow-opening";
 import { useAtomCommand } from "../../state/use-atom-command";
 import { useV2ItemSupport } from "../../state/v2-item-support";
+import { workspaceFileOpenPath } from "@t3tools/client-runtime/project-entry-path";
 import {
   fileRoutePathSegments,
   isAbsolutePath,
@@ -3891,7 +3892,7 @@ export const ThreadFeed = memo(function ThreadFeed(props: ThreadFeedProps) {
     navigation.navigate("ThreadFile", {
       environmentId: String(props.environmentId),
       threadId: String(props.threadId),
-      path: fileRoutePathSegments(path),
+      path: fileRoutePathSegments(workspaceFileOpenPath(path, props.workspaceRoot)),
     });
   };
   // The message's own server serves T3 Code, so its thread routes open here too.
