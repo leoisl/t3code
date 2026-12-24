@@ -17,6 +17,7 @@ import type {
   OrchestrationV2ThreadProjection,
   OrchestrationV2TurnItem,
 } from "@t3tools/contracts/orchestrationV2";
+import { ProviderDriverKind } from "@t3tools/contracts/providerInstance";
 import { describe, expect, it } from "@effect/vitest";
 import * as DateTime from "effect/DateTime";
 import * as Option from "effect/Option";
@@ -975,6 +976,144 @@ it("keeps pending requests through streamed text and follows an edit to the pend
   expect(registry.get(pending)?.userInputs.map((input) => input.questions[0]?.question)).toEqual([
     "Go now?",
   ]);
+  registry.dispose();
+});
+
+it("keeps commandSummary on pending command approvals across streamed text", () => {
+  const ref = { environmentId: EnvironmentId.make("environment-1"), threadId: v2ThreadId };
+  const state = (projection: OrchestrationV2ThreadProjection) =>
+    AsyncResult.success({ ...EMPTY_ENVIRONMENT_THREAD_STATE, data: Option.some(projection) });
+  const commandRequestId = RuntimeRequestId.make("request-command");
+  const commandNodeId = NodeId.make("node-command");
+  const approvalNodeId = NodeId.make("node-approval");
+  const base = {
+    threadId: v2ThreadId,
+    runId: RunId.make("run-1"),
+    providerThreadId: null,
+    providerTurnId: null,
+    parentItemId: null,
+    startedAt: v2Now,
+    completedAt: null,
+    updatedAt: v2Now,
+    title: null,
+  };
+  const nativeRef = {
+    driver: ProviderDriverKind.make("claude"),
+    nativeId: "toolu_123",
+    strength: "strong" as const,
+  };
+  const commandItem: OrchestrationV2TurnItem = {
+    ...base,
+    id: TurnItemId.make("item-command"),
+    nodeId: commandNodeId,
+    nativeItemRef: nativeRef,
+    ordinal: 0,
+    status: "running",
+    type: "command_execution",
+    input: "kubectl get pods -n prod",
+    description: "List running prod pods",
+  };
+  const siblingItem: OrchestrationV2TurnItem = {
+    ...commandItem,
+    id: TurnItemId.make("item-sibling"),
+    nativeItemRef: null,
+    input: "bun dev",
+    description: "Start the dev server",
+  };
+  let projection: OrchestrationV2ThreadProjection = {
+    ...v2Projection,
+    turnItems: [
+      commandItem,
+      siblingItem,
+      {
+        ...base,
+        id: TurnItemId.make("item-approval"),
+        nodeId: approvalNodeId,
+        nativeItemRef: nativeRef,
+        ordinal: 1,
+        status: "waiting",
+        type: "approval_request",
+        requestId: commandRequestId,
+        requestKind: "command",
+        prompt: "kubectl get pods -n prod",
+      },
+      assistant,
+    ],
+    runtimeRequests: [
+      {
+        id: commandRequestId,
+        nodeId: approvalNodeId,
+        providerTurnId: null,
+        nativeRequestRef: nativeRef,
+        kind: "command",
+        status: "pending",
+        responseCapability: { type: "message" },
+        createdAt: v2Now,
+        resolvedAt: null,
+      },
+    ],
+  };
+  const stateAtom = Atom.make(state(projection));
+  const pending = createEnvironmentThreadDetailAtoms(() => stateAtom).pendingRequestsAtom(ref);
+  const registry = AtomRegistry.make();
+  registry.mount(pending);
+  const first = registry.get(pending);
+  expect(first?.approvals[0]?.commandSummary).toBe("List running prod pods");
+
+  projection = applyOrchestrationV2ProjectionEvent(projection, streamDelta(assistant, "Hello"))!;
+  registry.set(stateAtom, state(projection));
+  expect(registry.get(pending)).toBe(first);
+
+  projection = applyOrchestrationV2ProjectionEvent(projection, {
+    id: EventId.make("sibling-command-output"),
+    type: "turn-item.updated",
+    threadId: v2ThreadId,
+    occurredAt: later,
+    payload: { ...siblingItem, output: "ready", updatedAt: later },
+  })!;
+  registry.set(stateAtom, state(projection));
+  expect(registry.get(pending)).toBe(first);
+
+  const unrelatedNodeId = NodeId.make("node-unrelated");
+  projection = applyOrchestrationV2ProjectionEvent(projection, {
+    id: EventId.make("unrelated-node-update"),
+    type: "node.updated",
+    threadId: v2ThreadId,
+    occurredAt: later,
+    payload: {
+      id: unrelatedNodeId,
+      threadId: v2ThreadId,
+      runId: RunId.make("run-1"),
+      parentNodeId: null,
+      rootNodeId: unrelatedNodeId,
+      kind: "tool_call",
+      status: "running",
+      countsForRun: false,
+      providerThreadId: null,
+      providerTurnId: null,
+      nativeItemRef: null,
+      runtimeRequestId: null,
+      checkpointScopeId: null,
+      startedAt: v2Now,
+      completedAt: null,
+    },
+  })!;
+  registry.set(stateAtom, state(projection));
+  expect(registry.get(pending)).toBe(first);
+
+  projection = applyOrchestrationV2ProjectionEvent(projection, {
+    id: EventId.make("command-description-edit"),
+    type: "turn-item.updated",
+    threadId: v2ThreadId,
+    occurredAt: later,
+    payload: {
+      ...commandItem,
+      description: "Inspect prod pod status",
+      updatedAt: later,
+    },
+  })!;
+  registry.set(stateAtom, state(projection));
+  expect(registry.get(pending)?.approvals[0]?.commandSummary).toBe("Inspect prod pod status");
   registry.dispose();
 });
 
