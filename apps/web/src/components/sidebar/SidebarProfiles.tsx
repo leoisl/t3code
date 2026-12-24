@@ -52,7 +52,7 @@ function ProfileAvatar({
   );
 }
 
-/** Picks which accounts' threads the sidebar lists. A dot marks a profile whose threads need you. */
+/** Picks which accounts' threads the sidebar lists. Profiles not selected show the project folders' status dot. */
 export function SidebarProfileSwitcher(props: {
   selected: SidebarProfile;
   /** The threads still in play, in any profile. */
