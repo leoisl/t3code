@@ -1,0 +1,178 @@
+// check.cjs FOLDER [desktop]: walks the custom frontend's own features in the running app and prints one line per
+// case. Needs the dev server on FOLDER/home with the data of seed.sh or, with "desktop", the app from desktop.sh.
+const { spawnSync } = require("node:child_process");
+const path = require("node:path");
+const { chromium } = require("playwright");
+
+const folder = path.resolve(process.argv[2]);
+const isDesktop = process.argv[3] === "desktop";
+const data = path.join(folder, isDesktop ? "desktop" : "home");
+const root = path.resolve(__dirname, "../../..");
+const run = `-${Date.now() % 10000}`;
+let failed = 0;
+
+function t3(...args) {
+  const result = spawnSync("node", ["apps/server/src/bin.ts", ...args], {
+    cwd: root,
+    encoding: "utf8",
+  });
+  if (result.status !== 0) throw new Error(`t3 ${args.join(" ")}: ${result.stderr}`);
+  return result.stdout;
+}
+
+/** Starts a finished thread and returns its id. */
+function thread(title, account) {
+  const project = path.join(folder, "repos/storefront");
+  const options = ["--base-dir", data, "--provider", account, "--model", "todo-list"];
+  const output = t3("thread", "start", ...options, "--title", title + run, project, "go");
+  return output.trim().split("\n").pop();
+}
+
+function report(name, ok, seen = "") {
+  if (!ok) failed += 1;
+  console.log(`${ok ? "ok  " : "FAIL"} ${name}${seen ? `  [${seen}]` : ""}`);
+}
+
+async function open() {
+  if (isDesktop) {
+    const browser = await chromium.connectOverCDP("http://127.0.0.1:9333");
+    const pages = browser.contexts().flatMap((context) => context.pages());
+    return { browser, page: pages.find((page) => page.url().startsWith("t3code://app")) };
+  }
+  const browser = await chromium.launch();
+  const page = await browser.newPage({ viewport: { width: 1280, height: 1400 } });
+  await page.goto(t3("pair", "--base-dir", data).match(/Pairing URL: (\S+)/)[1]);
+  return { browser, page };
+}
+
+async function main() {
+  const { browser, page } = await open();
+  page.setDefaultTimeout(10_000);
+  const pause = (ms) => page.waitForTimeout(ms);
+  const profiles = page.getByRole("group", { name: "Profiles" });
+  const list = page.locator('[data-sidebar="content"]');
+  const row = (title) =>
+    list
+      .locator("[data-thread-item]")
+      .filter({ hasText: title + run })
+      .first();
+  const label = async (title) =>
+    (await row(title).count()) ? (await row(title).textContent()).replace(/\s+/g, " ") : null;
+  const isOpen = async (title) => (await page.title()).includes(title + run);
+  const profile = async (name) => {
+    await profiles.getByRole("button", { name: new RegExp(`^${name}`) }).click();
+    await pause(700);
+  };
+  const select = async (title) => {
+    // Rows further down are drawn a moment after scrolling to them.
+    await row(title).scrollIntoViewIfNeeded();
+    await pause(300);
+    await row(title).click();
+    await pause(1000);
+  };
+  const isAsleep = async (title) =>
+    (await row(title)
+      .getAttribute("data-sidebar-section")
+      .catch(() => null)) === "snoozed";
+  const palette = async (query, ...options) => {
+    await page.keyboard.press("Control+k");
+    await pause(500);
+    await page.keyboard.type(query, { delay: 10 });
+    for (const option of options) {
+      await pause(700);
+      await page.getByRole("option", { name: option }).first().click();
+    }
+    await pause(1500);
+  };
+  const undo = async () => {
+    await page.getByRole("button", { name: /undo$/i }).first().click();
+    await pause(1500);
+  };
+  const showSleeping = async () => {
+    const shelf = page.getByTestId("sidebar-snoozed-shelf-toggle");
+    if ((await shelf.getAttribute("aria-expanded")) === "false") await shelf.click();
+    await pause(800);
+  };
+  const untilThread = [/Until thread settles/];
+  const account = async () =>
+    (await page.locator("[data-chat-provider-model-picker]").last().innerText()).trim();
+
+  await profiles.waitFor({ timeout: 60_000 });
+  const work = "Work task";
+  const personal = "Personal task";
+  thread(work, "claude_work");
+  const personalId = thread(personal, "claude_personal");
+  await row(personal).waitFor();
+  await pause(4000);
+
+  await profile("Work");
+  const inWork = [await label(work), await label(personal)];
+  await profile("Personal");
+  const inPersonal = [await label(work), await label(personal)];
+  report(
+    "profiles list their own threads",
+    inWork[0] && !inWork[1] && !inPersonal[0] && inPersonal[1],
+  );
+  await page.keyboard.press("Control+Shift+o");
+  await pause(800);
+  await page
+    .getByRole("option", { name: /storefront/ })
+    .first()
+    .click();
+  await pause(1500);
+  report(
+    "a new thread uses the profile's account",
+    /^PC/.test(await account()),
+    (await account()).replace(/\s+/g, " "),
+  );
+
+  await profile("All");
+  await select(work);
+  await palette("snooze until", ...untilThread, new RegExp(personal + run));
+  await showSleeping();
+  const asleep = (await isAsleep(work)) && !(await isOpen(work));
+  report("a thread waits for one of the other profile", asleep, await label(work));
+  await select(work);
+  await palette("reschedule", /^Reschedule$/, /3 hours/);
+  report("reschedule keeps it asleep and open", (await isAsleep(work)) && (await isOpen(work)));
+  await undo();
+  report("undo brings the wait back", /Until Personal task/.test(await label(work)));
+  await select(personal);
+  await palette("settle", /^Settle/);
+  const woke = !(await isAsleep(work));
+  await undo();
+  report("settling the other one wakes it", woke);
+  report("undoing that puts it back to sleep", await isAsleep(work), await label(work));
+  await page.reload();
+  await profiles.waitFor();
+  await pause(3000);
+  await showSleeping();
+  report("a reload keeps the wait", /Until Personal task/.test(await label(work)));
+  t3("thread", "settle", "--base-dir", data, personalId);
+  await pause(3000);
+  report("it wakes when the other one settles elsewhere", !(await isAsleep(work)));
+
+  const search = page.getByRole("combobox", { name: "Search threads" }).first();
+  const find = page.getByPlaceholder("Find in thread");
+  await search.click();
+  await page.keyboard.type("fixture complete", { delay: 10 });
+  await pause(3000);
+  await list
+    .getByText(work + run, { exact: true })
+    .first()
+    .click();
+  await pause(2000);
+  const opened = await find.count();
+  await search.fill("");
+  await pause(1000);
+  report("clearing the search closes its Find", opened === 1 && (await find.count()) === 0);
+
+  await browser.close();
+  console.log(failed === 0 ? "all fine" : `${failed} failed`);
+  process.exit(failed === 0 ? 0 : 1);
+}
+
+main().catch((error) => {
+  console.error(String(error.message ?? error).slice(0, 800));
+  process.exit(1);
+});

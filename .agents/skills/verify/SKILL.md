@@ -15,25 +15,29 @@ phone apps, use `test-t3-mobile` instead.
    vp i
    vp run dev --home-dir $T/home > $T/dev.log 2>&1      # in the background; ready at "pairingUrl"
    .claude/skills/verify/seed.sh $T                     # free stand-in accounts, projects, threads
+   node .claude/skills/verify/check.cjs $T              # the custom frontend's own features, about a minute
    node apps/server/src/bin.ts pair --base-dir $T/home  # a link for Playwright; works once, loads slowly
    ```
 
 2. Use the change, then try to break it: reload, Back, the same click twice, two tabs, a connection
    held back for seconds, an account switched off, a second server added in **Settings →
-   Environments**. For the sidebar profiles, go through the scenarios in the description of
-   https://github.com/leoisl/t3code/pull/28, all of them for a new version.
+   Environments**. The description of https://github.com/leoisl/t3code/pull/28 lists the custom
+   frontend's features and scenarios. Go through those that a change can affect.
 3. Stop the dev server and repeat the main cases in the official desktop app:
 
    ```bash
    (cd apps/web && vp build)
    .claude/skills/verify/desktop.sh $T <version>        # in the background; the version in About T3 Code
+   node .claude/skills/verify/check.cjs $T desktop
    ```
 
-   Connect with `chromium.connectOverCDP("http://127.0.0.1:9333")`. The user gets `apps/web/dist` as a
+   Connect with `chromium.connectOverCDP("http://127.0.0.1:9333")`. Right-click menus are the system's
+   there: use the command palette, or `xdotool` with `DISPLAY=:77`. The user gets `apps/web/dist` as a
    zip without the `*.map` files.
 
 4. Say what you ran and what it showed. If it didn't build or start, give the error.
 
 These look like bugs but aren't: threads from `seed.sh` count as an agent's, so "the account used last"
 needs a message sent in the app first. Rows outside the visible part have `textContent` but no
-`innerText`. A row that just moved by itself ignores clicks for half a second.
+`innerText`, and a click in the same instant as scrolling to one is lost. A row that just moved by
+itself ignores clicks for half a second. A thread that waits on a question can't be settled.
