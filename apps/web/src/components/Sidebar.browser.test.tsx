@@ -1107,13 +1107,14 @@ describe("sidebar settled pagination", () => {
     pages: { reads: [], frontier: { settledAt: "2026-01-01T00:00:00.000Z" }, status },
   });
 
-  it("stops reading a profile's older threads at the page limit until Show more", async () => {
+  // 40 pages is what an earlier visit leaves behind: the profile switch resets the shown count.
+  it.each([20, 40])("reads a profile's page %i + 1 only after one Show more", async (read) => {
     using stack = new DisposableStack();
     const { environmentId } = project("active");
     const grow = vi.fn();
     await using screen = await renderProfileSettledShelf(stack, {
       environments: new Map([[environmentId, olderPages("ready")]]),
-      pages: new Map([[environmentId, 20]]),
+      pages: new Map([[environmentId, read]]),
       grow,
       unloadedCount: () => 100,
     });
@@ -1123,7 +1124,7 @@ describe("sidebar settled pagination", () => {
     expect(grow).not.toHaveBeenCalled();
 
     await act(() => (moreButton.element() as HTMLButtonElement).click());
-    expect(grow).toHaveBeenLastCalledWith(new Map([[environmentId, 21]]));
+    expect(grow).toHaveBeenLastCalledWith(new Map([[environmentId, read + 1]]));
   });
 
   it("offers Retry when the page at a profile's limit fails", async () => {

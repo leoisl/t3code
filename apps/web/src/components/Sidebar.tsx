@@ -760,7 +760,8 @@ function useSidebarThreads(input: {
       setSettledTail((current) => ({
         scopeKey: current.scopeKey,
         count: current.count + THREAD_LIST_SETTLED_PAGE_COUNT,
-        maxPages: current.maxPages + PROFILE_SETTLED_STEP_PAGES,
+        // Counted from the pages read, which outlive this count across a profile switch.
+        maxPages: Math.max(0, ...olderSettledShelf.pages.values()) + PROFILE_SETTLED_STEP_PAGES,
       })),
     settledShelfExpanded,
     toggleSettledShelf: () => setSettledShelfExpanded((value) => !value),
