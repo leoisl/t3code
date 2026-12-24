@@ -2432,19 +2432,9 @@ const make = Effect.gen(function* () {
       ),
     );
     const stoppedChildThreadIds = new Set<ThreadId>();
-    const isSelected = (task: (typeof subagents)[number]) =>
-      input.taskIds === undefined || input.taskIds.includes(task.id);
-    // A follow-up shares its child thread, so a child still working on another task goes on.
     for (const task of subagents) {
-      if (
-        task.childThreadId !== null &&
-        !isSelected(task) &&
-        isOrchestrationV2WorkActive(task.status)
-      )
-        stoppedChildThreadIds.add(task.childThreadId);
-    }
-    for (const task of subagents) {
-      if (task.origin !== "app_owned" || !isSelected(task)) continue;
+      if (task.origin !== "app_owned") continue;
+      if (input.taskIds !== undefined && !input.taskIds.includes(task.id)) continue;
       if (task.childThreadId === null) {
         // A task in a linked environment ends here; its follower then stops it there.
         // One with its result keeps it, but its thread there may run follow-up work.

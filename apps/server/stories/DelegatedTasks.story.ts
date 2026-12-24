@@ -232,7 +232,7 @@ describe("Spec: Delegated Completion Delivery", () => {
     );
   });
 
-  it.effect("a rewind leaves a message the user sent a kept turn's subagent alone", () => {
+  it.effect("a rewind leaves a kept turn's subagent and its later work alone", () => {
     const parent = Thread.ref("rewind-followup-parent");
     const child = Thread.ref("rewind-followup-child");
     return story(
@@ -247,11 +247,8 @@ describe("Spec: Delegated Completion Delivery", () => {
 
       Story.when(Thread.send(parent, "two")),
       Story.turnStarts(parent, "two"),
-      Story.when(Thread.send(child, "from the user")),
-      Story.turnStarts(child, "from the user"),
-      Story.when(
-        Thread.queue(child, "from the agent", { createdBy: "agent", creationSource: "mcp" }),
-      ),
+      Story.when(Thread.send(child, "second job", { createdBy: "agent", creationSource: "mcp" })),
+      Story.turnStarts(child, /second job/),
       Story.emit(Provider.turnCompleted(parent)),
       Story.when(Thread.rollback(parent, 2, { restoreFiles: false })),
       Story.call(Provider.rollbackThread, { threadId: parent }),
@@ -260,7 +257,6 @@ describe("Spec: Delegated Completion Delivery", () => {
       Story.emit(Provider.assistantMessage(child, "SECOND")),
       Story.emit(Provider.turnCompleted(child)),
       Story.turnStarts(parent, /SECOND/),
-      Story.turnStarts(child, /from the agent/),
     );
   });
 

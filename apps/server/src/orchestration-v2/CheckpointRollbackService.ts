@@ -662,13 +662,20 @@ export const layer: Layer.Layer<
               );
             }
           }
-          // Nothing shows these tasks once their runs are gone, so stop them as Stop does. A
-          // message the user sent a subagent is recorded on the parent's latest run, but goes on.
-          const { subagents } = yield* projections.getThreadRecords(input.threadId, ["subagents"], {
-            subagentRunIds: freshContext.runsToRollback.map((run) => run.id),
-          });
+          // Nothing shows these subagents once their runs are gone, so stop them as Stop does. One
+          // that a kept run started goes on, whatever a discarded run or the user sent it since.
+          const { subagents } = yield* projections.getThreadRecords(input.threadId, ["subagents"]);
+          const discardedRunIds = new Set(freshContext.runsToRollback.map((run) => run.id));
+          const isDiscarded = (task: (typeof subagents)[number]) =>
+            task.runId !== null && discardedRunIds.has(task.runId);
+          const childOf = (task: (typeof subagents)[number]) =>
+            task.childThreadId ?? task.remoteChild?.threadId;
+          const keptChildren = new Set(
+            subagents.filter((task) => !isDiscarded(task)).map((task) => childOf(task)),
+          );
           const discardedTasks = subagents.filter(
-            (task) => task.origin === "app_owned" && task.createdBy !== "user",
+            (task) =>
+              task.origin === "app_owned" && isDiscarded(task) && !keptChildren.has(childOf(task)),
           );
           for (const task of discardedTasks) {
             const delivery = task.completionDelivery?.state;
