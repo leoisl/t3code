@@ -1395,7 +1395,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
     setProfile(next);
     setProjectScopeKeys([]);
   });
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- writes the profile a route change followed its thread into back to the persisted profile and clears selection
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- writes the profile that went along with the open thread back to the persisted one and clears selection
   useEffect(() => {
     if (profile === chosenProfile) return;
     clearSelection();
