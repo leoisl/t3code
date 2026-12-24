@@ -19,7 +19,11 @@ import {
   resolveSelectableProviderInstanceEntry,
 } from "../providerInstances";
 import { appAtomRegistry } from "../rpc/atomRegistry";
-import { type SidebarProfile, useSidebarProfileStore } from "../sidebarProfile";
+import {
+  resolveThreadSidebarProfile,
+  type SidebarProfile,
+  useSidebarProfileStore,
+} from "../sidebarProfile";
 import { readProject, readVisibleThreadShells } from "../state/entities";
 import { environmentServerConfigsAtom } from "../state/server";
 
@@ -87,6 +91,16 @@ function readProjectAccounts(projectRef: ScopedProjectRef) {
     setsOwnModel:
       project.sources.defaultModelSelection === "project" && defaultModelSelection !== null,
   };
+}
+
+/** Whether the sidebar's profile lists the thread, for handlers. */
+export function isInSidebarProfile(thread: EnvironmentThreadShell): boolean {
+  const { profile } = useSidebarProfileStore.getState();
+  if (profile === "all") return true;
+  const { environmentId, projectId } = thread;
+  const entries = readProjectAccounts(scopeProjectRef(environmentId, projectId))?.entries ?? [];
+  const names = new Map(entries.map((entry) => [entry.instanceId as string, entry]));
+  return resolveThreadSidebarProfile(new Map([[environmentId, names]]), thread) === profile;
 }
 
 /** `resolveProfileModelSelection` for a project. Null in "All projects" and for a project's own default. */

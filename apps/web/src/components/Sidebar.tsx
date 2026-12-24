@@ -2061,7 +2061,13 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
               ? [scopeThreadRef(thread.environmentId, thread.id)]
               : [];
           });
+    const plannedProfile = useSidebarProfileStore.getState().profile;
     return () => {
+      // A profile picked meanwhile does not list the planned threads.
+      if (useSidebarProfileStore.getState().profile !== plannedProfile) {
+        void router.navigate({ to: "/" });
+        return;
+      }
       // Another client can delete, settle or snooze a candidate while the park is pending.
       const now = new Date().toISOString();
       const nextRef = nextCardRefs.find((ref) => {

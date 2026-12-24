@@ -27,6 +27,11 @@ const WAKE_RETRY_MS = 30_000;
 
 export const readSettleWaits = () => readLocalStorageValue(STORAGE_KEY, NO_WAITS, SettleWaits);
 
+export const readSettleWaitsFor = (blocker: ScopedThreadRef) =>
+  Object.entries(readSettleWaits()).filter(
+    ([, wait]) => scopedThreadKey(wait.blocker) === scopedThreadKey(blocker),
+  );
+
 const updateSettleWaits = (update: (waits: SettleWaits) => SettleWaits) =>
   writeLocalStorageValue(STORAGE_KEY, update, NO_WAITS, SettleWaits, { keepRejected: true });
 

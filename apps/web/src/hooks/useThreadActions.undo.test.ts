@@ -350,6 +350,7 @@ describe("Undo with a wait for another thread to settle", () => {
   const stored = (id: string, sequence: number) => ({
     [scopedThreadKey(target)]: { ...waitFor(id), sequence },
   });
+  const sleeper = { ...target, threadId: ThreadId.make("sleeper") };
 
   beforeEach(() => {
     threadShell.snoozedUntil = INDEFINITE_SNOOZE_UNTIL;
@@ -357,6 +358,7 @@ describe("Undo with a wait for another thread to settle", () => {
       .mockResolvedValueOnce({ _tag: "Success", value: { sequence: 7 } })
       .mockResolvedValueOnce({ _tag: "Success", value: { sequence: 9 } });
     saveSettleWait(target, undefined);
+    saveSettleWait(sleeper, undefined);
   });
 
   it("goes back to the wait that a reschedule replaced", async () => {
@@ -394,6 +396,25 @@ describe("Undo with a wait for another thread to settle", () => {
     await currentUndo()();
     expect(readSettleWaits()).toEqual(stored("earlier", 7));
   });
+
+  it.each(["settleThread", "archiveThread"] as const)(
+    "puts the threads back to sleep that %s woke",
+    async (action) => {
+      saveSettleWait(sleeper, { ...waitFor("thread"), sequence: 1 });
+      threadShell.snoozedUntil = null;
+      await useThreadActions()[action](target);
+      // The watcher woke it and forgot the wait.
+      saveSettleWait(sleeper, undefined);
+      await currentUndo()();
+      expect(commands.snooze).toHaveBeenCalledExactlyOnceWith({
+        environmentId: sleeper.environmentId,
+        input: { threadId: sleeper.threadId, snoozedUntil: INDEFINITE_SNOOZE_UNTIL },
+      });
+      expect(readSettleWaits()).toEqual({
+        [scopedThreadKey(sleeper)]: { ...waitFor("thread"), sequence: 7 },
+      });
+    },
+  );
 
   it("waits again when settling the snoozed thread is undone", async () => {
     saveSettleWait(target, { ...waitFor("earlier"), sequence: 1 });
