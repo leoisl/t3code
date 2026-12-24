@@ -150,6 +150,7 @@ import { isCommandPaletteOpen, openCommandPalette } from "../commandPaletteBus";
 import { registerAdvanceToNextThread } from "../advanceToNextThread";
 import { registerSettleAndAdvance, registerSnoozeAndAdvance } from "../settleAndAdvance";
 import { resolveThreadActionProjectRef, startNewThreadFromContext } from "../lib/chatThreadActions";
+import { moveUntouchedDraftToProfile } from "../lib/seedDraftModelSelection";
 import { readNewThreadProjectRef } from "../lib/newThreadProject";
 import { useClientSettings } from "../hooks/useSettings";
 import { useCopyToClipboard } from "../hooks/useCopyToClipboard";
@@ -1402,6 +1403,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
     }
     setProfile(next);
     setProjectScopeKeys([]);
+    if (routeTarget?.kind === "draft") moveUntouchedDraftToProfile(routeTarget.draftId);
   });
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- writes the profile that went along with the open thread back to the persisted one and clears selection
   useEffect(() => {

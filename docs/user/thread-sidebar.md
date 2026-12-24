@@ -13,6 +13,7 @@ The app remembers your choices on this device. New environments appear by defaul
 On web and desktop, the icons above **Settings** switch the sidebar between **All projects**, **Work**, and **Personal**. A thread is personal when the name of the account that runs it starts with "Personal", and work otherwise. To move an account to the other profile, change its **Display name** in **Settings → Providers**.
 
 - Opening a thread from another profile, for example from the command palette, switches the sidebar to that profile. So does continuing the open thread on an account from another profile. Reloading keeps the profile you chose.
+- In **Work** or **Personal**, a new thread uses an account of that profile: the open thread's if it belongs there, otherwise the one you used last. A model default that a project sets for itself still applies. Once you have typed something, the thread keeps its account when you pick another profile.
 - A dot marks a profile with threads that are running, finished, failed, or waiting for you.
 - Choosing a profile clears the project filter.
 - A **Settled** count such as **3+** means older threads are not loaded yet. Open **Settled** to load them.

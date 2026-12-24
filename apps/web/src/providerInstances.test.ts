@@ -11,7 +11,9 @@ import {
   resolveProviderInstanceInitials,
   resolveSelectableProviderInstance,
 } from "./providerInstances";
+import { resolveProfileModelSelection } from "./lib/newThreadProfile";
 import { resolveThreadSidebarProfile } from "./sidebarProfile";
+import { makeThreadFixture } from "./test-fixtures";
 
 function provider(input: {
   provider: ProviderDriverKind;
@@ -415,5 +417,72 @@ describe("resolveThreadSidebarProfile", () => {
     expect(profileOf("claudeAgent", "antigravity")).toBe("personal");
     expect(profileOf("claudeAgent_personal_claude", undefined, "removed")).toBe("personal");
     expect(profileOf("claudeAgent", undefined, "removed")).toBe("work");
+  });
+});
+
+describe("resolveProfileModelSelection", () => {
+  const account = (instanceId: string, displayName: string, enabled = true) =>
+    provider({
+      provider: ProviderDriverKind.make(instanceId.split("_")[0]!),
+      instanceId,
+      displayName,
+      enabled,
+      models: [model(`${instanceId}-default`)],
+    });
+  const entries = deriveProviderInstanceEntries([
+    account("codex", "Codex"),
+    account("claudeAgent", "Claude"),
+    account("antigravity", "Personal Antigravity", false),
+    account("claudeAgent_me", "Personal Claude"),
+  ]);
+  const thread = (instanceId: string, day: number, byAgent = false) =>
+    makeThreadFixture({
+      modelSelection: { instanceId: ProviderInstanceId.make(instanceId), model: "last" },
+      createdAt: `2026-01-0${day}T00:00:00.000Z`,
+      latestUserAuthoredMessageAt: byAgent ? null : `2026-01-0${day}T00:00:00.000Z`,
+    });
+  const resolve = (
+    profile: "work" | "personal",
+    startsOn: ReadonlyArray<string>,
+    overrides: Partial<Parameters<typeof resolveProfileModelSelection>[0]> = {},
+  ) =>
+    resolveProfileModelSelection({
+      profile,
+      startsOn: startsOn.map((instanceId) => ProviderInstanceId.make(instanceId)),
+      entries,
+      threads: [
+        thread("codex", 1),
+        thread("claudeAgent", 2),
+        thread("claudeAgent_me", 3),
+        thread("codex", 4, true),
+      ],
+      pickedModels: {},
+      ...overrides,
+    });
+
+  it("keeps an account of the profile, and else takes the one the user last wrote with there", () => {
+    expect(resolve("work", ["codex"])).toBeNull();
+    expect(resolve("work", ["claudeAgent_me"])).toEqual({
+      instanceId: "claudeAgent",
+      model: "last",
+    });
+    // A default in the profile may send its usage fallback out of it.
+    expect(resolve("work", ["claudeAgent_me", "codex"])).toBeNull();
+  });
+
+  it("takes an account that is on when the user has not written with any", () => {
+    expect(resolve("personal", ["codex"], { threads: [] })).toEqual({
+      instanceId: "claudeAgent_me",
+      model: "claudeAgent_me-default",
+    });
+  });
+
+  it("goes by the threads alone until the accounts load", () => {
+    expect(
+      resolve("personal", ["codex"], {
+        entries: null,
+        threads: [thread("claudeAgent_personal", 1)],
+      }),
+    ).toEqual({ instanceId: "claudeAgent_personal", model: "last" });
   });
 });

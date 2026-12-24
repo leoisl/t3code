@@ -18,6 +18,7 @@ import {
 import { getClientSettings } from "../hooks/useSettings";
 import { hasActiveVoiceInput } from "../speech/voiceInputSession";
 import { trackPendingWorkspaceDefault } from "./draftWorkspaceDefaults";
+import { readDraftProfile } from "./newThreadProfile";
 import { retargetDraftWorkspace } from "./retargetDraftWorkspace";
 import { seedDraftModelSelection } from "./seedDraftModelSelection";
 
@@ -43,6 +44,7 @@ export function moveDraftToProject(draftId: DraftId, project: EnvironmentProject
     return false;
   }
   const projectRef = scopeProjectRef(project.environmentId, project.id);
+  const profile = readDraftProfile(draftId);
   carryFanoutSelections(session, project.environmentId);
   store.setLogicalProjectDraftThreadId(
     deriveLogicalProjectKeyFromSettings(
@@ -65,6 +67,6 @@ export function moveDraftToProject(draftId: DraftId, project: EnvironmentProject
       })),
     );
   }
-  seedDraftModelSelection(draftId, projectRef);
+  seedDraftModelSelection(draftId, projectRef, profile);
   return true;
 }
