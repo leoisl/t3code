@@ -8,6 +8,7 @@ import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Path from "effect/Path";
+import * as CliError from "effect/cli/CliError";
 import * as Command from "effect/cli/Command";
 import * as Flag from "effect/cli/Flag";
 import * as GlobalFlag from "effect/cli/GlobalFlag";
@@ -15,7 +16,7 @@ import * as Prompt from "effect/cli/Prompt";
 
 import packageJson from "../../package.json" with { type: "json" };
 import * as BootService from "../cloud/bootService.ts";
-import type { PinnedRuntimeProgress } from "../cloud/pinnedRuntime.ts";
+import { isUnpublishedRelease, type PinnedRuntimeProgress } from "../cloud/pinnedRuntime.ts";
 import * as ServiceProtection from "../cloud/serviceProtection.ts";
 import { compareExactServiceVersions, SERVICE_ENV_FILE } from "../cloud/serviceProtocol.ts";
 import * as ServerConfig from "../config.ts";
@@ -162,11 +163,22 @@ export const reconcileService = Effect.fn("cli.service.reconcile")(function* (op
     });
   }
   const { document } = yield* ManagedPolicy.ManagedPolicy;
-  const plan = yield* service.install({
+  const mirror = managedUpdateMirror(document);
+  const install = service.install({
     ...options,
-    releaseBaseUrl: managedUpdateMirror(document)?.feedUrl,
+    releaseBaseUrl: mirror?.feedUrl,
     downloadRefusal: managedUpdateRefusal(document, cliReleaseChannelOf(packageJson.version)),
   });
+  const plan = yield* install.pipe(
+    Effect.mapError((error) =>
+      mirror !== undefined && isUnpublishedRelease(error.cause)
+        ? new CliError.UserError({
+            cause: error,
+            userMessage: `${mirror.organization}'s update mirror has no t3@${packageJson.version} for this machine.`,
+          })
+        : error,
+    ),
+  );
   return {
     changed: true,
     previouslyInstalled: status.installed,
