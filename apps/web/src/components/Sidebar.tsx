@@ -2589,9 +2589,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
     !hasProjectFolders &&
     pinnedThreads.length + activeThreads.length + workingThreads.length + snoozedThreads.length ===
       0 &&
-    ((settledCount === 0 && !settledPartial) ||
-      scopedProjectGroups.length > 0 ||
-      profile !== "all");
+    (settledCount === 0 || scopedProjectGroups.length > 0 || profile !== "all");
   const showEmptyState = useComposerDraftStore(
     (store) =>
       canShowEmptyState &&
