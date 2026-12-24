@@ -1,4 +1,5 @@
 import { mediaFileReference, mediaUrlReference } from "@t3tools/client-runtime/media-reference";
+import { workspaceFileOpenPath } from "@t3tools/client-runtime/project-entry-path";
 import type {
   AssetImageDimensions,
   AssetResource,
@@ -7,11 +8,9 @@ import type {
 import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import type { ScopedThreadRef } from "@t3tools/contracts/environment";
 import {
-  isHostPath,
   isWindowsAbsolutePath,
   normalizeProjectPathForComparison,
   resolveWorkspaceFilePath,
-  workspaceRelativeFilePath,
 } from "@t3tools/shared/path";
 import { msg, useGT, useMessages } from "gt-react";
 import { TriangleAlertIcon } from "lucide-react";
@@ -438,17 +437,10 @@ export function resolvePanelFilePath(
     : path;
 }
 
-/**
- * Opens a file that may be named by absolute path. The panel treats absolute paths as read-only
- * host files, so one inside its folder opens by its relative path. A draft has no thread to read
- * the folder from and passes `draftRoot`.
- */
+/** Opens a file that may be named by absolute path. A draft has no thread to read the root from. */
 export function openPanelFile(threadRef: ScopedThreadRef, path: string, draftRoot?: string | null) {
   const panelRoot = threadPanelRoot(rightPanelHostRef(threadRef)) ?? draftRoot;
-  const relativePath = workspaceRelativeFilePath(path, panelRoot);
-  // `/root/~/x` relativizes to `~/x`, which names a file in the home folder.
-  const panelPath = relativePath === null || isHostPath(relativePath) ? path : relativePath;
-  useRightPanelStore.getState().openFile(threadRef, panelPath);
+  useRightPanelStore.getState().openFile(threadRef, workspaceFileOpenPath(path, panelRoot));
 }
 
 export function assetMediaActionsSource(input: {
