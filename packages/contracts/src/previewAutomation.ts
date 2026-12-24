@@ -1,6 +1,12 @@
 import * as Schema from "effect/Schema";
 
-import { EnvironmentId, NonBlankString, ThreadId, TrimmedNonEmptyString } from "./baseSchemas.ts";
+import {
+  EnvironmentId,
+  NonBlankString,
+  SECRET_REF_PATTERN,
+  ThreadId,
+  TrimmedNonEmptyString,
+} from "./baseSchemas.ts";
 import {
   PREVIEW_VIEWPORT_MAX_AREA,
   PreviewRenderedViewportSize,
@@ -404,6 +410,11 @@ export const PreviewAutomationTypeInput = Schema.Struct({
     (input) =>
       !(input.selector !== undefined && input.locator !== undefined) ||
       "Provide at most one of selector or locator.",
+  ),
+  Schema.makeFilter(
+    (input) =>
+      !SECRET_REF_PATTERN.test(input.text.trim()) ||
+      "`text` is a secretRef, not the secret's value. preview_act types `text` literally and cannot use a secretRef, so nothing was typed.",
   ),
 );
 export type PreviewAutomationTypeInput = typeof PreviewAutomationTypeInput.Type;
