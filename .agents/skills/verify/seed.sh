@@ -1,0 +1,44 @@
+#!/bin/bash
+# seed.sh FOLDER: gives the dev server in FOLDER/home a work account, a personal account, two projects
+# and some threads. The accounts replay recorded runs, so they cost nothing.
+set -euo pipefail
+cd "$(git rev-parse --show-toplevel)"
+home=$1/home
+repos=$1/repos
+t3() { node apps/server/src/bin.ts "$@"; }
+
+# Both accounts copy the "Replay (dev)" one that the dev server registers by itself.
+node -e '
+  const fs = require("node:fs");
+  const file = `${process.argv[1]}/userdata/settings.json`;
+  const settings = JSON.parse(fs.readFileSync(file, "utf8"));
+  const accounts = settings.providerInstances;
+  accounts.claude_work = { ...accounts.devReplay, displayName: "Claude" };
+  accounts.claude_personal = { ...accounts.devReplay, displayName: "Personal Claude" };
+  fs.writeFileSync(file, JSON.stringify(settings, null, 2));
+' "$home"
+
+for project in storefront recipes; do
+  git init -q -b main "$repos/$project"
+  git -C "$repos/$project" -c user.name=Test -c user.email=test@example.com commit -q --allow-empty -m Start
+  t3 project add --base-dir "$home" --title "$project" "$repos/$project"
+done
+
+start() { # project, account, recorded run, title
+  local output
+  # A new account lists its runs only after some seconds.
+  for _ in {1..40}; do
+    if output=$(t3 thread start --base-dir "$home" --provider "$2" --model "$3" --title "$4" "$repos/$1" "go" 2>&1); then
+      echo "$4: $output"
+      return
+    fi
+    sleep 1
+  done
+  echo "$4: $output" >&2
+  return 1
+}
+start storefront claude_work todo-list "Fix checkout rounding"
+start storefront claude_work multi-turn "Rotate signing keys"
+start storefront claude_personal todo-list "Try the shop at home"
+start recipes claude_personal todo-list "Scale the bread recipe"
+start recipes claude_personal question "Pick a dashboard"
