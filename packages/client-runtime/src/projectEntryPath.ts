@@ -19,5 +19,5 @@ export function workspaceFileOpenPath(
   workspaceRoot: string | null | undefined,
 ): string {
   const relativePath = workspaceRelativeFilePath(path, workspaceRoot);
-  return relativePath === null ? path : projectPanelPath(relativePath);
+  return relativePath === null || relativePath === "." ? path : projectPanelPath(relativePath);
 }

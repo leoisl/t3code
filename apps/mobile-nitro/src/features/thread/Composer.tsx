@@ -8,6 +8,7 @@ import {
   providerSkillInstructions,
   resolveProviderSkillsForCwd,
 } from "@t3tools/client-runtime/providerSkills";
+import { workspaceFileOpenPath } from "@t3tools/client-runtime/project-entry-path";
 import { executeAtomQuery } from "@t3tools/client-runtime/state/runtime";
 import {
   type ActiveTurnComposerAction,
@@ -1743,7 +1744,10 @@ export const Composer = memo(function Composer(props: {
     const path =
       record?.kind === "mention" ? record.path : token?.type === "mention" ? token.value : null;
     if (path !== null && props.run !== undefined) {
-      navigation.push("ThreadFile", { ...props.threadRef, path });
+      navigation.push("ThreadFile", {
+        ...props.threadRef,
+        path: workspaceFileOpenPath(path, cwd),
+      });
     }
   };
 
