@@ -636,6 +636,8 @@ export interface ThreadManagementServiceShape {
     readonly commandId: CommandId;
     readonly reason?: string | undefined;
     readonly stoppedBy?: OrchestrationV2ThreadReference | undefined;
+    /** Only the tasks these runs started; all of the thread's tasks when absent. */
+    readonly runIds?: ReadonlyArray<RunId> | undefined;
   }) => Effect.Effect<
     void,
     Orchestrator.OrchestratorV2Error | ThreadManagementProviderInstanceDisabledError
@@ -2430,8 +2432,19 @@ const make = Effect.gen(function* () {
       ),
     );
     const stoppedChildThreadIds = new Set<ThreadId>();
+    const isSelected = (task: (typeof subagents)[number]) =>
+      input.runIds === undefined || (task.runId !== null && input.runIds.includes(task.runId));
+    // A follow-up shares its child thread, so a child still working for another run goes on.
     for (const task of subagents) {
-      if (task.origin !== "app_owned") continue;
+      if (
+        task.childThreadId !== null &&
+        !isSelected(task) &&
+        isOrchestrationV2WorkActive(task.status)
+      )
+        stoppedChildThreadIds.add(task.childThreadId);
+    }
+    for (const task of subagents) {
+      if (task.origin !== "app_owned" || !isSelected(task)) continue;
       if (task.childThreadId === null) {
         // A task in a linked environment ends here; its follower then stops it there.
         // One with its result keeps it, but its thread there may run follow-up work.

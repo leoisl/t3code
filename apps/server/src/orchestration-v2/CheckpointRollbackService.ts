@@ -662,7 +662,23 @@ export const layer: Layer.Layer<
               );
             }
           }
-          yield* eventSink.write({ events });
+          // Nothing shows these tasks once their runs are gone, so stop them as Stop does.
+          const runIds = freshContext.runsToRollback.map((run) => run.id);
+          const { subagents } = yield* projections.getThreadRecords(input.threadId, ["subagents"], {
+            subagentRunIds: runIds,
+          });
+          const effects =
+            input.requestId !== undefined && subagents.some((task) => task.origin === "app_owned")
+              ? [
+                  {
+                    id: `effect:${input.requestId}:delegated-tasks.stop`,
+                    commandId: input.requestId,
+                    threadId: input.threadId,
+                    request: { type: "delegated-tasks.stop" as const, runIds },
+                  },
+                ]
+              : [];
+          yield* eventSink.writeWithEffects({ events, effects });
           return freshContext;
         }),
       );
