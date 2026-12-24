@@ -248,16 +248,21 @@ it("lists one profile's threads, and changes profile only for a click or a newly
   stack.defer(() => useSidebarProfileStore.getState().setProfile(previousProfile));
   useSidebarProfileStore.getState().setProfile("personal");
   const web = project("web");
+  const blog = project("blog");
   const account = (instanceId: string) => ({
     modelSelection: { instanceId: ProviderInstanceId.make(instanceId), model: "model" },
     runtime: null,
   });
-  vi.mocked(useProjects).mockReturnValue([web]);
+  vi.mocked(useProjects).mockReturnValue([web, blog]);
   // The list never updates, so nothing but the clicks and the route can change what it shows.
   vi.mocked(useQuietThreadShells).mockReturnValue([
     { ...threadShell(web.id, 0), ...account("claudeAgent") },
-    { ...threadShell(web.id, 1), ...account("claudeAgent_personal_claude") },
+    { ...threadShell(blog.id, 1), ...account("claudeAgent_personal_claude") },
   ]);
+  const previousScopeKeys = useUiStateStore.getState().sidebarProjectScopeKeys;
+  stack.defer(() => useUiStateStore.getState().setSidebarProjectScopeKeys(previousScopeKeys));
+  const blogScope = ["local:/projects/blog"];
+  useUiStateStore.getState().setSidebarProjectScopeKeys(blogScope);
   const open = (id: string) =>
     vi.mocked(useThreadRouteTarget).mockReturnValue({
       kind: "server",
@@ -280,6 +285,8 @@ it("lists one profile's threads, and changes profile only for a click or a newly
   const personal = screen.getByText("Thread 1", { exact: true });
   await expect.element(personal).toBeInTheDocument();
   await expect.element(work).not.toBeInTheDocument();
+  // Only a thread the profile lists may clear the project filter to show its row.
+  expect(useUiStateStore.getState().sidebarProjectScopeKeys).toEqual(blogScope);
 
   await screen.getByRole("button", { name: /^All projects/ }).click();
   await expect.element(work).toBeInTheDocument();
