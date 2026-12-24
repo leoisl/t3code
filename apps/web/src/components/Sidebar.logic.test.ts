@@ -1021,6 +1021,21 @@ describe("resolveSidebarRouteProfile", () => {
         ["thread", "thread", "work"],
       ],
     ],
+    [
+      "keeps the profile when a subagent's row becomes its listed parent",
+      [
+        ["subagent", "subagent", "work"],
+        ["subagent", "parent", "work"],
+      ],
+    ],
+    [
+      "follows a different thread opened after a reload on a subagent",
+      [
+        ["subagent", "subagent", "work"],
+        ["subagent", "parent", "work"],
+        ["thread", "thread", "personal"],
+      ],
+    ],
   ])("%s", (_name, steps) => {
     const reveal: SidebarRouteReveal = { observedKey: null, pendingKey: null };
     const answers = steps.map(([route, routeKey]) =>
