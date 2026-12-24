@@ -1,3 +1,4 @@
+import { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import { ProviderDriverKind, ProviderInstanceId } from "@t3tools/contracts/providerInstance";
 import type { ServerProvider } from "@t3tools/contracts/server";
 import { describe, expect, it } from "vite-plus/test";
@@ -10,6 +11,7 @@ import {
   resolveProviderInstanceInitials,
   resolveSelectableProviderInstance,
 } from "./providerInstances";
+import { resolveThreadSidebarProfile } from "./sidebarProfile";
 
 function provider(input: {
   provider: ProviderDriverKind;
@@ -375,5 +377,43 @@ describe("resolveProviderInstanceInitials", () => {
       "BO",
       "BA",
     ]);
+  });
+});
+
+describe("resolveThreadSidebarProfile", () => {
+  it("goes by the running account's name, or its id once the account is removed", () => {
+    const providers = new Map([
+      [
+        "local",
+        new Map([
+          ["claudeAgent", { displayName: "Claude" }],
+          ["antigravity", { displayName: "personal Antigravity" }],
+          ["claudeAgent_personal", { displayName: "Kapta" }],
+        ]),
+      ],
+    ]);
+    const profileOf = (selected: string, running?: string, environment = "local") =>
+      resolveThreadSidebarProfile(providers, {
+        environmentId: EnvironmentId.make(environment),
+        modelSelection: { instanceId: ProviderInstanceId.make(selected), model: "model" },
+        runtime:
+          running === undefined
+            ? null
+            : {
+                status: "running",
+                activeRunId: null,
+                providerInstanceId: ProviderInstanceId.make(running),
+                providerName: null,
+                lastError: null,
+                updatedAt: "2026-01-01T00:00:00.000Z",
+              },
+      });
+
+    expect(profileOf("claudeAgent")).toBe("work");
+    expect(profileOf("antigravity")).toBe("personal");
+    expect(profileOf("claudeAgent_personal")).toBe("work");
+    expect(profileOf("claudeAgent", "antigravity")).toBe("personal");
+    expect(profileOf("claudeAgent_personal_claude", undefined, "removed")).toBe("personal");
+    expect(profileOf("claudeAgent", undefined, "removed")).toBe("work");
   });
 });
