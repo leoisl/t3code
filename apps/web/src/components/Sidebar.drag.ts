@@ -9,6 +9,8 @@ import {
   type SidebarSection,
 } from "./Sidebar.logic";
 
+// About one card, which is all of a tree that has to pass the middle of another row.
+const TREE_EDGE_HEIGHT = 82;
 const stationary = { x: 0, y: 0, scaleX: 1, scaleY: 1 };
 const hidden = { ...stationary, scaleY: 0 };
 // A row re-renders when its transform is a new object. Most rows keep their offset when the drop
@@ -157,13 +159,21 @@ export function createSidebarCollisionDetection(
       const fromShelf = source.section === "settled" || source.section === "snoozed";
       const to = section === "pinned" ? firstActive : shelf + (fromShelf ? 1 : 0);
       if (section === "pinned" || (shelfTop !== undefined && pointer.y < shelfTop)) {
-        const y = collisionRect.top + collisionRect.height / 2;
+        // A thread that carries the rows below it leads with its first row on the way up and with
+        // its last one on the way down.
+        const home = source.kind === "thread" && source.tree ? rects.get(source.key) : undefined;
+        const half = home ? Math.min(home.height, TREE_EDGE_HEIGHT) / 2 : collisionRect.height / 2;
+        const up = home !== undefined && collisionRect.top < home.top;
+        const leading = ({ top, bottom }: { top: number; bottom: number }) =>
+          up || !home ? top + half : bottom - half;
+        const y = leading(collisionRect);
         let distance = Infinity;
         for (let i = from; i < to; i++) {
           const id = sidebarListItemId(items[i]!);
           const rect = rects.get(id);
           if (!rect) continue;
-          const next = Math.abs(rect.top + rect.height / 2 - y);
+          const middle = rect === home ? leading(rect) : rect.top + rect.height / 2;
+          const next = Math.abs(middle - y);
           if (next > distance) break;
           nearest = id;
           distance = next;
@@ -228,7 +238,7 @@ export function createSidebarSortingStrategy(input: {
       }
       if (item.kind === "thread" && item.hidden) continue;
       // Rows under a group heading have their own height.
-      if (item.kind === "thread" && item.group === undefined) {
+      if (item.kind === "thread" && item.group === undefined && !item.tree) {
         if (item.section === "pinned" || item.section === "active" || item.section === "working")
           cardHeight ??= rects[index]?.height;
         else slimHeight ??= rects[index]?.height;

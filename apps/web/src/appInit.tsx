@@ -69,6 +69,7 @@ import { environmentProjects } from "./state/projects";
 import { primaryRelayTracingAllowedAtom, primaryServerConfigAtom } from "./state/server";
 import { startSettleWaits } from "./state/settleWaits";
 import { environmentShell } from "./state/shell";
+import { startThreadTreeService } from "./state/threadTreeService";
 import { startWorkspaceFocus } from "./lib/workspaceFocus";
 import { startI18n, whenLocaleReady } from "./i18n/runtime";
 import { guardDomAgainstPageTranslation } from "./lib/pageTranslationGuard";
@@ -357,6 +358,7 @@ export function startAppServices(): AppRouter {
   startWorkspaceFocus(router);
   startThreadVisitedMigration(appAtomRegistry);
   startSettleWaits(appAtomRegistry, environmentShell.stateValueAtom, threadEnvironment);
+  startThreadTreeService();
   startSshPasswordPromptQueue();
 
   return router;

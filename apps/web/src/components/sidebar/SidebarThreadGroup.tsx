@@ -106,7 +106,7 @@ const HEADING_STATUS_RANK: Partial<Record<ThreadListStatus, number>> = {
 const UNREAD_DONE_RANK = 6;
 
 /** The status of the member whose row status is most urgent, or null when none has one. */
-function resolveHeadingStatus(
+export function resolveHeadingStatus(
   members: readonly Thread[],
   localLastVisitedAtById: Readonly<Record<string, string>>,
 ) {
@@ -203,6 +203,8 @@ const NO_COLLAPSED_GROUPS: ReadonlyArray<string> = [];
 export function useSidebarOutlines(input: {
   readonly sections: ReadonlyArray<readonly [SidebarSection, readonly Thread[]]>;
   readonly routeKey: string | null;
+  /** The rows a collapsed group keeps in sight: the open thread and those around it in its tree. */
+  readonly routeRowKeys: ReadonlySet<string>;
   /** Every thread key the sections list, in order. */
   readonly threadKeys: readonly string[];
   /** Every loaded settled thread, to tell a group the Settled page shows in part. */
@@ -210,7 +212,7 @@ export function useSidebarOutlines(input: {
   /** Every loaded thread, so a heading finds its group's icon in a closed section. */
   readonly loadedThreads: readonly Thread[];
 }) {
-  const { routeKey, threadKeys } = input;
+  const { routeKey, routeRowKeys, threadKeys } = input;
   const settleWaits = useAtomValue(settleWaitsAtom);
   const [stored, setStored] = useLocalStorage(
     COLLAPSED_GROUPS_KEY,
@@ -246,7 +248,7 @@ export function useSidebarOutlines(input: {
     toggleGroup,
     // A collapsed group still shows the open thread's row, so settling it finds the thread after it.
     orderedThreadKeys: threadKeys.filter(
-      (key) => key === routeKey || !outlines.get(key)?.collapsed,
+      (key) => routeRowKeys.has(key) || !outlines.get(key)?.collapsed,
     ),
   };
 }

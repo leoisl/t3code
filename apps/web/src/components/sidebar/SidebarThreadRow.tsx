@@ -25,6 +25,7 @@ import {
   resolveSettledThreadTimestamp,
   resolveThreadActivityTimestamp,
 } from "@t3tools/client-runtime/state/thread-sort";
+import { isChildrenSnooze } from "@t3tools/client-runtime/state/thread-tree";
 import { type EnvironmentThreadSearchMatch } from "@t3tools/client-runtime/state/thread-search";
 import {
   formatWorkingDurationLabel,
@@ -71,6 +72,7 @@ import {
   type KeyboardEvent as ReactKeyboardEvent,
   type MouseEvent as ReactMouseEvent,
   type PointerEvent as ReactPointerEvent,
+  type SyntheticEvent,
   type ReactNode,
 } from "react";
 import { msg, T, useGT, useMessages, Var, plural, part, n } from "gt-react";
@@ -174,6 +176,7 @@ import { observeVisibleAnimation } from "~/lib/visibleAnimation";
 import { useOwnerWindow } from "~/lib/ownerWindow";
 import { visibleClock } from "~/lib/visibleClock";
 import { useThreadHasUnsentDraft } from "../../composerDraftStore";
+import { ChildrenWaitLabel } from "./SidebarThreadTree";
 import { useThreadIntentPrefetch } from "./useThreadIntentPrefetch";
 
 // The fields thread rows show. Provider status pushes refresh `checkedAt`,
@@ -221,6 +224,7 @@ export function SnoozeWakeLabel(props: { snoozedUntil: string; thread: SidebarTh
   const { environmentId, id } = props.thread;
   const wait = useAtomValue(settleWaitsAtom)[scopedThreadKey(scopeThreadRef(environmentId, id))];
   const liveTitle = useQuietThreadShellSelector(wait?.blocker ?? null, (shell) => shell?.title);
+  if (isChildrenSnooze(props.snoozedUntil)) return <ChildrenWaitLabel thread={props.thread} />;
   if (!wait || !isIndefiniteSnooze(props.snoozedUntil)) {
     return snoozeWakeLabel(props.snoozedUntil, { now: `${nowMinute}:00.000Z` }, m);
   }
@@ -703,6 +707,20 @@ export function SortableThreadRow(
   // Keyed by variant so a card/slim switch remounts the row.
   return <SidebarThreadRow key={rowProps.variant} {...rowProps} thread={thread} sortable={bag} />;
 }
+/** The rows below sit in this row's list item, and their drags and drops are their own. */
+function forOwnRow<H extends object>(handlers: H): H {
+  return Object.fromEntries(
+    Object.entries(handlers).map(([name, handle]) => [
+      name,
+      (event: SyntheticEvent) => {
+        const { target, currentTarget } = event;
+        if (target instanceof Element && target.closest("[data-thread-item]") !== currentTarget)
+          return;
+        handle(event);
+      },
+    ]),
+  ) as H;
+}
 export type SidebarSweepAction = "settle" | "unsettle" | "unsnooze";
 const dropVerbBadge: Record<SidebarDropVerb, ReactNode> = {
   pin: (
@@ -938,6 +956,12 @@ type SidebarThreadRowProps = {
   dragOverPinned: boolean;
   sweepAction: SidebarSweepAction | null;
   snoozedUntil: string | null;
+  /** The button that folds the threads this one started, before its title. */
+  fold?: ReactNode;
+  /** How many threads this one started, after its title. */
+  childCount?: ReactNode;
+  /** The rows of those threads. */
+  below?: ReactNode;
   wokeAt: string | null;
   isActive: boolean;
   // Set on the active row only; scrolls it into view when a reveal is owed.
@@ -1159,9 +1183,10 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
     props.wokeAt,
     gt,
   );
+  const waitsForChildren = isChildrenSnooze(props.snoozedUntil);
   const shouldRecede = shouldRecedeThreadListRow({
     status,
-    isUnread,
+    isUnread: isUnread && !waitsForChildren,
     isWoke,
     isActive: props.isActive,
     isSelected,
@@ -1251,7 +1276,7 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
     onStartRename(threadRef, thread.title);
   };
   const [isFileDragOver, setIsFileDragOver] = useState(false);
-  const fileDropHandlers = onFileDropThreads
+  const allFileDropHandlers = onFileDropThreads
     ? makeWorkspaceFileDropHandlers({
         setDragActive: (active) => setFileDragActive(setIsFileDragOver, active),
         addFiles: (files) => {
@@ -1260,6 +1285,8 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
         addFolders: () => {},
       })
     : null;
+  const fileDropHandlers =
+    allFileDropHandlers && props.below ? forOwnRow(allFileDropHandlers) : allFileDropHandlers;
   const handleSettleClick = (event: ReactMouseEvent) => {
     event.preventDefault();
     event.stopPropagation();
@@ -1378,7 +1405,7 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
               ? ("hidden" as const)
               : undefined,
         },
-        ...sortable.listeners,
+        ...(sortable.listeners && props.below ? forOwnRow(sortable.listeners) : sortable.listeners),
       }
     : { style: undefined };
   const destinationVerb = sortable?.isDragging
@@ -1417,7 +1444,9 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
     (["top", "middle", "bottom"] as const).some((line) =>
       props.layout[line].some((token) => token.id === "title" && token.form === "wrap"),
     );
-  const title = isRenaming ? (
+  // A settled thread below the one that started it, not in the Settled section.
+  const isDoneChild = variantAction === "unsettle" && props.section !== "settled";
+  const titleText = isRenaming ? (
     <ThreadRenameInput
       title={renamingTitle}
       onTitleChange={onRenameTitleChange}
@@ -1435,7 +1464,11 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
       ref={isRegeneratingTitle ? observeVisibleAnimation : undefined}
       className={cn(
         "min-w-0 text-start text-sm transition-opacity motion-reduce:transition-none",
-        sidebarRowItemFlexClassName({ id: "title", form: null, key: "title" }, titleStretches),
+        sidebarRowItemFlexClassName(
+          { id: "title", form: null, key: "title" },
+          titleStretches && !props.childCount,
+        ),
+        isDoneChild && "line-through",
         shouldRecede ? "font-normal" : "font-medium",
         isRegeneratingTitle
           ? "relative truncate text-muted-foreground"
@@ -1470,6 +1503,14 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
         <ActivityShimmerOverlay className="truncate">{thread.title}</ActivityShimmerOverlay>
       ) : null}
     </span>
+  );
+
+  const title = (
+    <>
+      {props.fold}
+      {titleText}
+      {props.childCount}
+    </>
   );
 
   const prBadgeShape = useSharedThreadPullRequestBadge(
@@ -1680,6 +1721,11 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
   // The status takes the time's place, wherever the layout puts the time.
   const statusNode = pendingSync ? (
     <PendingSyncLabel />
+  ) : waitsForChildren ? (
+    <span className="inline-flex min-w-0 items-center gap-1 text-info-foreground">
+      <AlarmClockIcon aria-hidden className="size-3 shrink-0" />
+      <ChildrenWaitLabel thread={thread} />
+    </span>
   ) : topStatus ? (
     <ThreadTopStatusLabel topStatus={topStatus} status={status} thread={thread} />
   ) : null;
@@ -1945,8 +1991,10 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
         {...(fileDropHandlers ?? {})}
         className={cn(
           "list-none",
-          !outline && skipOffscreenClassName,
+          !outline && !props.below && skipOffscreenClassName,
           sortable?.isDragging && "relative z-20",
+          // The rows below come along, over the rows they pass.
+          sortable?.isDragging && props.below && "rounded-md bg-sidebar",
           props.followsGroupDrag && "z-20 bg-sidebar",
           // A dragged row sits at the depth the drop gives it.
           (props.dragInGroup ?? outline) && "ps-5",
@@ -2106,6 +2154,11 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
                       <TopStatusIcon icon={topStatus.icon} />
                       {outline ? null : topStatus.label}
                     </span>
+                  ) : isDoneChild ? (
+                    <span className="inline-flex items-center gap-1 text-xs text-success-foreground">
+                      <CircleCheckIcon aria-hidden className="size-3.5" />
+                      <span className="sr-only">{gt({ context: "thread status" })`Settled`}</span>
+                    </span>
                   ) : outline ? null : (
                     <span className="text-xs">
                       <RelativeTimeLabel
@@ -2204,6 +2257,7 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
           </div>
           {multiline ? metaLine : null}
         </ThreadHoverCardTrigger>
+        {props.below}
       </li>
     );
   }
@@ -2217,8 +2271,11 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
       // The hints are the rendered heights inside py-0.5. Revealing the open thread measures rows
       // that have not rendered yet, so a hint off by a pixel lands it a pixel short per row above.
       className={cn(
-        "list-none py-0.5 [content-visibility:auto]",
+        "list-none py-0.5",
+        !props.below && "[content-visibility:auto]",
         sortable?.isDragging && "relative z-20",
+        // The rows below come along, over the rows they pass.
+        sortable?.isDragging && props.below && "rounded-md bg-sidebar",
         props.dragInGroup && "ps-5",
       )}
       style={{ ...sortableRootProps.style, containIntrinsicSize: `auto ${cardHeight}` }}
@@ -2394,6 +2451,7 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
           {metaLine}
         </div>
       </ThreadHoverCardTrigger>
+      {props.below}
     </li>
   );
 });

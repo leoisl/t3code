@@ -233,6 +233,8 @@ export type SidebarListItem =
       readonly group?: string;
       /** A member of a collapsed group. It keeps its place in the order and draws no row. */
       readonly hidden?: true;
+      /** Rows show below it and move along, so it is taller than a row. */
+      readonly tree?: true;
     }
   | {
       /** A thread group's heading. Its members follow it. */

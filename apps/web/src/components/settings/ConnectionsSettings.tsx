@@ -107,6 +107,7 @@ import {
   useEnvironmentSessionState,
 } from "~/state/session";
 import { clearSettleWaitsEnvironment } from "~/state/settleWaits";
+import { forgetThreadTreeEnvironment } from "~/state/threadTree";
 import { useEnvironmentQuery } from "~/state/query";
 import {
   desktopNetworkAccessStateAtom,
@@ -668,7 +669,10 @@ function ConnectionsSettingsContent({
     setSavedBackendError(null);
     const result = await removeEnvironment(environmentId);
     setRemovingSavedEnvironmentId(null);
-    if (result._tag === "Success") clearSettleWaitsEnvironment(environmentId);
+    if (result._tag === "Success") {
+      clearSettleWaitsEnvironment(environmentId);
+      forgetThreadTreeEnvironment(environmentId);
+    }
     if (result._tag === "Failure" && !isAtomCommandInterrupted(result)) {
       const error = squashAtomCommandFailure(result);
       const message =
