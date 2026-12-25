@@ -15,14 +15,15 @@ phone apps, use `test-t3-mobile` instead.
    vp i
    vp run dev --home-dir $T/home > $T/dev.log 2>&1      # in the background; ready at "pairingUrl"
    .claude/skills/verify/seed.sh $T                     # free stand-in accounts, projects, threads
-   node .claude/skills/verify/check.cjs $T              # the custom frontend's own features, about a minute
+   node .claude/skills/verify/check.cjs $T              # the custom frontend's own features, two minutes
    node apps/server/src/bin.ts pair --base-dir $T/home  # a link for Playwright; works once, loads slowly
    ```
 
 2. Use the change, then try to break it: reload, Back, the same click twice, two tabs, a connection
    held back for seconds, an account switched off, a second server added in **Settings →
    Environments**. The description of https://github.com/leoisl/t3code/pull/28 lists the custom
-   frontend's features and scenarios. Go through those that a change can affect.
+   frontend's features and scenarios. Go through those that a change can affect. For the thread tree,
+   the account **Tree** starts real child threads: send it `start A, B` (see `tree-agent.cjs`).
 3. Stop the dev server and repeat the main cases in the official desktop app:
 
    ```bash

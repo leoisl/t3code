@@ -7,7 +7,8 @@ home=$1/home
 repos=$1/repos
 t3() { node apps/server/src/bin.ts "$@"; }
 
-# Both accounts copy the "Replay (dev)" one that the dev server registers by itself.
+# Two accounts copy the "Replay (dev)" one that the dev server registers by itself. The other two run
+# tree-agent.cjs, which starts real child threads.
 node -e '
   const fs = require("node:fs");
   const file = `${process.argv[1]}/userdata/settings.json`;
@@ -15,6 +16,10 @@ node -e '
   const accounts = settings.providerInstances;
   accounts.claude_work = { ...accounts.devReplay, displayName: "Claude" };
   accounts.claude_personal = { ...accounts.devReplay, displayName: "Personal Claude" };
+  const commandArgs = [`${process.cwd()}/.claude/skills/verify/tree-agent.cjs`];
+  const treeAgent = { ...accounts.devReplay, config: { ...accounts.devReplay.config, commandArgs } };
+  accounts.tree_work = { ...treeAgent, displayName: "Tree" };
+  accounts.tree_personal = { ...treeAgent, displayName: "Personal Tree" };
   fs.writeFileSync(file, JSON.stringify(settings, null, 2));
 ' "$home"
 

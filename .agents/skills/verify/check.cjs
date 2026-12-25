@@ -22,10 +22,10 @@ function t3(...args) {
 }
 
 /** Starts a finished thread and returns its id. */
-function thread(title, account) {
+function thread(title, account, model = "todo-list", prompt = "go") {
   const project = path.join(folder, "repos/storefront");
-  const options = ["--base-dir", data, "--provider", account, "--model", "todo-list"];
-  const output = t3("thread", "start", ...options, "--title", title + run, project, "go");
+  const options = ["--base-dir", data, "--provider", account, "--model", model];
+  const output = t3("thread", "start", ...options, "--title", title + run, project, prompt);
   return output.trim().split("\n").pop();
 }
 
@@ -167,6 +167,46 @@ async function main() {
   await search.fill("");
   await pause(1000);
   report("clearing the search closes its Find", opened === 1 && (await find.count()) === 0);
+
+  // The focused search box covers the list with recent searches.
+  await page.keyboard.press("Escape");
+  const parent = "Tree parent";
+  const [first, second] = [`Kid one${run}`, `Kid two${run}`];
+  const parentId = thread(parent, "tree_work", "tree", `start ${first}, ${second}`);
+  const family = list
+    .locator("li[data-thread-item]", { has: page.getByText(parent + run) })
+    .first();
+  const below = async () => family.locator("ul [data-thread-item]").count();
+  await family.getByText("Until 2 children settle").waitFor({ state: "attached", timeout: 20_000 });
+  report("an agent's threads are below their parent, which sleeps", (await below()) === 2);
+  await pause(1000);
+  await family.locator("[data-sidebar-fold]").first().click();
+  await pause(500);
+  const folded = await below();
+  await family.locator("[data-sidebar-fold]").first().click();
+  await pause(500);
+  report("the parent folds", folded === 0 && (await below()) === 2);
+  const settleChild = async (title) => {
+    await family.getByText(title).click();
+    await pause(1000);
+    await palette("settle", /^Settle/);
+  };
+  const messages = () =>
+    t3("thread", "show", "--base-dir", data, parentId).split("[user]\nAutomatic message").length -
+    1;
+  await settleChild(first);
+  // Undo takes back all that was settled within 5 seconds.
+  await pause(5500);
+  await settleChild(second);
+  await undo();
+  await pause(8000);
+  report(
+    "undoing the last settle keeps the parent asleep",
+    messages() === 0 && (await below()) === 2,
+  );
+  await settleChild(second);
+  await pause(12_000);
+  report("the parent continues once when all are settled", messages() === 1, await label(parent));
 
   await browser.close();
   console.log(failed === 0 ? "all fine" : `${failed} failed`);
