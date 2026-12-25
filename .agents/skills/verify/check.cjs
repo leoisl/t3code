@@ -11,11 +11,12 @@ const root = path.resolve(__dirname, "../../..");
 const run = `-${Date.now() % 10000}`;
 let failed = 0;
 
+// The desktop app's own command, since this checkout's refuses the database of a newer version.
+const command = isDesktop ? [path.join(data, "bin/t3")] : ["node", "apps/server/src/bin.ts"];
+
 function t3(...args) {
-  const result = spawnSync("node", ["apps/server/src/bin.ts", ...args], {
-    cwd: root,
-    encoding: "utf8",
-  });
+  const [file, ...first] = command;
+  const result = spawnSync(file, [...first, ...args], { cwd: root, encoding: "utf8" });
   if (result.status !== 0) throw new Error(`t3 ${args.join(" ")}: ${result.stderr}`);
   return result.stdout;
 }
