@@ -1,0 +1,122 @@
+// A free ACP agent that starts real child threads through T3 Code's own MCP tools. Prompts: "start A, B"
+// (create_threads), "start 30 idle" (that many without a prompt), "launch A, B" (t3_thread_launch), where
+// "A [personal]" runs on the account tree_personal and "A @<project id>" in that project, and "wait 5"
+// (seconds, on a line of its own). It answers anything else at once. Its children get the prompt "go".
+const readline = require("node:readline");
+
+const sessions = new Map();
+const send = (message) =>
+  process.stdout.write(`${JSON.stringify({ jsonrpc: "2.0", ...message })}\n`);
+const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+
+/** One tool call to T3 Code. Its stdio server only passes calls on to this address. */
+async function callTool(session, name, args) {
+  const env = Object.fromEntries(
+    session.mcpServers
+      .flatMap((server) => server.env ?? [])
+      .map(({ name, value }) => [name, value]),
+  );
+  const headers = {
+    "content-type": "application/json",
+    accept: "application/json, text/event-stream",
+    authorization: env.T3_ACP_MCP_AUTHORIZATION,
+  };
+  let id = 0;
+  const post = async (method, params, isNotification) => {
+    const body = { jsonrpc: "2.0", method, params, ...(isNotification ? {} : { id: ++id }) };
+    const response = await fetch(env.T3_ACP_MCP_ENDPOINT, {
+      method: "POST",
+      headers,
+      body: JSON.stringify(body),
+    });
+    const session = response.headers.get("mcp-session-id");
+    if (session) headers["mcp-session-id"] = session;
+    const text = await response.text();
+    if (isNotification) return undefined;
+    const lines = text.split("\n").filter((line) => line.startsWith("data:"));
+    const answers = lines.length
+      ? lines.map((line) => JSON.parse(line.slice(5)))
+      : [JSON.parse(text)];
+    const answer = answers.find((candidate) => candidate.id === id);
+    if (answer?.error) throw new Error(answer.error.message);
+    return answer?.result;
+  };
+  const clientInfo = { name: "tree-agent", version: "1" };
+  await post("initialize", { protocolVersion: "2025-06-18", capabilities: {}, clientInfo });
+  await post("notifications/initialized", {}, true);
+  const result = await post("tools/call", { name, arguments: args });
+  return (result?.content ?? []).map((part) => part.text).join("\n");
+}
+
+async function answer(session, prompt) {
+  const wait = /\bwait (\d+)/.exec(prompt);
+  if (wait) await sleep(Number(wait[1]) * 1000);
+  const order = /^(start|launch) (.+)$/m.exec(prompt.trim());
+  if (!order || /^Automatic message/m.test(prompt)) return `Done: ${prompt.slice(0, 2000)}`;
+  const many = /^(\d+) idle$/.exec(order[2]);
+  if (many) {
+    const threads = Array.from({ length: Number(many[1]) }, (_, n) => ({
+      title: `Idle ${n + 1}`,
+      target: {},
+    }));
+    // One call starts 20 threads at most.
+    while (threads.length)
+      await callTool(session, "create_threads", { threads: threads.splice(0, 20) });
+    return "Started.";
+  }
+  const titles = order[2].split(",").map((title) => title.trim());
+  if (order[1] === "start") {
+    const threads = titles.map((title) => ({ title, prompt: "go", target: {} }));
+    return callTool(session, "create_threads", { threads });
+  }
+  const output = [];
+  for (const title of titles) {
+    const projectId = / @(\S+)/.exec(title)?.[1];
+    const input = { title: title.replace(/ (\[|@).*/, ""), message: "go" };
+    if (projectId) input.projectId = projectId;
+    if (title.includes("[personal]"))
+      input.modelSelection = { instanceId: "tree_personal", model: "tree" };
+    output.push(await callTool(session, "t3_thread_launch", input));
+  }
+  return output.join("\n");
+}
+
+const models = { currentModelId: "tree", availableModels: [{ modelId: "tree", name: "Tree" }] };
+
+async function handle({ method, params }) {
+  if (method === "initialize")
+    return {
+      protocolVersion: 1,
+      agentCapabilities: { loadSession: true },
+      authMethods: [],
+      agentInfo: { name: "tree-agent", version: "1" },
+    };
+  if (method === "session/new" || method === "session/load") {
+    const sessionId = params.sessionId ?? crypto.randomUUID();
+    sessions.set(sessionId, { mcpServers: params.mcpServers ?? [] });
+    return { sessionId, models };
+  }
+  if (method === "session/prompt") {
+    const prompt = params.prompt.map((part) => part.text ?? "").join("\n");
+    let text;
+    try {
+      text = await answer(sessions.get(params.sessionId), prompt);
+    } catch (error) {
+      text = `Tool call failed: ${error.message}`;
+    }
+    const update = { sessionUpdate: "agent_message_chunk", content: { type: "text", text } };
+    send({ method: "session/update", params: { sessionId: params.sessionId, update } });
+    return { stopReason: "end_turn" };
+  }
+  return {};
+}
+
+readline.createInterface({ input: process.stdin }).on("line", async (line) => {
+  const message = JSON.parse(line);
+  if (message.id === undefined || !message.method) return;
+  try {
+    send({ id: message.id, result: await handle(message) });
+  } catch (error) {
+    send({ id: message.id, error: { code: -32603, message: error.message } });
+  }
+});

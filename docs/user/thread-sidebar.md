@@ -55,6 +55,19 @@ If a turn fails because its workspace folder is missing, T3 pauses sending and s
 - **Undo** (web/desktop): Unpinning, settling, snoozing, archiving, or discarding a draft shows a 5-second **Undo** toast (`mod+z`).
 - **Titles**: Choose **Regenerate title** from a thread's menu, or customize title style in **Settings → Threads → Text generation → Thread title instructions** (global or per-project).
 
+### Child threads
+
+On web and desktop, a thread that an agent started from another thread lists below that thread, at any depth. For example, ask an agent: "Start a thread for each part: rounding, tests, docs." Forks, side chats, subagents, and delegated tasks are not child threads.
+
+- **Fold**: Click the arrow before the parent's title, or press `←` and `→` on its row. A folded parent shows the most urgent status of the threads below it. Each browser or app remembers what you folded.
+- **The parent sleeps**: Once it has finished its turn, the parent sleeps by itself until all its child threads are settled, archived, or deleted. It keeps its place in the list, in gray, with **Until 2 children settle**. Child threads that your current profile or project filter hides count too.
+- **The parent continues**: A few seconds after you settle the last one, the parent gets one automatic message that lists the finished threads, and starts a turn with its own model and modes. If you archived or deleted all of them, it only wakes.
+- **You decide**: Wake the parent, or snooze it for a time, and it is left alone until it starts another child thread. If you send it a message, it answers and then sleeps again. A parent that you settled or archived is never continued, and neither is one you stopped or one that waits for you.
+
+A child thread keeps a row of its own when you pin it, when it is in a different group, or when its parent is not listed, for example because you settled the parent. With the Boring sidebar on, a child thread in another project stays in the folder of that project.
+
+T3 Code has to be open for a parent to fall asleep or continue. If it was closed, it catches up at the next start. Child threads from before your first start with this feature are listed below their parents, but never put one to sleep.
+
 ### Working section (beta)
 
 Enabled by default (**Settings → General → Working section**, per device). Unpinned threads that are actively running—or waiting on subagents, watched PRs, or monitors—collapse into a **Working** section below Active, and return to the top of Active when they finish, fail, or need input. Threads in a group (beta) stay with their group in Active or Pinned.

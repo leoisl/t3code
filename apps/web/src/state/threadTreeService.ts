@@ -1,0 +1,42 @@
+import { createThreadTreeCommands } from "@t3tools/client-runtime/state/thread-tree-commands";
+import { AuthOrchestrationOperateScope } from "@t3tools/contracts/auth";
+import * as Atom from "effect/reactivity/Atom";
+
+import { environmentCatalog } from "../connection/catalog";
+import { connectionAtomRuntime } from "../connection/runtime";
+import { appAtomRegistry } from "../rpc/atomRegistry";
+import { readEnvironmentScope } from "./session";
+import { allReachableShellsLiveAtom, environmentShell } from "./shell";
+import { createThreadFamiliesAtom, startThreadTree } from "./threadTree";
+import { threadEnvironment } from "./threads";
+
+const dependencies = {
+  catalogAtom: environmentCatalog.catalogValueAtom,
+  shellStateAtom: environmentShell.stateValueAtom,
+  allReachableLiveAtom: allReachableShellsLiveAtom,
+};
+const familiesAtom = createThreadFamiliesAtom(dependencies);
+
+/**
+ * How many threads this one started are still open, in every profile and on every machine. Null
+ * when this browser knows of none.
+ */
+export const openChildCountAtom = Atom.family((threadKey: string) =>
+  Atom.make((get) => {
+    const children = get(familiesAtom).get(threadKey)?.children ?? [];
+    return children.length === 0 ? null : children.filter((child) => child.isOpen).length;
+  }),
+);
+
+export function startThreadTreeService(): void {
+  startThreadTree(appAtomRegistry, {
+    ...dependencies,
+    familiesAtom,
+    commands: createThreadTreeCommands(connectionAtomRuntime),
+    isChanging: ({ environmentId, threadId }) =>
+      appAtomRegistry.get(threadEnvironment.pendingSyncAtom(environmentId)).has(threadId) ||
+      appAtomRegistry.get(threadEnvironment.pendingThreadIdsAtom(environmentId)).has(threadId),
+    canOperate: (environmentId) =>
+      readEnvironmentScope(environmentId, AuthOrchestrationOperateScope),
+  });
+}

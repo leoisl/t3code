@@ -1,0 +1,232 @@
+import { EMPTY_SHELL_STATE, type EnvironmentShellState } from "@t3tools/client-runtime/state/shell";
+import { CHILDREN_SNOOZE_UNTIL } from "@t3tools/client-runtime/state/thread-tree";
+import type { createThreadTreeCommands } from "@t3tools/client-runtime/state/thread-tree-commands";
+import * as ThreadUndo from "@t3tools/client-runtime/state/thread-undo";
+import { EnvironmentRpcUnavailableError } from "@t3tools/client-runtime/rpc";
+import { CommandId, EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
+import {
+  type OrchestrationV2AppThread,
+  OrchestrationV2DispatchCommandError,
+  type OrchestrationV2ThreadShell,
+} from "@t3tools/contracts/orchestrationV2";
+import * as DateTime from "effect/DateTime";
+import * as Effect from "effect/Effect";
+import * as Option from "effect/Option";
+import * as Atom from "effect/reactivity/Atom";
+import * as AtomRegistry from "effect/reactivity/AtomRegistry";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
+
+import { createMemoryStorage } from "../lib/storage";
+import { createThreadFamiliesAtom, startThreadTree } from "./threadTree";
+
+type Row = Partial<OrchestrationV2ThreadShell>;
+type Failure = EnvironmentRpcUnavailableError | OrchestrationV2DispatchCommandError;
+type Commands = ReturnType<typeof createThreadTreeCommands>;
+
+const environmentId = EnvironmentId.make("local");
+const time = (iso: string) => DateTime.makeUnsafe(`2026-12-25T${iso}Z`);
+const snoozedAt = time("10:21:00");
+
+const row = (id: string, changes: Row): OrchestrationV2ThreadShell =>
+  ({
+    id: ThreadId.make(id),
+    title: id,
+    createdBy: "agent",
+    creationSource: "mcp",
+    lineage: { parentThreadId: null, relationshipToParent: null, rootThreadId: ThreadId.make(id) },
+    forkedFrom: null,
+    status: "completed",
+    latestRunId: "run",
+    latestRunRequestedAt: time("10:10:00"),
+    latestRunCompletedAt: time("10:20:00"),
+    pendingRuntimeRequest: null,
+    hasActionableProposedPlan: false,
+    latestUserMessageAt: null,
+    createdAt: time("10:15:00"),
+    updatedAt: time("10:20:00"),
+    archivedAt: null,
+    settledOverride: null,
+    settledAt: null,
+    deletedAt: null,
+    ...changes,
+  }) as Row as OrchestrationV2ThreadShell;
+
+const asleep: Row = { snoozedUntil: DateTime.makeUnsafe(CHILDREN_SNOOZE_UNTIL), snoozedAt };
+const settled: Row = { settledOverride: "settled", settledAt: time("10:30:00") };
+const parent = (changes: Row = asleep) =>
+  row("parent", { createdAt: time("10:00:00"), ...changes });
+
+/** Runs one window over a server that has `threads`. Its reads answer with the newest rows. */
+function openWindow(
+  threads: ReadonlyArray<OrchestrationV2ThreadShell>,
+  offline: ReadonlyArray<EnvironmentId> = [],
+) {
+  const registry = AtomRegistry.make();
+  const shellOf = (rows: typeof threads): EnvironmentShellState => ({
+    ...EMPTY_SHELL_STATE,
+    status: "live",
+    snapshot: Option.some({
+      schemaVersion: 1,
+      snapshotSequence: 1,
+      projects: [],
+      threads: [...rows],
+      archivedThreads: [],
+    }),
+  });
+  let server = threads;
+  const shellAtom = Atom.make(shellOf(threads));
+  const sent: Array<string> = [];
+  const failures: Array<Effect.Effect<never, Failure>> = [];
+  const command = (name: string) => ({
+    label: name,
+    run: (_: unknown, { input }: { readonly input: { readonly snoozedAt?: string } }) =>
+      Effect.suspend((): Effect.Effect<{ sequence: number }, Failure> => {
+        sent.push(input.snoozedAt === undefined ? name : `${name} ${input.snoozedAt}`);
+        return failures.shift() ?? Effect.succeed({ sequence: 2 });
+      }),
+  });
+  const read = {
+    label: "read",
+    run: (_: unknown, target: { readonly input: ThreadId }) =>
+      Effect.sync(() => {
+        const thread = server.find(({ id }) => id === target.input);
+        const launchedFrom =
+          target.input === "parent" ? undefined : { threadId: ThreadId.make("parent") };
+        return thread ? ({ ...thread, launchedFrom } as unknown as OrchestrationV2AppThread) : null;
+      }),
+  };
+  const dependencies = {
+    catalogAtom: Atom.make({
+      isReady: true,
+      entries: new Map(
+        [environmentId, ...offline].map((id) => [id, { enabled: true } as never] as const),
+      ),
+    }),
+    shellStateAtom: (id: EnvironmentId) =>
+      id === environmentId ? shellAtom : Atom.make(EMPTY_SHELL_STATE),
+  };
+  const stop = startThreadTree(registry, {
+    ...dependencies,
+    familiesAtom: createThreadFamiliesAtom(dependencies),
+    commands: {
+      read,
+      sleep: command("sleep"),
+      continue: command("continue"),
+      wake: command("wake"),
+    } as unknown as Commands,
+    isChanging: () => false,
+    canOperate: () => true,
+  });
+  return {
+    sent,
+    failNext: (error: Failure) => failures.push(Effect.fail(error)),
+    show: (...rows: Array<OrchestrationV2ThreadShell>) => {
+      server = rows;
+      registry.set(shellAtom, shellOf(rows));
+    },
+    [Symbol.dispose]: () => {
+      stop();
+      registry.dispose();
+    },
+  };
+}
+
+const continued = `continue ${DateTime.formatIso(snoozedAt)}`;
+
+beforeEach(() => {
+  vi.useFakeTimers({ now: Date.parse("2026-12-25T11:00:00Z") });
+  vi.stubGlobal(
+    "window",
+    Object.assign(new EventTarget(), { localStorage: createMemoryStorage() }),
+  );
+});
+afterEach(() => {
+  vi.useRealTimers();
+  vi.unstubAllGlobals();
+});
+
+describe("startThreadTree", () => {
+  it("puts a parent to sleep for a new child, but not for one from before the first start", async () => {
+    using window = openWindow([parent({}), row("old", {})]);
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(window.sent).toEqual([]);
+    window.show(parent({}), row("old", {}), row("new", { createdAt: time("10:16:00") }));
+    await vi.advanceTimersByTimeAsync(5_000);
+    expect(window.sent[0]).toBe("sleep");
+  });
+
+  it("continues a sleeping parent only while every child stays settled", async () => {
+    using window = openWindow([parent(), row("child", settled)]);
+    await vi.advanceTimersByTimeAsync(5_500);
+    window.show(parent(), row("child", {}));
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(window.sent).toEqual([]);
+    const undo = ThreadUndo.begin("settle", "local:child");
+    window.show(parent(), row("child", settled));
+    await vi.advanceTimersByTimeAsync(20_000);
+    expect(window.sent).toEqual([]);
+    undo.finish();
+    await vi.advanceTimersByTimeAsync(1_500);
+    expect(window.sent[0]).toBe(continued);
+  });
+
+  it("asks again under the same id after a lost answer, and only wakes after a refusal", async () => {
+    using window = openWindow([parent(), row("child", {})]);
+    await vi.advanceTimersByTimeAsync(1_000);
+    window.failNext(
+      new EnvironmentRpcUnavailableError({ environmentId, message: "", outcomeUnknown: true }),
+    );
+    window.failNext(
+      new OrchestrationV2DispatchCommandError({
+        commandId: CommandId.make("command"),
+        commandType: "message.dispatch",
+        message: "Refused",
+        cause: Object.assign(new Error("Refused"), { name: "OrchestratorCommandRejectedError" }),
+      }),
+    );
+    window.show(parent(), row("child", settled));
+    await vi.advanceTimersByTimeAsync(7_000);
+    expect(window.sent).toEqual([continued]);
+    await vi.advanceTimersByTimeAsync(40_000);
+    expect(window.sent.slice(0, 3)).toEqual([
+      continued,
+      continued,
+      `wake ${DateTime.formatIso(snoozedAt)}`,
+    ]);
+  });
+
+  it("only wakes the parent when no child was settled", async () => {
+    using window = openWindow([parent(), row("child", {})]);
+    await vi.advanceTimersByTimeAsync(1_000);
+    window.show(parent());
+    await vi.advanceTimersByTimeAsync(7_000);
+    expect(window.sent[0]).toMatch(/^wake/);
+  });
+
+  it("finds the settled children of a parent that sleeps at the first start", async () => {
+    using window = openWindow([parent(), row("child", settled)]);
+    await vi.advanceTimersByTimeAsync(7_000);
+    expect(window.sent[0]).toBe(continued);
+  });
+
+  it("waits for a machine it never saw only when another browser put the parent to sleep", async () => {
+    const away = [EnvironmentId.make("away")];
+    using window = openWindow([parent({})], away);
+    await vi.advanceTimersByTimeAsync(1_000);
+    window.show(parent(), row("child", settled));
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(window.sent).toEqual([]);
+    window.show(parent({}), row("child", {}), row("new", { createdAt: time("10:16:00") }));
+    await vi.advanceTimersByTimeAsync(3_000);
+    expect(window.sent[0]).toBe("sleep");
+    window.show(parent(), row("child", settled), row("new", settled));
+    await vi.advanceTimersByTimeAsync(7_000);
+    expect(window.sent).toContain(continued);
+  });
+
+  it("leaves a sleeping parent alone while it knows none of its children", async () => {
+    using window = openWindow([parent()]);
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(window.sent).toEqual([]);
+  });
+});
