@@ -1,5 +1,6 @@
 import { useAtomValue } from "@effect/atom-react";
 import { randomUUID } from "../lib/utils";
+import { scopedThreadKey, scopeThreadRef } from "@t3tools/client-runtime/environment";
 import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
 import { enabledEnvironmentIds } from "@t3tools/client-runtime/state/connections";
 import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/models";
@@ -22,6 +23,7 @@ import { environmentCatalog } from "../connection/catalog";
 import { appAtomRegistry } from "../rpc/atomRegistry";
 import { readEnvironmentThreadGroupsEnabled, readThreadShells } from "../state/entities";
 import { environmentThreadShells, threadEnvironment, threadFamilies } from "../state/threads";
+import { threadParentsAtom } from "../state/threadTree";
 import { useOrchestrationCommand } from "../state/use-orchestration-command";
 import { textDirection } from "../textDirection";
 import { Button } from "./ui/button";
@@ -67,6 +69,8 @@ export function ThreadGroupDialogHost() {
   );
 }
 
+const keyOf = (thread: Thread) => scopedThreadKey(scopeThreadRef(thread.environmentId, thread.id));
+
 type GroupChange = { readonly thread: Thread; readonly group: ThreadGroup | null };
 
 /** The changes that take each grouped thread out of its group. */
@@ -87,15 +91,42 @@ export function joinableGroups(threads: readonly Thread[]): ThreadGroup[] | null
     .filter((group) => threads.some((thread) => thread.group?.id !== group.id));
 }
 
+/** The threads in its group that its agent started, or that one of those started. */
+export function groupedDescendants(thread: Thread): Thread[] {
+  if (!thread.group) return [];
+  const parents = appAtomRegistry.get(threadParentsAtom);
+  const found = new Set([keyOf(thread)]);
+  const members = readThreadShells().filter(
+    (member) => member.archivedAt === null && member.group?.id === thread.group?.id,
+  );
+  for (let size = 0; size !== found.size;) {
+    size = found.size;
+    for (const member of members)
+      if (found.has(parents[keyOf(member)] ?? "")) found.add(keyOf(member));
+  }
+  found.delete(keyOf(thread));
+  return members.filter((member) => found.has(keyOf(member)));
+}
+
 /**
- * Moves threads into or out of groups, each on its own environment. A thread that changed group
+ * Moves threads into or out of groups, each on its own environment. The threads their agents started
+ * in the same group go along, or they would leave their parent's tree. A thread that changed group
  * since the caller read it keeps its newer group. Returns the failed threads and their errors.
  */
 export function useSetThreadGroups() {
   const gt = useGT();
   const m = useMessages();
   const setGroup = useOrchestrationCommand(threadEnvironment.setGroup, { reportFailure: false });
-  return async (changes: readonly GroupChange[]) => {
+  return async (requested: readonly GroupChange[]) => {
+    const given = new Set(requested.map(({ thread }) => keyOf(thread)));
+    const following = new Map(
+      requested.flatMap(({ thread, group }) =>
+        groupedDescendants(thread).flatMap((child) =>
+          given.has(keyOf(child)) ? [] : [[keyOf(child), { thread: child, group }] as const],
+        ),
+      ),
+    );
+    const changes = [...requested, ...following.values()];
     const results = await Promise.all(
       changes.map(({ thread, group }) =>
         setGroup({

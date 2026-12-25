@@ -4,6 +4,8 @@ import { describe, expect, it } from "vite-plus/test";
 
 import type { EnvironmentThreadShell } from "./models.ts";
 import {
+  CHILDREN_SNOOZE_UNTIL,
+  groupsOfOneTree,
   type ChildRecord,
   nestThreadChildren,
   planContinuation,
@@ -168,6 +170,7 @@ describe("nestThreadChildren", () => {
           settled: [],
           isInReach: (thread) => thread.id !== options.hidden,
           keepsSettled: () => false,
+          groupsOfOneTree: new Set(),
           byProject: options.byProject ?? false,
         }),
       ].map(([key, children]) => [key, children.map(({ id }) => id)]),
@@ -184,5 +187,24 @@ describe("nestThreadChildren", () => {
     expect(nest([a, grouped], chain)).toEqual({});
     expect(nest([a, shell("b", other)], chain, { byProject: true })).toEqual({});
     expect(nest([a, shell("b", other)], chain)).toEqual({ "local:a": ["b"] });
+  });
+
+  it("needs no heading only for a group that lists one tree and is named after its parent", () => {
+    const group = { id: "g", name: "a" };
+    const inGroup = (id: string, values = {}) => shell(id, { title: id, group, ...values });
+    const oneTree = (
+      threads: Parameters<typeof groupsOfOneTree>[0]["threads"],
+      byProject = false,
+    ) => groupsOfOneTree({ parents: { "local:b": "local:a" }, threads, byProject }).size === 1;
+    const [a, b] = [inGroup("a"), inGroup("b")];
+    const settled = { settledOverride: "settled" as const };
+    expect(oneTree([a, b])).toBe(true);
+    expect(oneTree([inGroup("a", { snoozedUntil: CHILDREN_SNOOZE_UNTIL }), b])).toBe(true);
+    // The heading must not come back when the last child settles.
+    expect(oneTree([a, inGroup("b", settled)])).toBe(true);
+    expect(oneTree([a, b, inGroup("c")])).toBe(false);
+    expect(oneTree([inGroup("a", settled), b])).toBe(false);
+    expect(oneTree([inGroup("a", { title: "Renamed" }), b])).toBe(false);
+    expect(oneTree([a, inGroup("b", other)], true)).toBe(false);
   });
 });

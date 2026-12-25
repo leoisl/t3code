@@ -280,6 +280,7 @@ import { Button } from "./ui/button";
 import { SharedTooltipTrigger } from "./ui/shared-tooltip";
 import { SidebarContent, SidebarGroup, useSidebarMobile } from "./ui/sidebar";
 import {
+  groupedDescendants,
   joinableGroups,
   openThreadGroupDialog,
   ungrouped,
@@ -298,6 +299,7 @@ import {
   ThreadChildCount,
   ThreadFoldButton,
   useSidebarThreadTree,
+  useTreesWithoutHeading,
 } from "./sidebar/SidebarThreadTree";
 import { CHILDREN_SNOOZE_UNTIL } from "@t3tools/client-runtime/state/thread-tree";
 import { isSidebarUtilityPage } from "./sidebar/mainAppLocation";
@@ -585,6 +587,7 @@ function useSidebarThreads(input: {
   readonly isInProfile: ((thread: EnvironmentThreadShell) => boolean) | null;
   /** Threads that sleep until their children settle. `threads` has them awake. */
   readonly sleepingKeys: ReadonlySet<string>;
+  readonly groupsOfOneTree: ReadonlySet<string>;
 }) {
   const {
     projectScopeKey,
@@ -671,6 +674,7 @@ function useSidebarThreads(input: {
     settledThreads: listed.settledThreads,
     workingShelfExpanded,
     sleepingKeys: input.sleepingKeys,
+    groupsOfOneTree: input.groupsOfOneTree,
     byProject: folderGroups !== null,
     routeKey: routeRowThreadKey,
   });
@@ -853,6 +857,12 @@ function useSidebarThreads(input: {
     activeKeys: activeThreads.map(threadShellKey),
   };
 }
+
+/** A tree that needs no heading lists without its group, which its menu and moves still need. */
+const withStoredGroup = (thread: EnvironmentThreadShell): EnvironmentThreadShell => ({
+  ...thread,
+  group: readThreadShell(scopeThreadRef(thread.environmentId, thread.id))?.group ?? null,
+});
 
 function narrowPartitionToProfile(
   partition: ReturnType<typeof partitionSidebarThreads>,
@@ -1427,7 +1437,10 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
             ? asLaunchingThread(thread)
             : thread,
         );
-  const { sleepingKeys, threads: awakeThreads } = keepSleepingParentsListed(listedThreads);
+  const treesWithoutHeading = useTreesWithoutHeading(listedThreads, boringSidebarEnabled);
+  const { sleepingKeys, threads: awakeThreads } = keepSleepingParentsListed(
+    treesWithoutHeading.threads,
+  );
   const routeRowThreadKey =
     routeThreadRef === null
       ? null
@@ -1761,6 +1774,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
     optimisticDrop,
     threads: awakeThreads,
     sleepingKeys,
+    groupsOfOneTree: treesWithoutHeading.groupIds,
     delegatedUnderParent,
     routeRowThreadKey,
     departingThreadKey,
@@ -2465,7 +2479,11 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
     const accepts = outline
       ? outline.section === "pinned" || outline.section === "active"
       : folder !== undefined && threads.every((thread) => projectGroupHolds(folder, thread));
-    const moved = threads.filter((thread) => thread.group?.id !== outline?.group.id);
+    const moved = threads.filter(
+      (thread) =>
+        (threadByKeyRef.current.get(threadShellKey(thread)) ?? thread).group?.id !==
+        outline?.group.id,
+    );
     if (
       !row ||
       !accepts ||
@@ -3266,13 +3284,17 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
           return;
       }
       if (group) {
+        const stored = withStoredGroup(activeThread);
+        void setThreadGroups(
+          groupedDescendants(stored).map((thread) => ({ thread, group: group.to })),
+        );
         await run(
           setThreadGroup({
             environmentId: activeThread.environmentId,
             input: {
               threadId: activeThread.id,
               group: group.to,
-              expectedGroup: activeThread.group ?? null,
+              expectedGroup: stored.group ?? null,
             },
           }),
           gt`Failed to update the thread group`,
@@ -3402,7 +3424,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
       const selectionNow = new Date();
       const selectedThreads = threadKeys.flatMap((threadKey) => {
         const thread = threadByKeyRef.current.get(threadKey);
-        return thread ? [thread] : [];
+        return thread ? [withStoredGroup(thread)] : [];
       });
       const settlingThreads = selectedThreads.filter(
         (thread) => thread.settledOverride !== "settled",
@@ -3757,10 +3779,11 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
           return;
         }
         // Search results also reach threads in collapsed shelves, which are not rendered rows.
-        const thread =
+        const listed =
           threadByKeyRef.current.get(threadKey) ??
           searchableThreads.find((candidate) => threadShellKey(candidate) === threadKey);
-        if (!thread) return;
+        if (!listed) return;
+        const thread = withStoredGroup(listed);
         const threadWorkspacePath =
           thread.worktreePath ??
           projectByKey.get(`${thread.environmentId}:${thread.projectId}`)?.workspaceRoot ??

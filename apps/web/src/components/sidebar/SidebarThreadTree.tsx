@@ -3,6 +3,7 @@ import { scopedThreadKey, scopeThreadRef } from "@t3tools/client-runtime/environ
 import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/models";
 import { resolveThreadListStatus } from "@t3tools/client-runtime/state/thread-status";
 import {
+  groupsOfOneTree,
   isNewsToParent,
   nestThreadChildren,
   sleepsForChildren,
@@ -30,6 +31,31 @@ const NO_THREADS: ReadonlyArray<Thread> = [];
 const keyOf = (thread: Pick<Thread, "environmentId" | "id">) =>
   scopedThreadKey(scopeThreadRef(thread.environmentId, thread.id));
 
+// Kept, so that a row renders again only when its thread changes.
+const ungroupedThreads = new WeakMap<Thread, Thread>();
+const withoutGroup = (thread: Thread): Thread => {
+  let ungrouped = ungroupedThreads.get(thread);
+  if (!ungrouped) ungroupedThreads.set(thread, (ungrouped = { ...thread, group: null }));
+  return ungrouped;
+};
+
+/** Lists a tree that is all its group holds as if it had no group, so its name shows once. */
+export function useTreesWithoutHeading(threads: ReadonlyArray<Thread>, byProject: boolean) {
+  const parents = useAtomValue(threadParentsAtom);
+  const groupIds = groupsOfOneTree({ parents, threads, byProject });
+  return {
+    groupIds,
+    threads:
+      groupIds.size === 0
+        ? threads
+        : threads.map((thread) =>
+            thread.group && groupIds.has(thread.group.id) && thread.settledOverride !== "settled"
+              ? withoutGroup(thread)
+              : thread,
+          ),
+  };
+}
+
 /** Threads that sleep until their children settle keep their place, so the lists see them awake. */
 export function keepSleepingParentsListed(threads: ReadonlyArray<Thread>) {
   const sleepingKeys = new Set(threads.filter(sleepsForChildren).map(keyOf));
@@ -54,6 +80,7 @@ export function useSidebarThreadTree(input: {
   readonly settledThreads: ReadonlyArray<Thread>;
   readonly workingShelfExpanded: boolean;
   readonly sleepingKeys: ReadonlySet<string>;
+  readonly groupsOfOneTree: ReadonlySet<string>;
   readonly byProject: boolean;
   readonly routeKey: string | null;
 }) {
@@ -74,6 +101,7 @@ export function useSidebarThreadTree(input: {
         child,
         childHistoryOf(history, scopeThreadRef(child.environmentId, child.id)),
       ),
+    groupsOfOneTree: input.groupsOfOneTree,
     byProject: input.byProject,
   });
   const parentKeyOf = new Map(
