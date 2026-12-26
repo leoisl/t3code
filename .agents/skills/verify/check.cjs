@@ -99,6 +99,7 @@ async function main() {
     (await page.locator("[data-chat-provider-model-picker]").last().innerText()).trim();
 
   await profiles.waitFor({ timeout: 60_000 });
+  await profile("All projects");
   const work = "Work task";
   const personal = "Personal task";
   thread(work, "claude_work");
