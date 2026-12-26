@@ -66,6 +66,10 @@ On web and desktop, a thread that an agent started from another thread lists bel
 
 A child thread keeps a row of its own when you pin it, when it is in a different group, or when its parent is not listed, for example because you settled the parent. With the Boring sidebar on, a child thread in another project stays in the folder of that project.
 
+To take a child thread out of the tree, pin it or move it to another group.
+
+With thread groups on, a parent and its child threads share a group named after the parent. While that group lists nothing else, it shows no heading, and the parent's row stands for it. The heading appears when you add another thread, rename the parent, or move the parent to a new group with another name. When you move the parent to another group, or take it out of its group, its child threads in that group go along.
+
 T3 Code has to be open for a parent to fall asleep or continue. If it was closed, it catches up at the next start. Child threads from before your first start with this feature are listed below their parents, but never put one to sleep.
 
 ### Working section (beta)

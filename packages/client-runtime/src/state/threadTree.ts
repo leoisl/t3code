@@ -3,12 +3,15 @@ import {
   isListedThreadLineage,
   type OrchestrationV2AppThread,
   type OrchestrationV2ThreadShell,
+  type ThreadGroup,
 } from "@t3tools/contracts/orchestrationV2";
+import { graphemePrefix } from "@t3tools/shared/graphemes";
 import { formatThreadLink } from "@t3tools/shared/threadLinks";
 import * as Schema from "effect/Schema";
 
 import { scopedThreadKey, scopeThreadRef } from "../environment/scoped.ts";
 import type { EnvironmentThreadShell } from "./models.ts";
+import { threadGroups } from "./threadGroups.ts";
 import { canSnooze, effectiveSnoozed } from "./threadSettled.ts";
 import { resolveThreadListStatus } from "./threadStatus.ts";
 
@@ -131,9 +134,10 @@ export function shouldSleepForChildren(
       (askedSince || ms(child.createdAt) > releasedAt) &&
       // A child reopened after the turn is the user looking at it, not work the parent waits for.
       ms(child.unsettledAt) <= ms(run.completedAt) &&
-      // One that settled while the app was closed, before the parent could fall asleep.
+      // One that settled during the turn or while the app was closed is still news to the parent. One
+      // from before the turn may have been reported by another device.
       (child.settledOverride !== "settled" ||
-        (ms(child.settledAt) > ms(run.completedAt) &&
+        (ms(child.settledAt) >= ms(run.requestedAt) &&
           child.reported !== childWorkStartedAt(child))),
   );
 }
@@ -187,6 +191,49 @@ type TreeRow = Pick<
 const rowKey = (thread: Pick<TreeRow, "environmentId" | "id">) =>
   scopedThreadKey(scopeThreadRef(thread.environmentId, thread.id));
 
+type GroupedRow = TreeRow &
+  Pick<EnvironmentThreadShell, "title" | "archivedAt" | "settledOverride" | "snoozedUntil">;
+
+/** Whether a group still has the name the server gives it when a thread without one starts a child. */
+const isNamedAfter = (group: ThreadGroup, title: string): boolean =>
+  !group.icon &&
+  group.name === graphemePrefix(title.replace(/[\p{Cc}\s]+/gu, " ").trim(), 80).trim();
+
+/**
+ * The groups that need no heading: all they list is one tree, and they are named after its parent,
+ * whose row says the same.
+ */
+export function groupsOfOneTree(input: {
+  readonly parents: ThreadParents;
+  readonly threads: ReadonlyArray<GroupedRow>;
+  readonly byProject: boolean;
+}): ReadonlySet<string> {
+  const ids = new Set<string>();
+  for (const [groupId, group] of threadGroups(input.threads)) {
+    const members = group.filter(
+      (thread) => thread.archivedAt === null && thread.settledOverride !== "settled",
+    );
+    const keys = new Set(group.map(rowKey));
+    const roots = members.filter((thread) => !keys.has(input.parents[rowKey(thread)] ?? ""));
+    const root = roots[0];
+    if (
+      root?.group &&
+      roots.length === 1 &&
+      (root.snoozedUntil == null || isChildrenSnooze(root.snoozedUntil)) &&
+      isNamedAfter(root.group, root.title) &&
+      Object.values(input.parents).includes(rowKey(root)) &&
+      // A folder lists one project, so a tree across projects needs the heading there.
+      (!input.byProject ||
+        members.every(
+          (thread) =>
+            thread.environmentId === root.environmentId && thread.projectId === root.projectId,
+        ))
+    )
+      ids.add(groupId);
+  }
+  return ids;
+}
+
 /**
  * The listed children by their parent's key, to show below it instead of in their own place. A
  * child stays where it is when its parent has no row, when the user pinned it, or when it has a
@@ -200,6 +247,7 @@ export function nestThreadChildren<T extends TreeRow>(input: {
   /** Whether a row is on screen, or one click away under a heading. */
   readonly isInReach: (thread: T) => boolean;
   readonly keepsSettled: (parent: T, child: T) => boolean;
+  readonly groupsOfOneTree: ReadonlySet<string>;
   /** Folders list each project apart, so only a group brings two projects together. */
   readonly byProject: boolean;
 }): ReadonlyMap<string, ReadonlyArray<T>> {
@@ -209,7 +257,12 @@ export function nestThreadChildren<T extends TreeRow>(input: {
     const parent = open.get(input.parents[rowKey(child)] ?? "");
     if (parent === undefined || child.pinnedAt != null) return;
     if (isSettled && !input.keepsSettled(parent, child)) return;
-    if (child.group && child.group.id !== parent.group?.id) return;
+    if (
+      child.group &&
+      child.group.id !== parent.group?.id &&
+      !input.groupsOfOneTree.has(child.group.id)
+    )
+      return;
     if (
       input.byProject &&
       !parent.group &&

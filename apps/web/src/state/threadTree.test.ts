@@ -224,6 +224,21 @@ describe("startThreadTree", () => {
     expect(window.sent).toContain(continued);
   });
 
+  it("wakes a thread without children that the server put to sleep with its group", async () => {
+    const group = { id: "group", name: "Group" };
+    // Its children can be on a machine this browser does not have.
+    using window = openWindow([parent({ ...asleep, group })]);
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(window.sent).toEqual([]);
+    window.show(
+      parent({ ...asleep, group }),
+      row("before", { ...asleep, createdBy: "user", snoozedAt: time("10:20:30"), group }),
+    );
+    await vi.advanceTimersByTimeAsync(3_000);
+    expect(window.sent).toHaveLength(1);
+    expect(window.sent[0]).toMatch(/^wake/);
+  });
+
   it("leaves a sleeping parent alone while it knows none of its children", async () => {
     using window = openWindow([parent()]);
     await vi.advanceTimersByTimeAsync(60_000);

@@ -176,7 +176,7 @@ import { observeVisibleAnimation } from "~/lib/visibleAnimation";
 import { useOwnerWindow } from "~/lib/ownerWindow";
 import { visibleClock } from "~/lib/visibleClock";
 import { useThreadHasUnsentDraft } from "../../composerDraftStore";
-import { ChildrenWaitLabel } from "./SidebarThreadTree";
+import { ChildrenWaitLabel, useChildrenWait } from "./SidebarThreadTree";
 import { useThreadIntentPrefetch } from "./useThreadIntentPrefetch";
 
 // The fields thread rows show. Provider status pushes refresh `checkedAt`,
@@ -358,8 +358,11 @@ function SidebarThreadTooltip({
   branchMismatch,
   terminalStatus,
   terminalProcessCount,
+  childrenWaitText,
 }: {
   thread: SidebarThreadSummary;
+  /** What a thread that sleeps for its children waits for. */
+  childrenWaitText?: string | undefined;
   project: ProjectFaviconProject | null;
   projectIconFallbacks: ReadonlyArray<ProjectFaviconProject>;
   projectDisplayName: string | null;
@@ -441,13 +444,15 @@ function SidebarThreadTooltip({
             <MiddleTruncate value={thread.branch} className="flex" />
           </div>
         ) : null}
-        {waits && thread.snoozedUntil ? (
+        {childrenWaitText || (waits && thread.snoozedUntil) ? (
           <div className="flex min-w-0 items-start gap-2 text-foreground/75 [&_bdi]:whitespace-normal">
             <AlarmClockIcon
               aria-hidden
               className="mt-0.5 size-3 shrink-0 stroke-muted-foreground"
             />
-            <SnoozeWakeLabel snoozedUntil={thread.snoozedUntil} thread={thread} />
+            {childrenWaitText ?? (
+              <SnoozeWakeLabel snoozedUntil={thread.snoozedUntil!} thread={thread} />
+            )}
           </div>
         ) : null}
         {worktreePath ? (
@@ -958,8 +963,10 @@ type SidebarThreadRowProps = {
   snoozedUntil: string | null;
   /** The button that folds the threads this one started, before its title. */
   fold?: ReactNode;
-  /** How many threads this one started, after its title. */
+  /** How many threads this one started, after its title when there is room. */
   childCount?: ReactNode;
+  /** The status of those threads while they are folded away. */
+  foldedStatus?: ReactNode;
   /** The rows of those threads. */
   below?: ReactNode;
   wokeAt: string | null;
@@ -1184,6 +1191,7 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
     gt,
   );
   const waitsForChildren = isChildrenSnooze(props.snoozedUntil);
+  const childrenWait = useChildrenWait(waitsForChildren ? thread : null);
   const shouldRecede = shouldRecedeThreadListRow({
     status,
     isUnread: isUnread && !waitsForChildren,
@@ -1216,6 +1224,7 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
   const projectIconFallbacks = props.projectIconFallbacks ?? [];
   const detailsTooltip = (
     <SidebarThreadTooltip
+      childrenWaitText={childrenWait?.text}
       thread={checkoutThread}
       project={props.project}
       projectIconFallbacks={projectIconFallbacks}
@@ -1425,7 +1434,7 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
 
   const accessibility = resolveSidebarRowAccessibility({
     title: thread.title,
-    statusLabel: pendingSync ? gt`Pending` : (topStatus?.label ?? null),
+    statusLabel: pendingSync ? gt`Pending` : (childrenWait?.text ?? topStatus?.label ?? null),
     projectDisplayName: props.projectDisplayName,
     isActive: props.isActive,
   });
@@ -1446,6 +1455,8 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
     );
   // A settled thread below the one that started it, not in the Settled section.
   const isDoneChild = variantAction === "unsettle" && props.section !== "settled";
+  // The count is the first to go: on a crowded line it wraps out of sight and the title keeps its room.
+  const countYields = Boolean(props.childCount) && !isRenaming && !titleWraps;
   const titleText = isRenaming ? (
     <ThreadRenameInput
       title={renamingTitle}
@@ -1464,10 +1475,9 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
       ref={isRegeneratingTitle ? observeVisibleAnimation : undefined}
       className={cn(
         "min-w-0 text-start text-sm transition-opacity motion-reduce:transition-none",
-        sidebarRowItemFlexClassName(
-          { id: "title", form: null, key: "title" },
-          titleStretches && !props.childCount,
-        ),
+        countYields
+          ? "max-w-full"
+          : sidebarRowItemFlexClassName({ id: "title", form: null, key: "title" }, titleStretches),
         isDoneChild && "line-through",
         shouldRecede ? "font-normal" : "font-medium",
         isRegeneratingTitle
@@ -1507,9 +1517,21 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
 
   const title = (
     <>
-      {props.fold}
-      {titleText}
-      {props.childCount}
+      {variant === "folder" || variant === "folder-multiline" ? null : props.fold}
+      {countYields ? (
+        <span
+          className={cn(
+            "flex h-5 flex-wrap content-start items-center gap-x-1.5 overflow-hidden",
+            sidebarRowItemFlexClassName({ id: "title", form: null, key: "title" }, titleStretches),
+          )}
+        >
+          {titleText}
+          {props.childCount}
+        </span>
+      ) : (
+        titleText
+      )}
+      {props.foldedStatus}
     </>
   );
 
@@ -1724,7 +1746,7 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
   ) : waitsForChildren ? (
     <span className="inline-flex min-w-0 items-center gap-1 text-info-foreground">
       <AlarmClockIcon aria-hidden className="size-3 shrink-0" />
-      <ChildrenWaitLabel thread={thread} />
+      <span className="truncate">{childrenWait?.text}</span>
     </span>
   ) : topStatus ? (
     <ThreadTopStatusLabel topStatus={topStatus} status={status} thread={thread} />
@@ -2084,11 +2106,12 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
               </span>
             )}
             {outline && shows("projectIcon") ? projectFavicon : null}
+            {outline ? null : props.fold}
             {draftIndicator}
             {title}
             {outline ? (
               // The title keeps most of the line: a long machine name truncates first.
-              <span className="flex max-w-[40%] min-w-0 items-center gap-1.5">
+              <span className="flex max-w-[40%] min-w-0 items-center gap-1.5 empty:hidden">
                 {titleLineItems}
               </span>
             ) : multiline ? (
@@ -2109,8 +2132,12 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
               <span
                 className={cn(
                   "relative flex h-6 min-w-0 shrink-0 items-center justify-end",
-                  outline ? "-ml-2.5 *:not-empty:ml-2.5" : "ml-auto min-w-8",
-                  props.snoozedUntil !== null && "max-w-1/2 shrink",
+                  outline
+                    ? "-ml-2.5 *:not-empty:ml-2.5"
+                    : waitsForChildren
+                      ? "ml-auto"
+                      : "ml-auto min-w-8",
+                  props.snoozedUntil !== null && !waitsForChildren && "max-w-1/2 shrink",
                   props.sweepAction !== null && "hidden",
                   jumpHintLabel && JUMP_HINT_SLOT_CLASS_NAME,
                 )}
@@ -2135,6 +2162,12 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
                   {pendingSync ? (
                     <span className="text-xs">
                       <PendingSyncLabel />
+                    </span>
+                  ) : childrenWait && variantAction === "unsnooze" ? (
+                    // The row's label and its hover card have the full text.
+                    <span className="inline-flex items-center gap-1 text-xs text-info-foreground tabular-nums">
+                      <AlarmClockIcon aria-hidden className="size-3 shrink-0" />
+                      {childrenWait.count || null}
                     </span>
                   ) : variantAction === "unsnooze" && props.snoozedUntil !== null ? (
                     <span className="inline-flex min-w-0 items-center gap-1 whitespace-nowrap text-xs text-info-foreground tabular-nums">
@@ -2342,6 +2375,8 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
               <span
                 className={cn(
                   "group/sidebar-status-slot relative ml-auto flex h-5 shrink-0 items-stretch justify-end text-xs",
+                  // The longest status there is, so the project keeps some room too.
+                  waitsForChildren && "max-w-3/4",
                   props.sweepAction !== null && "hidden",
                   jumpHintLabel && JUMP_HINT_SLOT_CLASS_NAME,
                 )}
@@ -2357,7 +2392,7 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
                           // put it.
                           snoozeMenuOpen && "absolute right-0 opacity-0",
                         ),
-                    "flex items-center self-center justify-self-end tabular-nums text-secondary-label",
+                    "flex min-w-0 items-center self-center justify-self-end tabular-nums text-secondary-label",
                   )}
                 >
                   {statusInSlot && statusNode !== null ? (
