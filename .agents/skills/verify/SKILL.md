@@ -33,8 +33,10 @@ phone apps, use `test-t3-mobile` instead.
    ```
 
    Connect with `chromium.connectOverCDP("http://127.0.0.1:9333")`. Right-click menus are the system's
-   there: use the command palette, or `xdotool` with `DISPLAY=:77`. The user gets `apps/web/dist` as a
-   zip without the `*.map` files.
+   there: use the command palette, or `xdotool` with `DISPLAY=:77`. The user pulls the finished
+   build from their private repository `leoisl/t3code-custom-frontend`: `apps/web/dist` without the
+   `*.map` files. Before you push one there, test that folder: it is the third argument of
+   `desktop.sh`.
 
 4. Say what you ran and what it showed. If it didn't build or start, give the error.
 
