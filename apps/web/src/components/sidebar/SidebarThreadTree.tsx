@@ -8,6 +8,7 @@ import {
   nestThreadChildren,
   sleepsForChildren,
 } from "@t3tools/client-runtime/state/thread-tree";
+import * as Atom from "effect/reactivity/Atom";
 import * as Schema from "effect/Schema";
 import { part, plural, useGT } from "gt-react";
 import { ChevronDownIcon } from "lucide-react";
@@ -173,6 +174,7 @@ export const showsChildrenWait = (tree: SidebarThreadTree, thread: Thread) =>
 export function ThreadFoldButton(props: {
   readonly thread: Thread;
   readonly folded: boolean;
+  readonly place: "line-start" | "after-icon" | "indent";
   readonly onToggle: () => void;
 }) {
   const gt = useGT();
@@ -192,7 +194,16 @@ export function ThreadFoldButton(props: {
       }}
       onPointerDown={(event) => event.stopPropagation()}
       onDoubleClick={(event) => event.stopPropagation()}
-      className="-ms-1 inline-flex size-5 shrink-0 cursor-pointer items-center justify-center rounded-sm text-icon-muted outline-none hover:text-sidebar-foreground focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
+      className={cn(
+        "inline-flex size-5 shrink-0 cursor-pointer items-center justify-center rounded-sm text-icon-muted outline-none hover:text-sidebar-foreground focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring",
+        // Takes most of the line's gaps, which leaves the title that room.
+        {
+          "line-start": "-ms-1 -me-1",
+          "after-icon": "-ms-2 -me-2.5",
+          // Hangs in the empty indent, so the title lines up with the others.
+          indent: "-ms-5 -me-2.5",
+        }[props.place],
+      )}
     >
       <ChevronDownIcon
         aria-hidden
@@ -202,69 +213,76 @@ export function ThreadFoldButton(props: {
   );
 }
 
-/** How many threads are below, and while they are folded away, their most urgent status. */
+/** How many threads are below. */
 export function ThreadChildCount(props: {
-  readonly compact: boolean;
   readonly childCount: number;
   readonly settledCount: number;
-  readonly foldedThreads: ReadonlyArray<Thread> | null;
 }) {
   const gt = useGT();
-  const localLastVisitedAtById = useUiStateStore((state) =>
-    props.foldedThreads ? state.threadLastVisitedAtById : null,
-  );
-  const heading =
-    props.foldedThreads && localLastVisitedAtById
-      ? resolveHeadingStatus(props.foldedThreads, localLastVisitedAtById)
-      : null;
-  const status = heading ? resolveThreadStatusPresentation(gt, { ...heading, woke: false }) : null;
   const { childCount, settledCount } = props;
   return (
-    <span className="me-auto inline-flex shrink-0 items-center gap-1 text-xs font-normal text-secondary-label tabular-nums">
-      {props.compact
-        ? null
-        : settledCount > 0
-          ? gt({
-              context: "threads that a thread started",
-            })`${{ settled: settledCount }} of ${{ total: childCount }} settled`
-          : gt`${plural(
-              { count: childCount },
-              {
-                one: part`${{ count: childCount }} child`,
-                other: part`${{ count: childCount }} children`,
-              },
-            )}`}
-      {status ? (
-        <>
-          <TopStatusIcon icon={status.icon} className={status.className} />
-          <span className="sr-only">{status.label}</span>
-        </>
-      ) : null}
+    <span className="shrink-0 text-xs font-normal text-secondary-label tabular-nums">
+      {settledCount > 0
+        ? gt({
+            context: "threads that a thread started",
+          })`${{ settled: settledCount }} of ${{ total: childCount }} settled`
+        : gt`${plural(
+            { count: childCount },
+            {
+              one: part`${{ count: childCount }} child`,
+              other: part`${{ count: childCount }} children`,
+            },
+          )}`}
     </span>
   );
 }
 
-/** What a thread that sleeps for its children waits for. */
+/** The most urgent status of the threads that are folded away. */
+export function FoldedThreadsStatus(props: { readonly threads: ReadonlyArray<Thread> }) {
+  const gt = useGT();
+  const heading = resolveHeadingStatus(
+    props.threads,
+    useUiStateStore((state) => state.threadLastVisitedAtById),
+  );
+  if (!heading) return null;
+  const status = resolveThreadStatusPresentation(gt, { ...heading, woke: false });
+  if (!status) return null;
+  return (
+    <span className="inline-flex shrink-0 items-center">
+      <TopStatusIcon icon={status.icon} className={status.className} />
+      <span className="sr-only">{status.label}</span>
+    </span>
+  );
+}
+
+const NO_CHILD_COUNT = Atom.make(null);
+
+/** What a thread that sleeps for its children waits for. Null for one that does not. */
+export function useChildrenWait(thread: Pick<Thread, "environmentId" | "id"> | null) {
+  const gt = useGT();
+  const count = useAtomValue<number | null>(
+    thread === null ? NO_CHILD_COUNT : openChildCountAtom(keyOf(thread)),
+  );
+  if (thread === null) return null;
+  const text =
+    count === null
+      ? gt({ context: "snooze until woken by hand" })`Indefinitely`
+      : count === 0
+        ? gt({ context: "a sleeping thread starts to work again in a moment" })`Continues soon`
+        : gt({
+            context: "a sleeping thread wakes once the threads it started are settled",
+          })`${plural(
+            { count },
+            {
+              one: part`Until ${{ count }} child settles`,
+              other: part`Until ${{ count }} children settle`,
+            },
+          )}`;
+  return { count, text };
+}
+
 export function ChildrenWaitLabel(props: {
   readonly thread: Pick<Thread, "environmentId" | "id">;
 }) {
-  const gt = useGT();
-  const count = useAtomValue(openChildCountAtom(keyOf(props.thread)));
-  return (
-    <span className="truncate">
-      {count === null
-        ? "∞"
-        : count === 0
-          ? gt({ context: "a sleeping thread starts to work again in a moment" })`Continues soon`
-          : gt({
-              context: "a sleeping thread wakes once the threads it started are settled",
-            })`${plural(
-              { count },
-              {
-                one: part`Until ${{ count }} child settles`,
-                other: part`Until ${{ count }} children settle`,
-              },
-            )}`}
-    </span>
-  );
+  return <span className="truncate">{useChildrenWait(props.thread)?.text}</span>;
 }

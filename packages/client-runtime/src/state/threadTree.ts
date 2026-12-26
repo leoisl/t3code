@@ -134,9 +134,10 @@ export function shouldSleepForChildren(
       (askedSince || ms(child.createdAt) > releasedAt) &&
       // A child reopened after the turn is the user looking at it, not work the parent waits for.
       ms(child.unsettledAt) <= ms(run.completedAt) &&
-      // One that settled while the app was closed, before the parent could fall asleep.
+      // One that settled during the turn or while the app was closed is still news to the parent. One
+      // from before the turn may have been reported by another device.
       (child.settledOverride !== "settled" ||
-        (ms(child.settledAt) > ms(run.completedAt) &&
+        (ms(child.settledAt) >= ms(run.requestedAt) &&
           child.reported !== childWorkStartedAt(child))),
   );
 }

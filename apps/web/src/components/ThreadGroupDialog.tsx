@@ -21,7 +21,11 @@ import { create } from "zustand";
 
 import { environmentCatalog } from "../connection/catalog";
 import { appAtomRegistry } from "../rpc/atomRegistry";
-import { readEnvironmentThreadGroupsEnabled, readThreadShells } from "../state/entities";
+import {
+  readEnvironmentThreadGroupsEnabled,
+  readThreadShell,
+  readThreadShells,
+} from "../state/entities";
 import { environmentThreadShells, threadEnvironment, threadFamilies } from "../state/threads";
 import { threadParentsAtom } from "../state/threadTree";
 import { useOrchestrationCommand } from "../state/use-orchestration-command";
@@ -92,7 +96,7 @@ export function joinableGroups(threads: readonly Thread[]): ThreadGroup[] | null
 }
 
 /** The threads in its group that its agent started, or that one of those started. */
-export function groupedDescendants(thread: Thread): Thread[] {
+function groupedDescendants(thread: Thread): Thread[] {
   if (!thread.group) return [];
   const parents = appAtomRegistry.get(threadParentsAtom);
   const found = new Set([keyOf(thread)]);
@@ -127,13 +131,23 @@ export function useSetThreadGroups() {
       ),
     );
     const changes = [...requested, ...following.values()];
-    const results = await Promise.all(
-      changes.map(({ thread, group }) =>
-        setGroup({
-          environmentId: thread.environmentId,
-          input: { threadId: thread.id, group, expectedGroup: thread.group ?? null },
-        }),
+    const write = ({ thread, group }: GroupChange) =>
+      setGroup({
+        environmentId: thread.environmentId,
+        input: { threadId: thread.id, group, expectedGroup: thread.group ?? null },
+      });
+    // The server puts a thread to sleep that joins a group in which all others sleep, so the ones
+    // that are awake go first.
+    const awake = Promise.all(
+      // The sidebar lists a parent that sleeps for its children as awake.
+      changes.map((change) =>
+        readThreadShell(scopeThreadRef(change.thread.environmentId, change.thread.id))?.snoozedUntil
+          ? null
+          : write(change),
       ),
+    );
+    const results = await Promise.all(
+      changes.map(async (change, index) => (await awake)[index] ?? write(change)),
     );
     const failed = changes.flatMap(({ thread }, index) => {
       const result = results[index];

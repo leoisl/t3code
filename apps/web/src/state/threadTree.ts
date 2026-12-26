@@ -325,6 +325,18 @@ export function startThreadTree(
       row === null ? [] : [{ ...row, ...childHistoryOf(history, ref) }],
     );
   };
+  const joinedSleepingGroup = (thread: EnvironmentThreadShell) =>
+    [...registry.get(familiesAtom).values()].some(
+      ({ parent: other }) =>
+        other !== null &&
+        other.environmentId === thread.environmentId &&
+        other.id !== thread.id &&
+        thread.group != null &&
+        other.group?.id === thread.group.id &&
+        other.settledOverride !== "settled" &&
+        isChildrenSnooze(other.snoozedUntil) &&
+        (other.snoozedAt ?? "") < (thread.snoozedAt ?? ""),
+    );
   const planFor = (
     parentKey: string,
     family: ThreadFamily,
@@ -337,12 +349,16 @@ export function startThreadTree(
     const now = nowIso();
     const childKeys = children.map(({ ref }) => scopedThreadKey(ref)).join();
     if (isChildrenSnooze(parent.snoozedUntil)) {
-      // Without a child there is nothing to tell whether this browser missed one.
+      // This browser may not know the children. But the server also puts a thread to sleep that joins
+      // a group in which all others sleep, and one of those then slept before it.
+      if (children.length === 0)
+        return !pending && !inDoubt && joinedSleepingGroup(parent)
+          ? { kind: "wake", id: `wake:${parent.snoozedAt}:`, delay: SLEEP_DELAY_MS }
+          : null;
       const isComplete =
         !pending &&
         (!inDoubt || readLocalStorageValue(SLEEPS_KEY, NO_SLEEPS, OwnSleeps)[parentKey] === true);
       return isComplete &&
-        children.length > 0 &&
         isIdleParent(parent, now) &&
         children.every((child) => child.isKnown && !child.isOpen)
         ? { kind: "wake", id: `wake:${parent.snoozedAt}:${childKeys}`, delay: WAKE_DELAY_MS }

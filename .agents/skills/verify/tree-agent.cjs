@@ -1,6 +1,6 @@
 // A free ACP agent that starts child threads through T3 Code's MCP tools. Prompts: "start A, B" (create_threads),
 // "start 30 idle" (without a prompt), "launch A, B" (t3_thread_launch), and "wait 5" (seconds, on its own line).
-// Launch options go after a title: [personal] (account tree_personal), [slow] (works eight seconds), [notify]
+// Launch options go after a title: [personal] (account tree_personal), [wait 5] (works that long), [notify]
 // (reports the end of its first turn), @<project id>. It answers anything else at once, as its children do.
 const readline = require("node:readline");
 
@@ -49,7 +49,7 @@ async function callTool(session, name, args) {
 }
 
 async function answer(session, prompt) {
-  const wait = /\bwait (\d+)/.exec(prompt);
+  const wait = /^wait ([\d.]+)/m.exec(prompt);
   if (wait) await sleep(Number(wait[1]) * 1000);
   const order = /^(start|launch) (.+)$/m.exec(prompt.trim());
   if (!order || /^Automatic message/m.test(prompt)) return `Done: ${prompt.slice(0, 2000)}`;
@@ -74,7 +74,7 @@ async function answer(session, prompt) {
     const projectId = / @(\S+)/.exec(title)?.[1];
     const input = {
       title: title.replace(/ (\[|@).*/, ""),
-      message: title.includes("[slow]") ? "wait 8" : "go",
+      message: /\[(wait [\d.]+)\]/.exec(title)?.[1] ?? "go",
     };
     if (projectId) input.projectId = projectId;
     if (title.includes("[personal]"))

@@ -280,7 +280,6 @@ import { Button } from "./ui/button";
 import { SharedTooltipTrigger } from "./ui/shared-tooltip";
 import { SidebarContent, SidebarGroup, useSidebarMobile } from "./ui/sidebar";
 import {
-  groupedDescendants,
   joinableGroups,
   openThreadGroupDialog,
   ungrouped,
@@ -294,6 +293,7 @@ import {
 } from "./sidebar/SidebarThreadGroup";
 import { SidebarChromeFooter, SidebarChromeHeader } from "./sidebar/SidebarChrome";
 import {
+  FoldedThreadsStatus,
   keepSleepingParentsListed,
   showsChildrenWait,
   ThreadChildCount,
@@ -1241,9 +1241,6 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
     reportFailure: false,
   });
   const regenerateThreadTitle = useOrchestrationCommand(threadEnvironment.regenerateTitle, {
-    reportFailure: false,
-  });
-  const setThreadGroup = useOrchestrationCommand(threadEnvironment.setGroup, {
     reportFailure: false,
   });
   const { copyToClipboard: copyPathToClipboard } = useCopyToClipboard<{ path: string }>({
@@ -3284,21 +3281,10 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
           return;
       }
       if (group) {
-        const stored = withStoredGroup(activeThread);
-        void setThreadGroups(
-          groupedDescendants(stored).map((thread) => ({ thread, group: group.to })),
-        );
-        await run(
-          setThreadGroup({
-            environmentId: activeThread.environmentId,
-            input: {
-              threadId: activeThread.id,
-              group: group.to,
-              expectedGroup: stored.group ?? null,
-            },
-          }),
-          gt`Failed to update the thread group`,
-        );
+        const failed = await setThreadGroups([
+          { thread: withStoredGroup(activeThread), group: group.to },
+        ]);
+        if (failed.length > 0) setOptimisticDrop((current) => (current === drop ? null : current));
       }
     })();
   };
@@ -4517,28 +4503,35 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                                   <ThreadFoldButton
                                     thread={thread}
                                     folded={isFolded}
+                                    place={
+                                      rowVariant === "card"
+                                        ? "line-start"
+                                        : rowVariant === "outline"
+                                          ? "after-icon"
+                                          : "indent"
+                                    }
                                     onToggle={() => tree.toggleFold(thread)}
                                   />
                                 ),
-                                childCount: (
-                                  <ThreadChildCount
-                                    // One line has room for the title and the wait, which says the number too.
-                                    compact={waitsForChildren && rowVariant !== "card"}
-                                    childCount={children.length}
-                                    settledCount={
-                                      children.filter((child) =>
-                                        settledThreadKeys.has(threadShellKey(child)),
-                                      ).length
-                                    }
-                                    foldedThreads={
-                                      isFolded
-                                        ? tree
-                                            .descendantsOf(thread)
-                                            .filter((child) => !showsChildrenWait(tree, child))
-                                        : null
-                                    }
+                                childCount:
+                                  // The wait says the number too.
+                                  waitsForChildren && rowVariant !== "card" ? null : (
+                                    <ThreadChildCount
+                                      childCount={children.length}
+                                      settledCount={
+                                        children.filter((child) =>
+                                          settledThreadKeys.has(threadShellKey(child)),
+                                        ).length
+                                      }
+                                    />
+                                  ),
+                                foldedStatus: isFolded ? (
+                                  <FoldedThreadsStatus
+                                    threads={tree
+                                      .descendantsOf(thread)
+                                      .filter((child) => !showsChildrenWait(tree, child))}
                                   />
-                                ),
+                                ) : null,
                                 below:
                                   visibleChildren.length === 0 ? null : (
                                     <ul role="presentation" className="flex flex-col gap-px pt-px">
