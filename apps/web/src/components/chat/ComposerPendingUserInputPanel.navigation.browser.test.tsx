@@ -221,6 +221,16 @@ function PanelProbe(props: ProbeProps) {
   return (
     <>
       <button type="button">Elsewhere</button>
+      <input
+        aria-label="Answer"
+        value={state.activePendingProgress?.customAnswer ?? ""}
+        onChange={(event) =>
+          state.onChangeActivePendingUserInputCustomAnswer(
+            `question-${state.activePendingQuestionIndex}`,
+            event.target.value,
+          )
+        }
+      />
       <ComposerPendingUserInputPanel
         pendingUserInputs={state.pendingUserInputs}
         cwd={undefined}
@@ -312,6 +322,21 @@ it("a held or quick second Enter does not confirm the next multi-select question
   await expect.element(screen.getByText("Choose for question 3")).toBeVisible();
   await userEvent.keyboard("{Enter}");
   await expect.element(screen.getByText("Choose for question 4")).toBeVisible();
+});
+
+it("stays on the question when an own answer is typed right after picking an option", async () => {
+  await using screen = await render(
+    <PanelProbe
+      environmentId={EnvironmentId.make("typed-after-pick-environment")}
+      projection={questionProjection(threadRef.threadId)}
+    />,
+  );
+  using _timers = fakeTimers();
+  await userEvent.click(screen.getByRole("button", { name: /Incremental/ }));
+  await userEvent.type(screen.getByRole("textbox", { name: "Answer" }), "s");
+  await act(() => vi.advanceTimersByTime(200));
+  await expect.element(screen.getByText("Choose for question 1")).toBeVisible();
+  await expect.element(screen.getByRole("textbox", { name: "Answer" })).toHaveValue("s");
 });
 
 it("isolates drafts by environment, thread and request and discards only resolved requests", async () => {
