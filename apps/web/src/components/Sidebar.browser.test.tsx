@@ -1,3 +1,4 @@
+import { RegistryContext } from "@effect/atom-react";
 import appCss from "../index.css?inline";
 import {
   createMemoryHistory,
@@ -24,9 +25,11 @@ import { SourceControlProviderKind } from "@t3tools/contracts/sourceControl";
 import { resolveSidebarRowLayout } from "./sidebar/sidebarRowLayout";
 import { isMacPlatform } from "@t3tools/shared/keybindings";
 import * as AsyncResult from "effect/reactivity/AsyncResult";
+import * as Atom from "effect/reactivity/Atom";
+import * as AtomRegistry from "effect/reactivity/AtomRegistry";
 import { describe, expect, it, vi } from "vite-plus/test";
 import { page, userEvent } from "vite-plus/test/browser";
-import { useState } from "react";
+import { useState, type ReactNode } from "react";
 
 import { act, fakeTimers, render, stubGlobal } from "../../test/render";
 import { openCommandPalette } from "../commandPaletteBus";
@@ -39,20 +42,23 @@ import { useThreadRouteTarget } from "../hooks/useThreadRouteTarget";
 import { I18nProvider } from "../i18n/I18nProvider";
 import {
   readEnvironmentServerConfigLoaded,
+  readEnvironmentThreadGroupsEnabled,
   readThreadShell,
   useProjects,
   useQuietThreadShells,
   useServerConfigEnvironmentIds,
 } from "../state/entities";
 import { projectFaviconUrlAtom } from "../state/assets";
-import { useEnvironmentIdentities } from "../state/environments";
+import { readEnvironmentScope, useEnvironmentScope } from "../state/session";
+import { useConnectedEnvironmentIds, useEnvironmentIdentities } from "../state/environments";
 import { useOrchestrationCommand } from "../state/use-orchestration-command";
 import { useThreadRunningTerminalIds } from "../state/terminalSessions";
 import { useTerminalUiStateStore } from "../terminalUiStateStore";
 import { useThreadSelectionStore } from "../threadSelectionStore";
+import { useSidebarProfileStore } from "../sidebarProfile";
 import { useUiStateStore } from "../uiStateStore";
 import type { Project } from "../types";
-import Sidebar from "./Sidebar";
+import Sidebar, { sidebarProviderEntriesAtom } from "./Sidebar";
 import { THREAD_JUMP_HINT_SHOW_DELAY_MS } from "./Sidebar.logic";
 import { SortableThreadRow } from "./sidebar/SidebarThreadRow";
 import { SharedTooltipProvider } from "./ui/shared-tooltip";
@@ -91,7 +97,7 @@ vi.mock("../commandPaletteBus", () => ({
 }));
 vi.mock("./sidebar/SidebarChrome", () => ({
   SidebarChromeHeader: () => null,
-  SidebarChromeFooter: () => null,
+  SidebarChromeFooter: (props: { children?: ReactNode }) => props.children ?? null,
 }));
 
 function project(id: string): Project {
@@ -239,6 +245,176 @@ it("offers a way back when the environment filter hides every thread", async () 
   await screen.getByRole("button", { name: "Show all environments" }).click();
   await expect.element(screen.getByText("Thread 0").first()).toBeInTheDocument();
   expect(useUiStateStore.getState().sidebarExcludedEnvironmentIds).toEqual([]);
+});
+
+it("lists one profile's threads, and changes profile only for a click or a newly opened thread", async () => {
+  using stack = new DisposableStack();
+  const previousProfile = useSidebarProfileStore.getState().profile;
+  stack.defer(() => useSidebarProfileStore.getState().setProfile(previousProfile));
+  useSidebarProfileStore.getState().setProfile("personal");
+  const web = project("web");
+  const blog = project("blog");
+  const account = (instanceId: string) => ({
+    modelSelection: { instanceId: ProviderInstanceId.make(instanceId), model: "model" },
+    runtime: null,
+  });
+  vi.mocked(useProjects).mockReturnValue([web, blog]);
+  // The list never updates, so nothing but the clicks and the route can change what it shows.
+  vi.mocked(useQuietThreadShells).mockReturnValue([
+    { ...threadShell(web.id, 0), ...account("claudeAgent") },
+    { ...threadShell(blog.id, 1), ...account("claudeAgent_personal_claude") },
+  ]);
+  const previousScopeKeys = useUiStateStore.getState().sidebarProjectScopeKeys;
+  stack.defer(() => useUiStateStore.getState().setSidebarProjectScopeKeys(previousScopeKeys));
+  const blogScope = ["local:/projects/blog"];
+  useUiStateStore.getState().setSidebarProjectScopeKeys(blogScope);
+  const open = (id: string) =>
+    vi.mocked(useThreadRouteTarget).mockReturnValue({
+      kind: "server",
+      threadRef: scopeThreadRef(web.environmentId, ThreadId.make(id)),
+    });
+  stack.defer(() => vi.mocked(useProjects).mockReset());
+  stack.defer(() => vi.mocked(useQuietThreadShells).mockReset());
+  stack.defer(() => vi.mocked(useThreadRouteTarget).mockReset());
+  const registry = AtomRegistry.make({
+    initialValues: [
+      Atom.initialValue(sidebarProviderEntriesAtom, new Map([[web.environmentId, new Map()]])),
+    ],
+  });
+  stack.defer(() => registry.dispose());
+  registry.mount(sidebarProviderEntriesAtom);
+  const routeReveal = { observedKey: null, pendingKey: null };
+  const sidebar = () => (
+    <RegistryContext value={registry}>
+      <SidebarProvider>
+        <Sidebar routeReveal={routeReveal} />
+      </SidebarProvider>
+    </RegistryContext>
+  );
+
+  // A reload can open on a thread of another profile.
+  open("thread-0");
+  await using screen = await render(sidebar());
+  const work = screen.getByText("Thread 0", { exact: true });
+  const personal = screen.getByText("Thread 1", { exact: true });
+  await expect.element(personal).toBeInTheDocument();
+  await expect.element(work).not.toBeInTheDocument();
+  // Only a thread the profile lists may widen the project filter to show its row.
+  expect(useUiStateStore.getState().sidebarProjectScopeKeys).toEqual(blogScope);
+
+  await screen.getByRole("button", { name: /^All projects/ }).click();
+  await expect.element(work).toBeInTheDocument();
+  await expect.element(personal).toBeInTheDocument();
+  await screen.getByRole("button", { name: /^Personal/ }).click();
+  await expect.element(work).not.toBeInTheDocument();
+
+  open("thread-1");
+  await screen.rerender(sidebar());
+  open("thread-0");
+  await screen.rerender(sidebar());
+  await expect.element(work).toBeInTheDocument();
+  await expect.element(personal).not.toBeInTheDocument();
+  await vi.waitFor(() => expect(useSidebarProfileStore.getState().profile).toBe("work"));
+
+  await screen.getByRole("button", { name: /^Personal/ }).click();
+  await expect.element(personal).toBeInTheDocument();
+  await expect.element(work).not.toBeInTheDocument();
+  expect(useSidebarProfileStore.getState().profile).toBe("personal");
+});
+
+it("places a group by the threads the profile lists", async () => {
+  using stack = new DisposableStack();
+  const previousProfile = useSidebarProfileStore.getState().profile;
+  stack.defer(() => useSidebarProfileStore.getState().setProfile(previousProfile));
+  useSidebarProfileStore.getState().setProfile("work");
+  const workspace = project("inbox");
+  const thread = (id: string, instanceId: string, groupId: string, activeOrderKey: string) =>
+    makeThreadFixture({
+      environmentId: workspace.environmentId,
+      projectId: workspace.id,
+      id: ThreadId.make(id),
+      title: id,
+      modelSelection: { instanceId: ProviderInstanceId.make(instanceId), model: "model" },
+      group: { id: groupId, name: groupId },
+      activeOrderKey,
+    });
+  const pin = (pinOrderKey: string) => ({ pinnedAt: "2026-01-02T00:00:00.000Z", pinOrderKey });
+  vi.mocked(useProjects).mockReturnValue([workspace]);
+  // The user moved "mixed" below "work" in this profile, which leaves its hidden thread on top.
+  vi.mocked(useQuietThreadShells).mockReturnValue([
+    thread("hidden", "claudeAgent_personal_claude", "mixed", "a"),
+    thread("moved", "claudeAgent", "mixed", "z"),
+    thread("other", "claudeAgent", "work", "m"),
+    // The hidden thread's pin keeps this group in Pinned, at the pin's place.
+    { ...thread("hidden-pin", "claudeAgent_personal_claude", "kept", "b"), ...pin("c") },
+    thread("follower", "claudeAgent", "kept", "c"),
+    { ...thread("lone-pin", "claudeAgent", "", "d"), group: null, ...pin("m") },
+  ]);
+  vi.mocked(useServerConfigEnvironmentIds).mockReturnValue(new Set([workspace.environmentId]));
+  vi.mocked(useThreadRouteTarget).mockReturnValue(null);
+  await using screen = await render(
+    <SidebarProvider>
+      <Sidebar routeReveal={{ observedKey: null, pendingKey: null }} />
+    </SidebarProvider>,
+  );
+  const headings = () =>
+    Array.from(
+      screen.container.querySelectorAll<HTMLElement>('[data-sidebar-row^="group:"]'),
+      (row) => row.dataset.sidebarRow,
+    );
+  await expect.element(screen.getByText("moved", { exact: true })).toBeVisible();
+  expect(headings()).toEqual(["group:pinned:kept", "group:active:work", "group:active:mixed"]);
+  const follower = screen.getByText("follower", { exact: true }).element();
+  const lonePin = screen.getByText("lone-pin", { exact: true }).element();
+  expect(follower.compareDocumentPosition(lonePin)).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
+
+  await screen.getByRole("button", { name: /^All projects/ }).click();
+  await vi.waitFor(() =>
+    expect(headings()).toEqual(["group:pinned:kept", "group:active:mixed", "group:active:work"]),
+  );
+});
+
+// regression: #33251 opening a thread outside the project filter reset it to All projects
+it("keeps unrelated projects filtered out when a thread outside the filter opens", async () => {
+  using stack = new DisposableStack();
+  const ui = useUiStateStore.getState();
+  stack.defer(() => useUiStateStore.setState(ui, true));
+  const [filtered, opened, unrelated] = [project("web"), project("api"), project("docs")];
+  useUiStateStore.setState({
+    sidebarProjectScopeKeys: [`local:${filtered.workspaceRoot}`],
+    sidebarExcludedEnvironmentIds: [],
+  });
+  const openedThread = threadShell(opened.id, 1);
+  vi.mocked(useProjects).mockReturnValue([filtered, opened, unrelated]);
+  vi.mocked(useQuietThreadShells).mockReturnValue([
+    threadShell(filtered.id, 0),
+    openedThread,
+    threadShell(unrelated.id, 2),
+  ]);
+  vi.mocked(useThreadRouteTarget).mockReturnValue(null);
+  stack.defer(() => vi.mocked(useProjects).mockRestore());
+  stack.defer(() => vi.mocked(useQuietThreadShells).mockRestore());
+  stack.defer(() => vi.mocked(useThreadRouteTarget).mockRestore());
+  const routeReveal = { observedKey: null, pendingKey: null };
+  const sidebar = () => (
+    <SidebarProvider>
+      <Sidebar routeReveal={routeReveal} />
+    </SidebarProvider>
+  );
+
+  await using screen = await render(sidebar());
+  await expect.element(screen.getByText("Thread 0").first()).toBeInTheDocument();
+  await expect.element(screen.getByText("Thread 1")).not.toBeInTheDocument();
+  await expect.element(screen.getByText("Thread 2")).not.toBeInTheDocument();
+
+  vi.mocked(useThreadRouteTarget).mockReturnValue({
+    kind: "server",
+    threadRef: scopeThreadRef(openedThread.environmentId, openedThread.id),
+  });
+  await screen.rerender(sidebar());
+  await expect.element(screen.getByText("Thread 1").first()).toBeInTheDocument();
+  expect(useUiStateStore.getState().sidebarProjectScopeKeys).not.toEqual([]);
+  await expect.element(screen.getByText("Thread 2")).not.toBeInTheDocument();
 });
 
 // regression: #38623 unsent drafts are listed above threads but mod+1..9 skipped them
@@ -881,6 +1057,176 @@ describe("sidebar thread click", () => {
   });
 });
 
+describe("sidebar thread groups", () => {
+  // regression: #51232 Boring sidebar listed active group members loose in their project folder
+  it("lists active group members under their group with Boring sidebar folders", async () => {
+    using stack = new DisposableStack();
+    const previousSettings = getClientSettings();
+    stack.defer(() => __setClientSettingsForTests(previousSettings));
+    __setClientSettingsForTests({ ...DEFAULT_CLIENT_SETTINGS, boringSidebarEnabled: true });
+    const previousProfile = useSidebarProfileStore.getState().profile;
+    stack.defer(() => useSidebarProfileStore.getState().setProfile(previousProfile));
+    useSidebarProfileStore.getState().setProfile("all");
+    const workspace = project("inbox");
+    const release = { id: "release-checks", name: "Release checks" };
+    const docs = { id: "docs-refresh", name: "Docs refresh" };
+    const thread = (id: string, sentMinute: number, group: typeof release | null) =>
+      makeThreadFixture({
+        environmentId: workspace.environmentId,
+        projectId: workspace.id,
+        id: ThreadId.make(id),
+        title: id,
+        latestUserAuthoredMessageAt: `2026-01-02T00:0${sentMinute}:00.000Z`,
+        group,
+      });
+    vi.mocked(useProjects).mockReturnValue([workspace]);
+    // Folders sort by send time, and these sends alternate between the groups.
+    vi.mocked(useQuietThreadShells).mockReturnValue([
+      {
+        ...thread("release-new", 5, release),
+        modelSelection: {
+          instanceId: ProviderInstanceId.make("claudeAgent_personal_claude"),
+          model: "model",
+        },
+      },
+      thread("docs-new", 4, docs),
+      thread("ungrouped", 3, null),
+      thread("release-old", 2, release),
+      thread("docs-old", 1, docs),
+    ]);
+    vi.mocked(useServerConfigEnvironmentIds).mockReturnValue(new Set([workspace.environmentId]));
+    vi.mocked(useThreadRouteTarget).mockReturnValue(null);
+    await using screen = await render(
+      <SidebarProvider>
+        <Sidebar routeReveal={{ observedKey: null, pendingKey: null }} />
+      </SidebarProvider>,
+    );
+    await expect.element(screen.getByText("ungrouped", { exact: true })).toBeVisible();
+
+    const threadRow = (id: string) =>
+      scopedThreadKey(scopeThreadRef(workspace.environmentId, ThreadId.make(id)));
+    const folder = `folder:local:/projects/${workspace.id}`;
+    const rows = () =>
+      Array.from(
+        screen.container.querySelectorAll<HTMLElement>(
+          '[data-sidebar-row]:not([data-sidebar-row^="shelf:"])',
+        ),
+        (row) => [row.dataset.sidebarRow, row.dataset.sidebarParent ?? null],
+      );
+    expect(rows()).toEqual([
+      [folder, null],
+      [threadRow("ungrouped"), folder],
+      ["group:active:release-checks", null],
+      [threadRow("release-new"), "group:active:release-checks"],
+      [threadRow("release-old"), "group:active:release-checks"],
+      ["group:active:docs-refresh", null],
+      [threadRow("docs-new"), "group:active:docs-refresh"],
+      [threadRow("docs-old"), "group:active:docs-refresh"],
+    ]);
+
+    // A group sorts by the threads the profile lists, not by the newer one it hides.
+    await screen.getByRole("button", { name: /^Work/ }).click();
+    await vi.waitFor(() =>
+      expect(rows()).toEqual([
+        [folder, null],
+        [threadRow("ungrouped"), folder],
+        ["group:active:docs-refresh", null],
+        [threadRow("docs-new"), "group:active:docs-refresh"],
+        [threadRow("docs-old"), "group:active:docs-refresh"],
+        ["group:active:release-checks", null],
+        [threadRow("release-old"), "group:active:release-checks"],
+      ]),
+    );
+  });
+
+  it("drags threads into and out of a group with Boring sidebar folders", async () => {
+    using stack = new DisposableStack();
+    const previousSettings = getClientSettings();
+    stack.defer(() => __setClientSettingsForTests(previousSettings));
+    __setClientSettingsForTests({ ...DEFAULT_CLIENT_SETTINGS, boringSidebarEnabled: true });
+    const [inbox, billing] = [project("inbox"), project("billing")];
+    const release = { id: "release-checks", name: "Release checks" };
+    const thread = (id: string, owner: Project, group: typeof release | null) =>
+      makeThreadFixture({
+        environmentId: owner.environmentId,
+        projectId: owner.id,
+        id: ThreadId.make(id),
+        title: id,
+        group,
+      });
+    // Every inbox thread is grouped, so inbox has no folder until one of them is dragged.
+    const [member, ungrouped] = [thread("member", inbox, release), thread("loose", billing, null)];
+    const setGroup = vi.fn().mockResolvedValue(AsyncResult.success(undefined));
+    vi.mocked(useProjects).mockReturnValue([inbox, billing]);
+    vi.mocked(useQuietThreadShells).mockReturnValue([member, ungrouped]);
+    vi.mocked(useServerConfigEnvironmentIds).mockReturnValue(new Set([inbox.environmentId]));
+    vi.mocked(useThreadRouteTarget).mockReturnValue(null);
+    vi.mocked(useConnectedEnvironmentIds).mockReturnValue([inbox.environmentId]);
+    vi.mocked(useOrchestrationCommand).mockReturnValue(setGroup);
+    vi.mocked(useEnvironmentScope).mockReturnValue(true);
+    vi.mocked(readEnvironmentScope).mockReturnValue(true);
+    vi.mocked(readEnvironmentThreadGroupsEnabled).mockReturnValue(true);
+    vi.mocked(readThreadShell).mockImplementation(
+      (ref) => [member, ungrouped].find((candidate) => candidate.id === ref.threadId) ?? null,
+    );
+    stack.defer(() => {
+      vi.mocked(useConnectedEnvironmentIds).mockReset();
+      vi.mocked(useOrchestrationCommand).mockReset();
+      vi.mocked(useEnvironmentScope).mockReset();
+      vi.mocked(readEnvironmentScope).mockReset();
+      vi.mocked(readEnvironmentThreadGroupsEnabled).mockReset();
+      vi.mocked(readThreadShell).mockReset();
+    });
+    await using screen = await render(
+      <SidebarProvider>
+        <Sidebar routeReveal={{ observedKey: null, pendingKey: null }} />
+      </SidebarProvider>,
+    );
+    const row = (id: string) =>
+      screen.container.querySelector<HTMLElement>(`[data-sidebar-row="${CSS.escape(id)}"]`);
+    const rowOf = ({ environmentId, id }: typeof member) =>
+      row(scopedThreadKey(scopeThreadRef(environmentId, id)));
+    await expect.element(screen.getByText("loose", { exact: true })).toBeVisible();
+
+    const inboxFolder = () => row(`folder:local:/projects/${inbox.id}`);
+    const drag = async (from: HTMLElement, to: () => HTMLElement | null) => {
+      const pointer = (type: string, target: HTMLElement, offsetY: number) => {
+        const { left, top } = target.getBoundingClientRect();
+        return new PointerEvent(type, {
+          bubbles: true,
+          cancelable: true,
+          isPrimary: true,
+          pointerId: 1,
+          buttons: type === "pointerup" ? 0 : 1,
+          clientX: left + 20,
+          clientY: top + offsetY,
+        });
+      };
+      await act(() => from.dispatchEvent(pointer("pointerdown", from, 4)));
+      await act(() => document.dispatchEvent(pointer("pointermove", from, 16)));
+      const target = to()!;
+      await act(() => document.dispatchEvent(pointer("pointermove", target, 8)));
+      await act(() => document.dispatchEvent(pointer("pointerup", target, 8)));
+      // The drag swallows the click a browser ends the press with, or else the next one.
+      await act(() => from.dispatchEvent(new MouseEvent("click", { bubbles: true })));
+    };
+
+    await drag(rowOf(ungrouped)!, () => rowOf(member));
+    expect(setGroup).toHaveBeenLastCalledWith({
+      environmentId: billing.environmentId,
+      input: { threadId: ungrouped.id, group: release, expectedGroup: null },
+    });
+
+    expect(inboxFolder()).toBeNull();
+    await drag(rowOf(member)!, inboxFolder);
+    expect(setGroup).toHaveBeenLastCalledWith({
+      environmentId: inbox.environmentId,
+      input: { threadId: member.id, group: null, expectedGroup: release },
+    });
+    expect(setGroup).toHaveBeenCalledTimes(2);
+  });
+});
+
 describe("sidebar settled pagination", () => {
   it("retries a failed page without revealing another one", async () => {
     // Threads below `loaded` are listed; a page past them fails while `failing` is set.
@@ -994,6 +1340,110 @@ describe("sidebar settled pagination", () => {
     await act(() => more().click());
 
     await expect.poll(settledRows).toBe(35);
+  });
+
+  /** Renders a profile's expanded Settled shelf over a stubbed older settled shelf. */
+  async function renderProfileSettledShelf(
+    stack: DisposableStack,
+    shelfState: Partial<ReturnType<typeof shelfHooks.useOlderSettledShelf>>,
+  ) {
+    const previousProfile = useSidebarProfileStore.getState().profile;
+    stack.defer(() => useSidebarProfileStore.getState().setProfile(previousProfile));
+    useSidebarProfileStore.getState().setProfile("work");
+    const activeProject = project("active");
+    const { environmentId } = activeProject;
+    const originalShelf = vi.mocked(shelfHooks.useOlderSettledShelf).getMockImplementation()!;
+    stack.use(
+      vi.spyOn(shelfHooks, "useOlderSettledShelf").mockImplementation((input) => ({
+        ...originalShelf(input),
+        isListed: () => true,
+        ...shelfState,
+      })),
+    );
+    vi.mocked(useProjects).mockReturnValue([activeProject]);
+    vi.mocked(useQuietThreadShells).mockReturnValue(
+      Array.from({ length: 3 }, (_, index) => ({
+        ...threadShell(activeProject.id, index),
+        modelSelection: { instanceId: ProviderInstanceId.make("claudeAgent"), model: "model" },
+        runtime: null,
+        settledOverride: "settled" as const,
+        settledAt: "2026-01-01T00:00:00.000Z",
+      })),
+    );
+    vi.mocked(useServerConfigEnvironmentIds).mockReturnValue(new Set([environmentId]));
+    stack.defer(() => {
+      vi.mocked(useProjects).mockReset();
+      vi.mocked(useQuietThreadShells).mockReset();
+      vi.mocked(useServerConfigEnvironmentIds).mockReset();
+    });
+    const screen = await render(
+      <SidebarProvider>
+        <Sidebar routeReveal={{ observedKey: null, pendingKey: null }} />
+      </SidebarProvider>,
+    );
+    const shelf = screen.container.querySelector<HTMLElement>(
+      '[data-sidebar-row="shelf:settled"]',
+    )!;
+    if (shelf.getAttribute("aria-expanded") === "false") await act(() => shelf.click());
+    return screen;
+  }
+
+  const olderPages = (status: "ready" | "failed") => ({
+    older: { before: "2026-01-01T00:00:00.000Z", beforeMs: 0, counts: new Map() },
+    pages: { reads: [], frontier: { settledAt: "2026-01-01T00:00:00.000Z" }, status },
+  });
+
+  // 40 pages is what an earlier visit leaves behind: the profile switch resets the shown count.
+  it.each([20, 40])("reads a profile's page %i + 1 only after one Show more", async (read) => {
+    using stack = new DisposableStack();
+    const { environmentId } = project("active");
+    const grow = vi.fn();
+    await using screen = await renderProfileSettledShelf(stack, {
+      environments: new Map([[environmentId, olderPages("ready")]]),
+      pages: new Map([[environmentId, read]]),
+      grow,
+      unloadedCount: () => 100,
+    });
+    const moreButton = screen.getByRole("button", { name: "Show more", exact: true });
+
+    await expect.element(moreButton).toBeInTheDocument();
+    expect(grow).not.toHaveBeenCalled();
+
+    await act(() => (moreButton.element() as HTMLButtonElement).click());
+    expect(grow).toHaveBeenLastCalledWith(new Map([[environmentId, read + 1]]));
+  });
+
+  it("reads on past a profile's limit while another environment keeps failing", async () => {
+    using stack = new DisposableStack();
+    const { environmentId } = project("active");
+    const failedId = EnvironmentId.make("failed");
+    const grow = vi.fn();
+    const retry = vi.fn();
+    await using screen = await renderProfileSettledShelf(stack, {
+      environments: new Map([
+        [environmentId, olderPages("ready")],
+        [failedId, olderPages("failed")],
+      ]),
+      pages: new Map([
+        [environmentId, 20],
+        [failedId, 1],
+      ]),
+      failed: true,
+      grow,
+      retry,
+      unloadedCount: () => 5,
+    });
+    const retryButton = screen.getByRole("button", { name: "Could not load older threads. Retry" });
+
+    await expect.element(retryButton).toBeInTheDocument();
+    await act(() => (retryButton.element() as HTMLButtonElement).click());
+    expect(retry).toHaveBeenCalledOnce();
+    expect(grow).toHaveBeenLastCalledWith(
+      new Map([
+        [environmentId, 21],
+        [failedId, 1],
+      ]),
+    );
   });
 });
 

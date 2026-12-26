@@ -17,6 +17,7 @@ import { startBrowserProfileReporting } from "./browser/BrowserProfileReporter";
 import { startPreviewTitleRecording } from "./browserHistoryStore";
 import { setServerRelayTelemetry } from "./cloud/publicConfig";
 import { startClientErrorReporting } from "./lib/clientErrorReporting";
+import { startFollowingWorkspaceDefaults } from "./lib/followWorkspaceDefaults";
 import { startTelemetry } from "./lib/telemetryFleet";
 import {
   dismissChatOverlays,
@@ -67,7 +68,9 @@ import { useThreadPopoutStore } from "./threadPopoutStore";
 import { appAtomRegistry } from "./rpc/atomRegistry";
 import { environmentProjects } from "./state/projects";
 import { primaryRelayTracingAllowedAtom, primaryServerConfigAtom } from "./state/server";
+import { startSettleWaits } from "./state/settleWaits";
 import { environmentShell } from "./state/shell";
+import { startThreadTreeService } from "./state/threadTreeService";
 import { startWorkspaceFocus } from "./lib/workspaceFocus";
 import { startI18n, whenLocaleReady } from "./i18n/runtime";
 import { guardDomAgainstPageTranslation } from "./lib/pageTranslationGuard";
@@ -325,6 +328,7 @@ export function startAppServices(): AppRouter {
   startBrowserChromeThemeSync(router);
   startDefaultThemeAdoption();
   startModelPreferencesMigration();
+  startFollowingWorkspaceDefaults();
   startGitHubStarPromptSync();
   startAgentOpenedPreviews();
   if (isElectron) startElectronBrowserHost();
@@ -355,6 +359,8 @@ export function startAppServices(): AppRouter {
   startMainAppLocationTracking(router);
   startWorkspaceFocus(router);
   startThreadVisitedMigration(appAtomRegistry);
+  startSettleWaits(appAtomRegistry, environmentShell.stateValueAtom, threadEnvironment);
+  startThreadTreeService();
   startSshPasswordPromptQueue();
 
   return router;

@@ -1,6 +1,8 @@
 import { describe, expect, it } from "vite-plus/test";
 
+import { EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
 import type { ContextMenuItem } from "@t3tools/contracts/ipc";
+import { INDEFINITE_SNOOZE_UNTIL } from "@t3tools/contracts/settings";
 
 import {
   buildSidebarThreadMenuItems,
@@ -47,6 +49,7 @@ describe("buildThreadActionMenuItems", () => {
             "unpin",
             "unsettle",
             "unsnooze",
+            "snooze",
             "rename",
             "regenerate-title",
             "auto-settle",
@@ -84,6 +87,35 @@ describe("buildThreadActionMenuItems", () => {
   });
 });
 
+describe("rescheduling a snoozed thread", () => {
+  it.each([
+    { menu: "header and palette", wake: "Wake thread", build: buildThreadActionMenuItems },
+    {
+      menu: "sidebar",
+      wake: "Wake",
+      build: (state: ThreadActionMenuState) =>
+        buildSidebarThreadMenuItems({ ...state, confirmsDelete: true }),
+    },
+  ])("offers Reschedule right after Wake, and only then ($menu)", ({ wake, build }) => {
+    const snoozed = build({ ...baseState, isSnoozed: true });
+    const wakeIndex = snoozed.findIndex((item) => item.id === "unsnooze");
+    expect(snoozed[wakeIndex]).toMatchObject({ label: wake });
+    expect(snoozed[wakeIndex + 1]).toMatchObject({
+      id: "snooze",
+      label: "Reschedule",
+      disabled: false,
+      children: [{ id: "snooze:hour" }, { id: "snooze:custom" }],
+    });
+
+    const waitingOnUser = build({ ...baseState, isSnoozed: true, canSnoozeNow: false });
+    expect(waitingOnUser.find((item) => item.id === "snooze")?.disabled).toBe(true);
+
+    const awake = build(baseState);
+    expect(awake.find((item) => item.id === "snooze")?.label).toBe("Snooze");
+    expect(awake.some((item) => item.id === "unsnooze")).toBe(false);
+  });
+});
+
 describe("buildSidebarThreadMenuItems", () => {
   it("keeps guest sharing, copying and triage open to read-only clients", () => {
     const items = buildSidebarThreadMenuItems({
@@ -112,6 +144,46 @@ describe("buildSidebarThreadMenuItems", () => {
       "continue-elsewhere",
       "archive",
       "delete",
+    ]);
+  });
+});
+
+describe("waiting until another thread settles", () => {
+  const until = {
+    id: "until:env:review",
+    label: "Review",
+    whenLabel: "",
+    snoozedUntil: INDEFINITE_SNOOZE_UNTIL,
+    wait: {
+      blocker: { environmentId: EnvironmentId.make("env"), threadId: ThreadId.make("review") },
+      blockerTitleSnapshot: "Review",
+    },
+  };
+
+  it.each([
+    ["thread", buildThreadActionMenuItems],
+    [
+      "sidebar",
+      (state: ThreadActionMenuState) =>
+        buildSidebarThreadMenuItems({ ...state, grouped: false, confirmsDelete: true }),
+    ],
+  ])("lists the threads to wait for under one item of the %s menu", (_, build) => {
+    const children = (presets: ThreadActionMenuState["snoozePresets"], isSnoozed = false) =>
+      build({ ...baseState, isSnoozed, snoozePresets: presets })
+        .find((item) => item.id === "snooze")
+        ?.children?.map((item) => [item.id, item.children?.map((child) => child.label)]);
+
+    expect(children([...baseState.snoozePresets, until])).toEqual([
+      ["snooze:hour", undefined],
+      ["snooze:custom", undefined],
+      ["snooze:until", ["Review"]],
+    ]);
+    expect(children([...baseState.snoozePresets, until], true)).toEqual(
+      children([...baseState.snoozePresets, until]),
+    );
+    expect(children(baseState.snoozePresets)).toEqual([
+      ["snooze:hour", undefined],
+      ["snooze:custom", undefined],
     ]);
   });
 });

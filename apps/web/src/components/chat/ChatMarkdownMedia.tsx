@@ -1,4 +1,6 @@
+import { projectPanelPath } from "@t3tools/client-runtime/project-entry-path";
 import { mediaFileReference, mediaUrlReference } from "@t3tools/client-runtime/media-reference";
+import { workspaceFileOpenPath } from "@t3tools/client-runtime/project-entry-path";
 import type {
   AssetImageDimensions,
   AssetResource,
@@ -436,6 +438,12 @@ export function resolvePanelFilePath(
     : path;
 }
 
+/** Opens a file that may be named by absolute path. A draft has no thread to read the root from. */
+export function openPanelFile(threadRef: ScopedThreadRef, path: string, draftRoot?: string | null) {
+  const panelRoot = threadPanelRoot(rightPanelHostRef(threadRef)) ?? draftRoot;
+  useRightPanelStore.getState().openFile(threadRef, workspaceFileOpenPath(path, panelRoot));
+}
+
 export function assetMediaActionsSource(input: {
   readonly environmentId: EnvironmentId;
   readonly resource: ChatMarkdownAssetResource;
@@ -477,7 +485,10 @@ export function assetMediaActionsSource(input: {
             const target = { environmentId, threadId: resource.threadId };
             useRightPanelStore
               .getState()
-              .openFile(target, resolvePanelFilePath(target, relativePath, input.workspaceRoot));
+              .openFile(
+                target,
+                resolvePanelFilePath(target, projectPanelPath(relativePath), input.workspaceRoot),
+              );
           },
         }
       : {}),

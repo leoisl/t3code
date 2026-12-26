@@ -9,6 +9,8 @@ import {
   type SidebarSection,
 } from "./Sidebar.logic";
 
+// About one card, which is all of a tree that has to pass the middle of another row.
+const TREE_EDGE_HEIGHT = 82;
 const stationary = { x: 0, y: 0, scaleX: 1, scaleY: 1 };
 const hidden = { ...stationary, scaleY: 0 };
 // A row re-renders when its transform is a new object. Most rows keep their offset when the drop
@@ -115,6 +117,7 @@ export function createSidebarCollisionDetection(
   const divider = items?.findIndex((item) => sidebarListItemId(item) === dividerId) ?? -1;
   const shelf = items?.findIndex(isShelfHeader) ?? -1;
   const shelfId = items && shelf >= 0 ? sidebarListItemId(items[shelf]!) : null;
+  const settledId = sidebarMarkerId("settled-header");
   let previousY = activationY;
   let previousTop: number | undefined;
   let section: "pinned" | "active" | undefined;
@@ -128,6 +131,10 @@ export function createSidebarCollisionDetection(
       ?.node.current?.querySelector(".sidebar-drag-boundary-label")
       ?.getBoundingClientRect();
     let nearest: string | number | undefined;
+    const liveTop = (id: string) =>
+      args.droppableContainers
+        .find((container) => container.id === id)
+        ?.node.current?.getBoundingClientRect().top;
     const valid = (id: string) => {
       const known = validity.get(id) ?? isValidTarget(id);
       validity.set(id, known);
@@ -145,25 +152,28 @@ export function createSidebarCollisionDetection(
       if (delta < 0 && pointer.y <= boundary.bottom) section = "pinned";
       else if (delta > 0 && pointer.y >= boundary.top) section = "active";
 
-      const shelfTop =
-        shelfId === null
-          ? undefined
-          : args.droppableContainers
-              .find((container) => container.id === shelfId)
-              ?.node.current?.getBoundingClientRect().top;
+      const shelfTop = shelfId === null ? undefined : liveTop(shelfId);
       // The divider itself is a slot on the far side of the source.
       const firstActive = divider + (source.section === "pinned" ? 0 : 1);
       const from = section === "pinned" ? 0 : firstActive;
       const fromShelf = source.section === "settled" || source.section === "snoozed";
       const to = section === "pinned" ? firstActive : shelf + (fromShelf ? 1 : 0);
       if (section === "pinned" || (shelfTop !== undefined && pointer.y < shelfTop)) {
-        const y = collisionRect.top + collisionRect.height / 2;
+        // A thread that carries the rows below it leads with its first row on the way up and with
+        // its last one on the way down.
+        const home = source.kind === "thread" && source.tree ? rects.get(source.key) : undefined;
+        const half = home ? Math.min(home.height, TREE_EDGE_HEIGHT) / 2 : collisionRect.height / 2;
+        const up = home !== undefined && collisionRect.top < home.top;
+        const leading = ({ top, bottom }: { top: number; bottom: number }) =>
+          up || !home ? top + half : bottom - half;
+        const y = leading(collisionRect);
         let distance = Infinity;
         for (let i = from; i < to; i++) {
           const id = sidebarListItemId(items[i]!);
           const rect = rects.get(id);
           if (!rect) continue;
-          const next = Math.abs(rect.top + rect.height / 2 - y);
+          const middle = rect === home ? leading(rect) : rect.top + rect.height / 2;
+          const next = Math.abs(middle - y);
           if (next > distance) break;
           nearest = id;
           distance = next;
@@ -172,8 +182,18 @@ export function createSidebarCollisionDetection(
     }
     nearest ??= closestCenter(args)[0]?.id;
     if (nearest === undefined) return [];
-    if (nearest === active.id) return [{ id: nearest }];
-    return [{ id: valid(String(nearest)) ? nearest : active.id }];
+    if (nearest === active.id || valid(String(nearest))) return [{ id: nearest }];
+    // In a short list the card stops at the list's end with its middle still nearer to the shelf
+    // above Settled, which takes no drops. The pointer reaches Settled where the card cannot.
+    // Settled moves up into the row's own place while it is the target, so that place is left out.
+    if (pointer && source && source.section !== "settled" && valid(settledId)) {
+      const settledTop = liveTop(settledId);
+      const home = rects.get(active.id);
+      const atHome = home !== undefined && pointer.y >= home.top && pointer.y <= home.bottom;
+      if (settledTop !== undefined && pointer.y >= settledTop && !atHome)
+        return [{ id: settledId }];
+    }
+    return [{ id: active.id }];
   };
 }
 
@@ -228,7 +248,7 @@ export function createSidebarSortingStrategy(input: {
       }
       if (item.kind === "thread" && item.hidden) continue;
       // Rows under a group heading have their own height.
-      if (item.kind === "thread" && item.group === undefined) {
+      if (item.kind === "thread" && item.group === undefined && !item.tree) {
         if (item.section === "pinned" || item.section === "active" || item.section === "working")
           cardHeight ??= rects[index]?.height;
         else slimHeight ??= rects[index]?.height;

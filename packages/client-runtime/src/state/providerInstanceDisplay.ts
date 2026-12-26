@@ -14,17 +14,67 @@ function humanizeSlug(slug: string): string {
     .replace(/\b\w/g, (char) => char.toUpperCase());
 }
 
+type ProviderInstanceNameSource = Pick<ServerProvider, "instanceId" | "driver" | "displayName">;
+
+/** The name provider settings shows: the configured one, else the driver label. */
+function providerSettingsName(snapshot: ProviderInstanceNameSource): string {
+  return (
+    snapshot.displayName?.trim() ||
+    PROVIDER_DISPLAY_NAMES[snapshot.driver] ||
+    humanizeSlug(snapshot.driver)
+  );
+}
+
+/**
+ * Pass the environment's `providers` wherever they are at hand: accounts of one provider that share
+ * a name then read "Codex" and "Codex (pool)", from the instance id `codex_pool`. As with badges, a
+ * disabled account only counts beside another disabled one.
+ */
 export function resolveProviderInstanceDisplayName(
-  snapshot: Pick<ServerProvider, "instanceId" | "driver" | "displayName">,
+  snapshot: ProviderInstanceNameSource & Partial<Pick<ServerProvider, "enabled">>,
+  providers: ReadonlyArray<ProviderInstanceNameSource & Pick<ServerProvider, "enabled">> = [],
 ): string {
-  const trimmedSnapshotName = snapshot.displayName?.trim();
-  const kindLabel = PROVIDER_DISPLAY_NAMES[snapshot.driver] ?? humanizeSlug(snapshot.driver);
-  if (trimmedSnapshotName && trimmedSnapshotName !== kindLabel) return trimmedSnapshotName;
-  if (snapshot.instanceId !== defaultInstanceIdForDriver(snapshot.driver)) {
-    const humanized = humanizeSlug(snapshot.instanceId);
-    if (humanized.length > 0) return humanized;
-  }
-  return trimmedSnapshotName || kindLabel;
+  const { driver, instanceId } = snapshot;
+  const name = providerSettingsName(snapshot);
+  if (instanceId === defaultInstanceIdForDriver(driver)) return name;
+  const isShared = providers.some(
+    (other) =>
+      other.instanceId !== instanceId &&
+      other.driver === driver &&
+      (other.enabled || snapshot.enabled === false) &&
+      providerSettingsName(other) === name,
+  );
+  if (!isShared) return name;
+  return `${name} (${instanceId.startsWith(`${driver}_`) ? instanceId.slice(driver.length + 1) : instanceId})`;
+}
+
+export type ProviderInstanceProfile = "work" | "personal";
+
+const PROVIDER_LABELS = new Set(Object.values(PROVIDER_DISPLAY_NAMES));
+
+/** Whether the name is only the provider's, as is or told apart by the id: "Claude (pool)". */
+function isProviderLabel(instanceId: string, displayName: string): boolean {
+  const label = displayName.replace(/ \(([^()]+)\)$/, (tail, suffix: string) =>
+    instanceId === suffix || instanceId.endsWith(`_${suffix}`) ? "" : tail,
+  );
+  return PROVIDER_LABELS.has(label);
+}
+
+/**
+ * The sidebar profile an account belongs to: Personal when its name starts with "Personal", else
+ * Work. An account without a name of its own, or a removed one, goes by its id, which holds the
+ * name it was added with after the driver, as in `claudeAgent_personal_claude`.
+ */
+export function resolveProviderInstanceProfile(
+  instanceId: string,
+  displayName: string | undefined,
+): ProviderInstanceProfile {
+  const name = displayName?.trim();
+  const isPersonal =
+    name === undefined || isProviderLabel(instanceId, name)
+      ? /^(?:[^_]*_)?personal/i.test(instanceId)
+      : /^personal/i.test(name);
+  return isPersonal ? "personal" : "work";
 }
 
 // Stripping punctuation from "#️⃣ Work" leaves marks that cannot supply an initial.

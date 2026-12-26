@@ -182,8 +182,8 @@ export function threadActionRequiresOperate(action: ThreadActionMenuId): boolean
 }
 
 /**
- * The server marks unread against the latest run's completion, but a stopped run and a scheduled
- * check that said nothing never read as unread, so neither can be marked unread.
+ * A stopped run and a scheduled check that said nothing have no result of their own to mark
+ * unread, so the menus leave the action out after one.
  */
 export function canMarkLatestRunUnread(
   run: { readonly status: string; readonly completedAt?: string | null } | null | undefined,
@@ -279,8 +279,10 @@ function snoozeChildren(
   presets: ReadonlyArray<SnoozePreset>,
   resolve: MessageResolver,
 ): ReadonlyArray<ContextMenuItem<ThreadActionMenuId>> {
+  const times = presets.filter((preset) => !preset.wait);
+  const threads = presets.filter((preset) => preset.wait);
   return [
-    ...presets.map((preset) => ({
+    ...times.map((preset) => ({
       id: `snooze:${preset.id}` as const,
       label: preset.label,
       detail: preset.whenLabel,
@@ -288,8 +290,17 @@ function snoozeChildren(
     {
       id: "snooze:custom" as const,
       label: resolve(msg("Custom…")),
-      separatorBefore: presets.length > 0,
+      separatorBefore: times.length > 0,
     },
+    ...(threads.length > 0
+      ? [
+          {
+            id: "snooze:until" as const,
+            label: resolve(msg("Until thread settles…")),
+            children: threads.map(({ id, label }) => ({ id: `snooze:${id}` as const, label })),
+          },
+        ]
+      : []),
   ];
 }
 
@@ -388,17 +399,22 @@ export function buildSidebarThreadMenuItems(
       : []),
     ...(state.supports.snooze
       ? [
-          state.isSnoozed
-            ? {
-                id: "unsnooze" as const,
-                label: resolve(msg({ context: "verb, wake a snoozed thread" })`Wake`),
-              }
-            : {
-                id: "snooze" as const,
-                label: resolve(msg({ context: "verb, snooze the thread" })`Snooze`),
-                disabled: !state.canSnoozeNow,
-                children: snoozeChildren(state.snoozePresets, resolve),
-              },
+          ...(state.isSnoozed
+            ? [
+                {
+                  id: "unsnooze" as const,
+                  label: resolve(msg({ context: "verb, wake a snoozed thread" })`Wake`),
+                },
+              ]
+            : []),
+          {
+            id: "snooze" as const,
+            label: state.isSnoozed
+              ? resolve(msg("Reschedule"))
+              : resolve(msg({ context: "verb, snooze the thread" })`Snooze`),
+            disabled: !state.canSnoozeNow,
+            children: snoozeChildren(state.snoozePresets, resolve),
+          },
         ]
       : []),
     ...(state.supports.settlement
@@ -591,15 +607,18 @@ export function buildThreadActionMenuItems(
       : []),
     ...(state.supports.snooze
       ? [
-          state.isSnoozed
-            ? { id: "unsnooze" as const, label: resolve(msg("Wake thread")), icon: "clock" }
-            : {
-                id: "snooze" as const,
-                label: resolve(msg({ context: "verb, snooze the thread" })`Snooze`),
-                icon: "clock",
-                disabled: !state.canSnoozeNow,
-                children: snoozeChildren(state.snoozePresets, resolve),
-              },
+          ...(state.isSnoozed
+            ? [{ id: "unsnooze" as const, label: resolve(msg("Wake thread")), icon: "bell-ring" }]
+            : []),
+          {
+            id: "snooze" as const,
+            label: state.isSnoozed
+              ? resolve(msg("Reschedule"))
+              : resolve(msg({ context: "verb, snooze the thread" })`Snooze`),
+            icon: "clock",
+            disabled: !state.canSnoozeNow,
+            children: snoozeChildren(state.snoozePresets, resolve),
+          },
         ]
       : []),
     ...(state.grouped !== undefined

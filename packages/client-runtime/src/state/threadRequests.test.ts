@@ -7,11 +7,13 @@ import {
   ThreadId,
   NodeId,
   ProviderSessionId,
+  RunId,
   RuntimeRequestId,
   TurnItemId,
 } from "@t3tools/contracts/baseSchemas";
 import type { ScopedThreadRef } from "@t3tools/contracts/environment";
 import type { OrchestrationV2ThreadProjection } from "@t3tools/contracts/orchestrationV2";
+import { ProviderDriverKind } from "@t3tools/contracts/providerInstance";
 import { describe, expect, it, vi } from "vite-plus/test";
 import * as Atom from "effect/reactivity/Atom";
 import * as AtomRegistry from "effect/reactivity/AtomRegistry";
@@ -612,4 +614,202 @@ it("shows the beginning and the end of approval text that passes its limit", () 
     expect(hiddenLength > 0).toBe(text.length > limit.length);
     expect(`${read(parts)}|${read(tail)}`).not.toMatch(/\p{Cs}/u);
   }
+});
+
+describe("pending command approval summaries", () => {
+  const runId = RunId.make("run-1");
+  const cmdNodeId = NodeId.make("node-cmd");
+  const approvalNodeId = NodeId.make("node-approval");
+  const cmdRequestId = RuntimeRequestId.make("req-cmd");
+  const nativeRef = {
+    driver: ProviderDriverKind.make("claude"),
+    nativeId: "toolu_123",
+    strength: "strong" as const,
+  };
+  const base = {
+    threadId: v2Projection.thread.id,
+    runId,
+    providerThreadId: null,
+    providerTurnId: null,
+    parentItemId: null,
+    title: null,
+    startedAt: v2Now,
+    completedAt: null,
+    updatedAt: v2Now,
+  };
+  const request = (
+    overrides: Partial<OrchestrationV2ThreadProjection["runtimeRequests"][number]> = {},
+  ): OrchestrationV2ThreadProjection["runtimeRequests"][number] => ({
+    id: cmdRequestId,
+    nodeId: approvalNodeId,
+    providerTurnId: null,
+    nativeRequestRef: null,
+    kind: "command",
+    status: "pending",
+    responseCapability: {
+      type: "live",
+      providerSessionId: ProviderSessionId.make("claude-session"),
+    },
+    createdAt: v2Now,
+    resolvedAt: null,
+    ...overrides,
+  });
+  const approvalItem = (
+    overrides: Partial<
+      Extract<
+        OrchestrationV2ThreadProjection["turnItems"][number],
+        { readonly type: "approval_request" }
+      >
+    > = {},
+  ): OrchestrationV2ThreadProjection["turnItems"][number] => ({
+    ...base,
+    id: TurnItemId.make("item-approval"),
+    nodeId: approvalNodeId,
+    nativeItemRef: null,
+    ordinal: 1,
+    status: "waiting",
+    type: "approval_request",
+    requestId: cmdRequestId,
+    requestKind: "command",
+    prompt: "kubectl get pods -n prod",
+    reason: "Matched ask rule Bash(kubectl *)",
+    ...overrides,
+  });
+  const commandItem = (
+    id: string,
+    overrides: Partial<
+      Extract<
+        OrchestrationV2ThreadProjection["turnItems"][number],
+        { readonly type: "command_execution" }
+      >
+    > = {},
+  ): OrchestrationV2ThreadProjection["turnItems"][number] => ({
+    ...base,
+    id: TurnItemId.make(id),
+    nodeId: cmdNodeId,
+    nativeItemRef: null,
+    ordinal: 0,
+    status: "running",
+    type: "command_execution",
+    input: "kubectl get pods -n prod",
+    ...overrides,
+  });
+  it("matches by shared native ref and preserves decisionReason while stripping VT escapes", () => {
+    const result = derivePendingThreadRequests({
+      runtimeRequests: [request({ nativeRequestRef: nativeRef })],
+      turnItems: [
+        commandItem("cmd-1", {
+          nativeItemRef: nativeRef,
+          description: "  \u001b[33mInspect prod pods\u001b[0m  ",
+        }),
+        commandItem("cmd-2", {
+          nativeItemRef: { ...nativeRef, nativeId: "toolu_456" },
+          description: "Other command",
+        }),
+        approvalItem({ nativeItemRef: nativeRef }),
+      ],
+    });
+    expect(result.approvals[0]).toMatchObject({
+      detail: "kubectl get pods -n prod",
+      reason: "Matched ask rule Bash(kubectl *)",
+      commandSummary: "Inspect prod pods",
+    });
+  });
+
+  it("matches a unique in-progress command in the same run and skips ambiguous or cross-run items", () => {
+    const unique = derivePendingThreadRequests({
+      runtimeRequests: [request()],
+      turnItems: [
+        commandItem("cmd-other-run", {
+          runId: RunId.make("run-0"),
+          nodeId: NodeId.make("n-0"),
+          description: "Old run",
+        }),
+        commandItem("cmd-1", {
+          nodeId: NodeId.make("n-1"),
+          description: "Unique in-progress summary",
+        }),
+        approvalItem({ nodeId: NodeId.make("n-unlinked") }),
+      ],
+    });
+    expect(unique.approvals[0]?.commandSummary).toBe("Unique in-progress summary");
+
+    const ambiguous = derivePendingThreadRequests({
+      runtimeRequests: [request()],
+      turnItems: [
+        commandItem("cmd-1", { nodeId: NodeId.make("n-1"), description: "First" }),
+        commandItem("cmd-2", { nodeId: NodeId.make("n-2"), description: "Second" }),
+        approvalItem({ nodeId: NodeId.make("n-unlinked") }),
+      ],
+    });
+    expect("commandSummary" in ambiguous.approvals[0]!).toBe(false);
+
+    const crossRun = derivePendingThreadRequests({
+      runtimeRequests: [request()],
+      turnItems: [
+        commandItem("cmd-other", {
+          runId: RunId.make("run-0"),
+          nodeId: NodeId.make("n-1"),
+          description: "Old run",
+        }),
+        approvalItem({ nodeId: NodeId.make("n-unlinked") }),
+      ],
+    });
+    expect("commandSummary" in crossRun.approvals[0]!).toBe(false);
+
+    const otherInput = derivePendingThreadRequests({
+      runtimeRequests: [request()],
+      turnItems: [
+        commandItem("cmd-1", {
+          nodeId: NodeId.make("n-1"),
+          input: "bun dev",
+          description: "Start dev server",
+        }),
+        approvalItem({ nodeId: NodeId.make("n-unlinked") }),
+      ],
+    });
+    expect("commandSummary" in otherInput.approvals[0]!).toBe(false);
+
+    const unknownPrompt = derivePendingThreadRequests({
+      runtimeRequests: [request()],
+      turnItems: [commandItem("cmd-1", { description: "Start dev server" })],
+    });
+    expect("commandSummary" in unknownPrompt.approvals[0]!).toBe(false);
+  });
+
+  it("omits summaries matching detail or reason and caps at 512 UTF-16 units without splitting surrogates", () => {
+    const sameAsDetail = derivePendingThreadRequests({
+      runtimeRequests: [request({ nativeRequestRef: nativeRef })],
+      turnItems: [
+        commandItem("cmd-1", {
+          nativeItemRef: nativeRef,
+          description: "  kubectl get pods -n prod ",
+        }),
+        approvalItem({ nativeItemRef: nativeRef }),
+      ],
+    });
+    expect("commandSummary" in sameAsDetail.approvals[0]!).toBe(false);
+
+    const sameAsReason = derivePendingThreadRequests({
+      runtimeRequests: [request({ nativeRequestRef: nativeRef })],
+      turnItems: [
+        commandItem("cmd-1", {
+          nativeItemRef: nativeRef,
+          description: "Matched ask rule Bash(kubectl *)",
+        }),
+        approvalItem({ nativeItemRef: nativeRef }),
+      ],
+    });
+    expect("commandSummary" in sameAsReason.approvals[0]!).toBe(false);
+
+    const longSummary = `${"a".repeat(510)}🚀tail`;
+    const truncated = derivePendingThreadRequests({
+      runtimeRequests: [request({ nativeRequestRef: nativeRef })],
+      turnItems: [
+        commandItem("cmd-1", { nativeItemRef: nativeRef, description: longSummary }),
+        approvalItem({ nativeItemRef: nativeRef }),
+      ],
+    });
+    expect(truncated.approvals[0]?.commandSummary).toBe(`${"a".repeat(510)}…`);
+  });
 });

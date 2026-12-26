@@ -216,6 +216,7 @@ const makeHarness = Effect.fn("TestThreadCommands.makeHarness")(function* (optio
               changes: () => Stream.die("unused"),
               loadEarlier: () => options?.loadEarlier?.() ?? Effect.die("unused"),
               saveLatestPage: () => Effect.void,
+              forget: () => Effect.void,
               reconcilePendingWork: ({ threadId }) =>
                 options?.reconcilePendingWork?.(threadId) ?? Queue.offer(reconciled, threadId),
             }),
@@ -663,6 +664,55 @@ describe("settle and snooze while the environment is offline", () => {
     }),
   );
 
+  it.effect("fails a Wake that cannot end the server's snooze and keeps the reschedule", () =>
+    Effect.gen(function* () {
+      const h = yield* makeHarness({ connected: false });
+      h.registry.set(h.snapshotAtom(ENVIRONMENT_ID), {
+        ...SNAPSHOT,
+        threads: [
+          {
+            ...SNAPSHOT.threads[0]!,
+            snoozedUntil: DateTime.makeUnsafe("2098-01-01T00:00:00.000Z"),
+            snoozedAt: NOW,
+          },
+        ],
+      });
+      yield* h.commands.snooze.run(h.registry, snooze);
+      const entries = yield* queued(h);
+      expect(entries).toHaveLength(1);
+
+      const wake = yield* Effect.exit(h.commands.unsnooze.run(h.registry, undo));
+      expect(Exit.isFailure(wake)).toBe(true);
+      expect(h.registry.get(h.visibleAtom)?.threads[0]?.snoozedUntil).toEqual(FUTURE);
+      expect(yield* queued(h)).toEqual(entries);
+    }),
+  );
+
+  it.effect("cancels a queued snooze of a thread that a failed run had already woken", () =>
+    Effect.gen(function* () {
+      const h = yield* makeHarness({ connected: false });
+      h.registry.set(h.snapshotAtom(ENVIRONMENT_ID), {
+        ...SNAPSHOT,
+        threads: [
+          {
+            ...SNAPSHOT.threads[0]!,
+            latestRunId: RunId.make("run"),
+            status: "failed",
+            latestRunCompletedAt: DateTime.add(NOW, { minutes: 1 }),
+            snoozedUntil: DateTime.makeUnsafe("2098-01-01T00:00:00.000Z"),
+            snoozedAt: NOW,
+          },
+        ],
+      });
+      yield* h.commands.snooze.run(h.registry, snooze);
+      expect(yield* queued(h)).toHaveLength(1);
+
+      const wake = yield* Effect.exit(h.commands.unsnooze.run(h.registry, undo));
+      expect(Exit.isSuccess(wake)).toBe(true);
+      expect(yield* queued(h)).toEqual([]);
+    }),
+  );
+
   it.effect("sends a settle queued before a restart", () =>
     Effect.gen(function* () {
       const storage = { value: null as string | null };
@@ -716,6 +766,38 @@ describe("settle and snooze while the environment is offline", () => {
     }),
   );
 });
+
+// regression: #65244 settling many threads replaced every waiting row on each change
+it.effect.each([
+  ["waiting for the server", true],
+  ["queued on the device", false],
+] as const)("a settle %s keeps its row while another thread is settled", ([, connected]) =>
+  Effect.gen(function* () {
+    const h = yield* makeHarness({ connected });
+    const ids = [ThreadId.make("a"), ThreadId.make("b")];
+    h.registry.set(h.snapshotAtom(ENVIRONMENT_ID), {
+      ...SNAPSHOT,
+      threads: ids.map((id) => ({ ...SNAPSHOT.threads[0]!, id })),
+    });
+    const settle = (threadId: ThreadId) => {
+      const run = h.commands.settle.run(h.registry, {
+        environmentId: ENVIRONMENT_ID,
+        input: { threadId },
+      });
+      return connected
+        ? Effect.forkChild(run, { startImmediately: true }).pipe(
+            Effect.andThen(Queue.take(h.requests)),
+          )
+        : run;
+    };
+    const rows = () => h.registry.get(h.visibleAtom)!.threads;
+    yield* settle(ids[0]!);
+    const waiting = rows()[0];
+    yield* settle(ids[1]!);
+    expect(rows().map((row) => row.settledOverride)).toEqual(["settled", "settled"]);
+    expect(rows()[0]).toBe(waiting);
+  }),
+);
 
 describe("branch pull requests linked elsewhere", () => {
   type Thread = OrchestrationV2ShellSnapshot["threads"][number];

@@ -42,6 +42,10 @@ export function begin(kind: string, threadKey: string) {
   };
 }
 
+/** Whether an action on the thread can still be undone in this window. */
+export const isUndoable = (kind: string, threadKey: string) =>
+  currentActions.has(JSON.stringify([kind, threadKey]));
+
 export function invalidate(kind: string, threadKey: string) {
   currentActions.delete(JSON.stringify([kind, threadKey]));
   notify();
@@ -109,6 +113,9 @@ export function planThreadUndo(
       : { action: "unsettle", restoreUnsettledAt: thread.unsettledAt ?? null };
   return [unsettle, ...placement, ...snooze];
 }
+
+/** Only snoozing an already snoozed thread plans a snooze as its first step. */
+export const isReschedule = (plan: ThreadUndoPlan) => plan[0].action === "snooze";
 
 /** True when a snooze restore failed because its prior wake time already elapsed. */
 export function isExpiredSnoozeRestoreFailure(error: unknown, snoozedUntil: string): boolean {

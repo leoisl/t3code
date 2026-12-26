@@ -16,6 +16,9 @@ export interface SidebarRouteReveal {
   pendingKey: string | null;
   // A draft's first send names its thread without navigating; the user is not looking for it.
   pendingInPlace?: boolean;
+  // The route the sidebar's profile last saw, and whether the profile goes along with its thread.
+  profileRoute?: string | null | undefined;
+  profileFollows?: boolean;
 }
 
 function pendingSidebarRouteReveal(
@@ -118,17 +121,56 @@ export function resolveSidebarRouteReveal<T extends RevealableThread>(input: {
   readonly scopedProjectKeys: ReadonlySet<string> | null;
   readonly delegatedUnderParent: ReadonlySet<string>;
   readonly findThread: (key: string) => T | undefined;
-}): { readonly pendingKey: string | null; readonly widensScope: boolean } {
+}): { readonly pendingKey: string | null; readonly hiddenThread: T | null } {
   const { reveal, routeKey, isSearching, scopedProjectKeys, delegatedUnderParent, findThread } =
     input;
   const pendingKey = pendingSidebarRouteReveal(reveal, routeKey, input.routeKeyInPlace);
   // Search results replace the thread list; the reveal waits for it to return.
   const thread = pendingKey === null || isSearching ? undefined : findThread(pendingKey);
-  const widensScope =
+  const hiddenByScope =
     thread !== undefined &&
     scopedProjectKeys !== null &&
     filterVisibleThreadListThreads([thread], { scopedProjectKeys, delegatedUnderParent }).length ===
       0 &&
     filterVisibleThreadListThreads([thread], { delegatedUnderParent }).length === 1;
-  return { pendingKey, widensScope };
+  return { pendingKey, hiddenThread: hiddenByScope ? thread : null };
+}
+
+/**
+ * The profile to list. It goes along with the open thread, which stays listed when the user goes
+ * to it and when it moves to another account. Picking a profile or reloading keeps the profile
+ * instead, until the user goes elsewhere or the two agree again.
+ */
+export function resolveSidebarRouteProfile<T extends RevealableThread, Profile>(input: {
+  readonly reveal: SidebarRouteReveal;
+  // The open route itself: a subagent keeps it when its row becomes a listed parent. Undefined on
+  // the index page. The app leaves that by itself for a draft or the current folder's thread, so
+  // what opens next counts as the first route again.
+  readonly route: string | null | undefined;
+  readonly thread: T | undefined;
+  readonly delegatedUnderParent: ReadonlySet<string>;
+  readonly chosenProfile: Profile;
+  readonly profileOf: (thread: T) => Profile;
+}): Profile {
+  const { reveal, route, thread, delegatedUnderParent, chosenProfile } = input;
+  const isFirstRoute = reveal.profileRoute === undefined;
+  // The window can open on a page with no row. Later on, null is only Settings' gap.
+  if (route !== reveal.profileRoute && (isFirstRoute || route !== null)) {
+    reveal.profileRoute = route;
+    reveal.profileFollows = !isFirstRoute;
+  }
+  if (
+    thread === undefined ||
+    filterVisibleThreadListThreads([thread], { delegatedUnderParent }).length === 0
+  ) {
+    return chosenProfile;
+  }
+  const threadProfile = input.profileOf(thread);
+  if (threadProfile === chosenProfile) reveal.profileFollows = true;
+  return reveal.profileFollows ? threadProfile : chosenProfile;
+}
+
+/** Lets go of the open thread, for a profile the user picks. */
+export function releaseSidebarRouteProfile(reveal: SidebarRouteReveal): void {
+  reveal.profileFollows = false;
 }

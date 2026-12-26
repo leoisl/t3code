@@ -10,7 +10,9 @@ import {
 } from "@t3tools/client-runtime/state/project-grouping";
 import type { EnvironmentProject } from "@t3tools/client-runtime/state/shell";
 import { EnvironmentId, ProjectId } from "@t3tools/contracts/baseSchemas";
-import { ProviderInstanceId } from "@t3tools/contracts/providerInstance";
+import { ProviderDriverKind, ProviderInstanceId } from "@t3tools/contracts/providerInstance";
+import type { ServerProvider } from "@t3tools/contracts/server";
+import { DEFAULT_SERVER_SETTINGS, type ServerSettings } from "@t3tools/contracts/settings";
 import { createModelSelection } from "@t3tools/shared/model";
 import { beforeEach, describe, expect, it, vi } from "vite-plus/test";
 
@@ -22,8 +24,11 @@ import {
 import { composerTargetKey, DraftId, useComposerDraftStore } from "../composerDraftStore";
 import { getClientSettings } from "../hooks/useSettings";
 import { appAtomRegistry } from "../rpc/atomRegistry";
+import { useSidebarProfileStore } from "../sidebarProfile";
 import { readPendingWorkspaceDefault } from "./draftWorkspaceDefaults";
+import { startFollowingWorkspaceDefaults } from "./followWorkspaceDefaults";
 import { moveDraftToProject } from "./moveDraftToProject";
+import { moveUntouchedDraftToProfile } from "./seedDraftModelSelection";
 
 const destinationWorkspace = vi.hoisted(() => ({
   read: null as Promise<{ envMode?: "local" | "worktree" }> | null,
@@ -36,6 +41,18 @@ vi.mock("../components/chat/pendingKeys", async (importOriginal) => ({
 }));
 vi.mock("../speech/voiceInputSession", () => ({
   hasActiveVoiceInput: (ownerKey: string) => voiceInput.ownerKey === ownerKey,
+}));
+const machines = vi.hoisted(
+  () => new Map<string, { providers: ServerProvider[]; settings: ServerSettings }>(),
+);
+vi.mock("../state/server", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../state/server")>()),
+  environmentServerConfigsAtom: (await import("effect/reactivity/Atom")).make(() => machines),
+}));
+vi.mock("../state/environments", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../state/environments")>()),
+  readEnvironment: (id: string) => ({ serverConfig: machines.get(id) ?? null }),
+  readEnvironmentProviders: (id: string) => machines.get(id)?.providers,
 }));
 vi.mock("./retargetDraftWorkspace", () => ({
   retargetDraftWorkspace: () => destinationWorkspace.read ?? Promise.resolve({}),
@@ -58,6 +75,34 @@ function makeProject(name: string): EnvironmentProject {
   };
 }
 
+function makeAccount(instanceId: string, displayName: string, usedPercent = 0): ServerProvider {
+  return {
+    instanceId: ProviderInstanceId.make(instanceId),
+    driver: ProviderDriverKind.make(instanceId.split("_")[0]!),
+    displayName,
+    enabled: true,
+    installed: true,
+    version: null,
+    status: "ready",
+    auth: { status: "authenticated" },
+    checkedAt: "2026-03-01T00:00:00.000Z",
+    models: [{ slug: "model", name: "Model", isCustom: false, capabilities: {} }],
+    slashCommands: [],
+    skills: [],
+    usageLimits: {
+      checkedAt: "2026-03-01T00:00:00.000Z",
+      windows: [{ id: "seven_day", kind: "weekly", label: "Weekly", usedPercent }],
+    },
+  };
+}
+
+function makeMachine(providers: ServerProvider[], settings: Partial<ServerSettings> = {}) {
+  const providerInstances = Object.fromEntries(
+    providers.map(({ instanceId, driver }) => [instanceId, { driver }]),
+  );
+  return { providers, settings: { ...DEFAULT_SERVER_SETTINGS, providerInstances, ...settings } };
+}
+
 const current = makeProject("current");
 const added = makeProject("added");
 const currentRef = scopeProjectRef(environmentId, current.id);
@@ -67,6 +112,8 @@ beforeEach(() => {
   destinationWorkspace.read = null;
   voiceInput.ownerKey = null;
   pendingKeys.ownerKey = null;
+  machines.clear();
+  useSidebarProfileStore.setState({ profile: "all" });
   useComposerDraftStore.setState({
     draftsByThreadKey: {},
     draftThreadsByThreadKey: {},
@@ -155,6 +202,36 @@ describe("moveDraftToProject", () => {
     expect(appAtomRegistry.get(selectionsOn(remote.environmentId))).toEqual(selections);
   });
 
+  it.each([
+    { account: "a seeded", explicit: false },
+    { account: "a hand-picked", explicit: true },
+  ])("keeps $account account's profile where its id is another account", ({ explicit }) => {
+    const store = useComposerDraftStore.getState();
+    const remote = { ...added, environmentId: EnvironmentId.make("environment-remote") };
+    const codex = makeAccount("codex", "Codex");
+    machines
+      .set(environmentId, makeMachine([codex, makeAccount("claudeAgent", "Personal Claude")]))
+      .set(
+        remote.environmentId,
+        makeMachine([
+          codex,
+          makeAccount("claudeAgent", "Claude"),
+          makeAccount("claudeAgent_me", "Personal Claude"),
+        ]),
+      );
+    useSidebarProfileStore.setState({ profile: "personal" });
+    store.setPrompt(draftId, "Plan my holiday");
+    store.setModelSelection(
+      draftId,
+      createModelSelection(ProviderInstanceId.make("claudeAgent"), "model"),
+      { explicit },
+    );
+
+    moveDraftToProject(draftId, remote);
+
+    expect(store.getComposerDraft(draftId)?.activeProvider).toBe("claudeAgent_me");
+  });
+
   it("applies the destination's workspace default, which a send waits for", async () => {
     const store = useComposerDraftStore.getState();
     store.setPrompt(draftId, "Plan the next project");
@@ -170,4 +247,98 @@ describe("moveDraftToProject", () => {
     await sendWaits;
     expect(store.getDraftSession(draftId)?.envMode).toBe("worktree");
   });
+});
+
+describe("moveUntouchedDraftToProfile", () => {
+  it.each([
+    { account: "a shared default of the profile", usedPercent: 40, expected: "claudeAgent_me" },
+    { account: "the fallback of an exhausted one", usedPercent: 100, expected: "codex" },
+  ])("moves it to $account", ({ usedPercent, expected }) => {
+    const [codex, claude] = ["codex", "claudeAgent_me"].map((instanceId) =>
+      createModelSelection(ProviderInstanceId.make(instanceId), "model"),
+    );
+    machines.set(
+      environmentId,
+      makeMachine(
+        [
+          makeAccount("codex", "Codex"),
+          makeAccount("claudeAgent", "Personal Claude"),
+          makeAccount("claudeAgent_me", "Personal Claude 2", usedPercent),
+        ],
+        { defaultModelSelection: claude!, fallbackModelSelection: codex! },
+      ),
+    );
+    const store = useComposerDraftStore.getState();
+    store.setModelSelection(draftId, codex!);
+    useSidebarProfileStore.setState({ profile: "personal" });
+
+    moveUntouchedDraftToProfile(draftId);
+
+    expect(store.getComposerDraft(draftId)?.activeProvider).toBe(expected);
+  });
+});
+
+it("moves only drafts without their own workspace onto a changed default", async () => {
+  const subscribe = vi.spyOn(appAtomRegistry, "subscribe");
+  const stopFollowing = startFollowingWorkspaceDefaults();
+  const publish = subscribe.mock.lastCall![1] as (environments: unknown) => void;
+  subscribe.mockRestore();
+  stopFollowing();
+  const store = useComposerDraftStore.getState();
+  const open = (
+    name: string,
+    projectRef = scopeProjectRef(environmentId, ProjectId.make(name)),
+  ) => {
+    const id = DraftId.make(name);
+    store.setLogicalProjectDraftThreadId(name, projectRef, id, { envMode: "local" });
+    return id;
+  };
+  const untouched = open("untouched");
+  const picked = open("picked");
+  store.setDraftThreadContext(picked, { workspaceExplicit: true });
+  const pullRequest = open("pull-request");
+  store.setDraftThreadContext(pullRequest, {
+    checkoutPullRequest: { url: "https://github.com/acme/app/pull/1", branch: "fix" },
+  });
+  const ownSetting = open("own-setting");
+  const otherMachine = open(
+    "other-machine",
+    scopeProjectRef(EnvironmentId.make("environment-remote"), added.id),
+  );
+  const settings: ServerSettings = {
+    ...DEFAULT_SERVER_SETTINGS,
+    defaultThreadEnvMode: "local",
+    projectSettingsOverrides: {
+      [ProjectId.make("own-setting")]: { defaultThreadEnvMode: "local" },
+    },
+  };
+  const environments = (localSettings: ServerSettings) =>
+    new Map([
+      [environmentId, { serverConfig: { settings: localSettings } }],
+      [EnvironmentId.make("environment-remote"), { serverConfig: { settings } }],
+    ]);
+  destinationWorkspace.read = Promise.resolve({ envMode: "worktree" });
+
+  publish(environments(settings));
+  expect(readPendingWorkspaceDefault(untouched)).toBeNull();
+  publish(environments({ ...settings, defaultThreadEnvMode: "worktree" }));
+  await readPendingWorkspaceDefault(untouched);
+
+  const envModes = [untouched, picked, pullRequest, ownSetting, otherMachine].map(
+    (id) => store.getDraftSession(id)?.envMode,
+  );
+  expect(envModes).toEqual(["worktree", "local", "local", "local", "local"]);
+
+  publish(environments({ ...settings, defaultThreadEnvMode: null }));
+  const sentIn = readPendingWorkspaceDefault(untouched)?.then(
+    () => store.getDraftSession(untouched)?.envMode,
+  );
+  const newest = Promise.withResolvers<{ envMode?: "local" | "worktree" }>();
+  destinationWorkspace.read = newest.promise;
+  publish(environments(settings));
+  vi.useFakeTimers();
+  await vi.advanceTimersByTimeAsync(0);
+  vi.useRealTimers();
+  newest.resolve({ envMode: "local" });
+  expect(await sentIn).toBe("local");
 });
