@@ -28,9 +28,9 @@ function remember<T>(known: KnownByKey<T>, key: string, value: T, isSame: Compar
 type Compare<T> = (left: T, right: T) => boolean;
 
 /**
- * Answers by thread that take a request to get. The browser stores up to a limit of them, for every
- * window and the next start, but this window remembers all it had. If it forgot what is not stored,
- * it would ask for that again, and storing the answer would push out the next one, without end.
+ * What this window found out about threads. The browser stores up to a limit of it, for every window
+ * and the next start, but this window remembers all it had. If it forgot what is not stored, it
+ * would look that up again, and storing it would push out the next one, without end.
  */
 export function rememberedList<T, E>(
   storageKey: string,
@@ -64,7 +64,7 @@ export function rememberedList<T, E>(
       get.addFinalizer(subscribeLocalStorageKey(storageKey, () => get.setSelf(read())));
       return read();
     }),
-    /** Adds answers. With more than `maxStored`, those of least worth are not stored, old ones first. */
+    /** With more than `maxStored` entries, those of least worth are not stored, old ones first. */
     add: (
       registry: AtomRegistry.AtomRegistry,
       added: List,

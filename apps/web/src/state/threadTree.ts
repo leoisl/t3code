@@ -15,7 +15,8 @@ import type { EnvironmentShellState } from "@t3tools/client-runtime/state/shell"
 import {
   type ChildHistory,
   isChildrenSnooze,
-  ReportedChildren,
+  owedSince,
+  type ReportedChildren,
   type ThreadParents,
 } from "@t3tools/client-runtime/state/thread-tree";
 import { EnvironmentId } from "@t3tools/contracts/baseSchemas";
@@ -38,13 +39,11 @@ import {
 import { rememberedList } from "./rememberedList";
 
 const SINCE_KEY = "t3code:thread-tree-since:v1";
-const REPORTED_KEY = "t3code:thread-tree-reported:v1";
 const REMOVED_KEY = "t3code:thread-tree-removed-machines:v1";
 const SLEEPS_KEY = "t3code:thread-tree-sleeps:v1";
 // The parents this browser put to sleep. It has seen what they wait for.
 const OwnSleeps = Schema.Record(Schema.String, Schema.Boolean);
 const NO_SLEEPS: typeof OwnSleeps.Type = {};
-const NO_REPORTS: ReportedChildren = {};
 const RemovedMachines = Schema.Array(Schema.String);
 const NONE_REMOVED: typeof RemovedMachines.Type = [];
 const MAX_ENTRIES = 2_000;
@@ -72,15 +71,13 @@ export const noteParents = (
   added: ThreadParents,
 ) => parentsList.add(registry, added, () => worthOfParent(registry, input), input.maxStored);
 
+const reportedList = rememberedList("t3code:thread-tree-reported:v1", Schema.String);
+
 /** What was reported, and since when this feature knows each machine. */
 export const childHistoryAtom = Atom.make((get) => {
-  const read = () => ({
-    since: readLocalStorageValue(SINCE_KEY, NO_SINCE, Since),
-    reported: readLocalStorageValue(REPORTED_KEY, NO_REPORTS, ReportedChildren),
-  });
-  for (const key of [SINCE_KEY, REPORTED_KEY]) {
-    get.addFinalizer(subscribeLocalStorageKey(key, () => get.setSelf(read())));
-  }
+  const reported = get(reportedList.atom);
+  const read = () => ({ since: readLocalStorageValue(SINCE_KEY, NO_SINCE, Since), reported });
+  get.addFinalizer(subscribeLocalStorageKey(SINCE_KEY, () => get.setSelf(read())));
   return read();
 });
 export type ChildHistories = Atom.Type<typeof childHistoryAtom>;
@@ -90,18 +87,15 @@ export const childHistoryOf = (history: ChildHistories, child: ScopedThreadRef):
   reported: history.reported[scopedThreadKey(child)],
 });
 
-export const noteReported = (added: ReportedChildren) => {
-  if (Object.keys(added).length === 0) return;
-  update(
-    REPORTED_KEY,
-    (reported) => {
-      const kept = Object.entries(reported).filter(([key]) => !(key in added));
-      return keepNewest({ ...Object.fromEntries(kept), ...added });
-    },
-    NO_REPORTS,
-    ReportedChildren,
-  );
-};
+/** What a parent was told is also in its own turns. What it is owed is nowhere else. */
+const worthOfReport = (_childKey: string, reported: string) =>
+  owedSince(reported) === null ? 0 : 1;
+
+export const noteReported = (
+  registry: AtomRegistry.AtomRegistry,
+  { maxStored }: Pick<Dependencies, "maxStored">,
+  added: ReportedChildren,
+) => reportedList.add(registry, added, () => worthOfReport, maxStored);
 
 /** The newest time on each machine this browser sees for the first time. All up to then is past. */
 export function firstSights(

@@ -233,6 +233,25 @@ describe("startThreadTree", () => {
     expect(window.sent[1]).toMatch(/^continue/);
   });
 
+  it("still hears of it while another parent waits for more children than are stored", async () => {
+    const born = { createdAt: time("10:16:00") };
+    const others = Array.from({ length: 5 }, (_, index) => row(`other-${index}`, born));
+    const elsewhere = [row("elsewhere", { ...asleep, createdBy: "user" }), ...others];
+    using window = openWindow([parent()], [], [], 3);
+    await vi.advanceTimersByTimeAsync(1_000);
+    window.show(parent(), row("child", born), ...elsewhere);
+    await vi.advanceTimersByTimeAsync(5_000);
+    const writes = vi.spyOn(globalThis.window.localStorage, "setItem");
+    // By the slow clock of its machine, it settled before the turn that the user starts.
+    const slow = time("10:09:00");
+    const child = row("child", { ...settled, ...born, settledAt: slow, updatedAt: slow });
+    const turn: Row = { latestRunId: "two" as never, latestRunCompletedAt: time("10:20:40") };
+    window.show(parent(turn), child, ...elsewhere);
+    await vi.advanceTimersByTimeAsync(2_000);
+    expect(window.sent).toEqual(["sleep"]);
+    expect(writes).not.toHaveBeenCalledWith("t3code:thread-tree-reported:v1", expect.anything());
+  });
+
   it("does not repeat what another browser told the parent", async () => {
     const work = { childKey: "local:child", caseId: DateTime.formatIso(time("10:16:00")) };
     const told = doneMessageId("parent", DateTime.formatIso(snoozedAt), [work]);
