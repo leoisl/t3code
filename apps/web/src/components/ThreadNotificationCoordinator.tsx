@@ -59,12 +59,8 @@ import {
 import { useUiStateStore } from "../uiStateStore";
 import { environmentProjects } from "../state/projects";
 import { primaryEnvironmentIdAtom } from "../state/primaryEnvironment";
-import {
-  applyAlert,
-  createThreadAlerts,
-  finishedChildrenTitle,
-  type ThreadAlert,
-} from "../state/threadAlerts";
+import { applyAlert, finishedChildrenTitle, type ThreadAlert } from "../state/quietChildren";
+import { createThreadAlerts } from "../state/threadAlerts";
 
 interface NotificationState extends ThreadNotificationObservation {
   readonly raw: OrchestrationV2ThreadShell;
