@@ -831,6 +831,7 @@ it.effect("a caller cannot rewrite a scheduled task that runs above its own mode
     expect(declaredFailure(remove)).toMatchObject({ code: "runtime_mode_escalation_denied" });
     const allowed = yield* call("schedule_task", {
       scheduledTaskId: "task-auto",
+      projectId: "project-a",
       enabled: false,
     });
     expect(allowed.isError).toBe(false);

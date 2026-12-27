@@ -3173,14 +3173,12 @@ const make = Effect.gen(function* () {
           );
         }
         const threadId =
-          input.bindToCurrentThread === undefined
-            ? projectChanged
-              ? null
-              : existing.threadId
+          input.bindToCurrentThread === undefined && !projectChanged
+            ? existing.threadId
             : input.bindToCurrentThread && parent !== undefined
               ? parent.thread.id
               : null;
-        // Reset the workspace only on a move or when the binding flips, so unbinding cannot leave runs in the shared checkout.
+        // Reset the workspace on a move or when the binding flips, so neither leaves runs in the shared checkout.
         const workspaceStrategy =
           !projectChanged && (threadId === null) === (existing.threadId === null)
             ? existing.workspaceStrategy
