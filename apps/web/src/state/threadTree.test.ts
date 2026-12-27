@@ -271,4 +271,27 @@ describe("startThreadTree", () => {
     await vi.advanceTimersByTimeAsync(60_000);
     expect(window.sent).toEqual([]);
   });
+
+  it("BUG HUNT: tells a parent that the user wrote to right after its last child was settled", async () => {
+    using window = openWindow([parent({})]);
+    await vi.advanceTimersByTimeAsync(1_000);
+    const child = { createdAt: time("10:16:00") };
+    window.show(parent(), row("child", child));
+    await vi.advanceTimersByTimeAsync(1_000);
+    const at = time("10:39:57");
+    const done = row("child", {
+      ...child,
+      settledOverride: "settled",
+      settledAt: at,
+      updatedAt: at,
+    });
+    window.show(parent(), done);
+    await vi.advanceTimersByTimeAsync(3_000);
+    const turn: Row = { latestRunId: "two" as never, latestRunRequestedAt: time("10:40:00") };
+    window.show(parent({ ...turn, latestRunCompletedAt: null, status: "running" }), done);
+    await vi.advanceTimersByTimeAsync(5_000);
+    window.show(parent({ ...turn, latestRunCompletedAt: time("10:50:00") }), done);
+    await vi.advanceTimersByTimeAsync(20_000);
+    expect(window.sent[0]).toBe("sleep");
+  });
 });
