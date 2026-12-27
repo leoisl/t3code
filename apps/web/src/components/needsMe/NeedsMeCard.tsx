@@ -13,14 +13,7 @@ import type { ScopedThreadRef } from "@t3tools/contracts/environment";
 import { useRouter } from "@tanstack/react-router";
 import { T, useGT, useMessages } from "gt-react";
 import { AlarmClockIcon, CheckIcon, ChevronLeftIcon, ChevronRightIcon } from "lucide-react";
-import {
-  type MouseEvent as ReactMouseEvent,
-  useEffect,
-  useEffectEvent,
-  useLayoutEffect,
-  useRef,
-  useState,
-} from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 
 import { useStableCallback } from "../../hooks/useStableCallback";
 import { useMarkThreadVisited, useThreadActions } from "../../hooks/useThreadActions";
@@ -44,13 +37,11 @@ import { isAsShown, NeedsMeAnswer } from "./NeedsMeAnswer";
 import { NeedsMeKindLabel } from "./NeedsMeKindLabel";
 import { NeedsMeSnoozeMenu } from "./NeedsMeSnoozeMenu";
 import { ThreadOriginLine } from "./ThreadOriginLine";
+import { useInputHold } from "./useInputHold";
 import { usePageKeys } from "./usePageKeys";
 
 export type AnswerState = "sending" | "failed";
 
-// A key or click meant for the card before must not act on one that nobody has read.
-const HOLD_MS = 500;
-const HELD_KEYS = /^(?:[1-9asdz]|enter)$/;
 // Undo is offered for 5 seconds.
 const UNDO_MS = 6_000;
 const MAX_PROMPT_LENGTH = 280;
@@ -177,33 +168,11 @@ export function NeedsMeCard({
     void router.navigate({ to: "/$environmentId/$threadId", params: buildThreadRouteParams(ref) });
   };
 
-  const readyAt = useRef(Number.POSITIVE_INFINITY);
-  const holdInput = useStableCallback(() => {
-    readyAt.current = performance.now() + HOLD_MS;
-  });
+  const { hold, holdClick } = useInputHold();
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- the hold starts when the card or what it asks comes on screen
-  useLayoutEffect(holdInput, [holdInput, entry.signature]);
-  const holdKey = useEffectEvent((event: KeyboardEvent) => {
-    if (performance.now() >= readyAt.current || isEditableFocused(event.target)) return;
-    if (event.metaKey || event.ctrlKey || event.altKey) return;
-    if (!HELD_KEYS.test(event.key.toLowerCase())) return;
-    event.preventDefault();
-    event.stopPropagation();
-  });
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- has to come before the question panel's own document listener
-  useEffect(() => {
-    const listener = (event: KeyboardEvent) => holdKey(event);
-    document.addEventListener("keydown", listener, true);
-    return () => document.removeEventListener("keydown", listener, true);
-  }, []);
-  const holdClick = (event: ReactMouseEvent) => {
-    if (performance.now() >= readyAt.current) return;
-    if (event.target instanceof Element && event.target.closest("[data-moves]")) return;
-    event.preventDefault();
-    event.stopPropagation();
-  };
+  useLayoutEffect(hold, [hold, entry.signature]);
   const startOnRequest = useStableCallback(() => {
-    holdInput();
+    hold();
     // What was sent before was for another request.
     onAnswer("failed");
   });
@@ -359,7 +328,7 @@ export function NeedsMeCard({
             cwd={cwd}
             isClosed={hasMovedOn}
             onNewRequest={startOnRequest}
-            onNewQuestion={holdInput}
+            onNewQuestion={hold}
             onAnswer={onAnswer}
             onReplied={() => onHandled(entry)}
             onOpenThread={openThread}
