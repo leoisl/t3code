@@ -79,8 +79,9 @@ import { threadTriagePermitted, useOrchestrationCommand } from "../state/use-orc
 import { useAtomQueryRunner } from "../state/use-atom-query-runner";
 import type { SnoozeChoice } from "../components/customSnoozeDialogStore";
 import { isInSidebarProfile } from "../lib/newThreadProfile";
-import { saveThreadWait, readThreadWait, type ThreadWait } from "../state/pullRequestWaits";
-import { restoreWait, useThreadWaitActions, withWait } from "./useThreadWaitActions";
+import { readThreadWait, saveThreadWait, type ThreadWait } from "../state/threadWait";
+import { rememberSleepers } from "./rememberSleepers";
+import { restoreWait, useBeginWait, withWait } from "./useThreadWaitActions";
 
 export class ThreadArchiveBlockedError extends Schema.TaggedError<ThreadArchiveBlockedError>()(
   "ThreadArchiveBlockedError",
@@ -412,7 +413,7 @@ export function useThreadActions() {
     { reportFailure: false },
     threadTriagePermitted,
   );
-  const { beginWait, rememberSleepers } = useThreadWaitActions(snoozeThreadMutation);
+  const beginWait = useBeginWait();
   const markThreadUnread = useMarkThreadUnread();
   const createProjectFromThread = useAtomCommand(projectEnvironment.createFromThread, {
     reportFailure: false,
@@ -524,7 +525,7 @@ export function useThreadActions() {
       if (action.type !== "REPLACE") navigatedDuringArchive = true;
     });
     const wait = readThreadWait(threadRef);
-    const putSleepersBack = rememberSleepers(threadRef);
+    const putSleepersBack = rememberSleepers(threadRef, snoozeThreadMutation);
     const action = ThreadUndo.begin("archive", scopedThreadKey(threadRef));
     const archiveResult = await archiveThreadMutation({
       environmentId: threadRef.environmentId,
@@ -1056,7 +1057,7 @@ export function useThreadActions() {
     const nowIso = new Date().toISOString();
     const wokeAt = resolved ? threadWokeAt(resolved.thread, { now: nowIso }) : null;
     const undoPlan = withWait(target, ThreadUndo.planThreadUndo("settle", resolved?.thread));
-    const putSleepersBack = rememberSleepers(target);
+    const putSleepersBack = rememberSleepers(target, snoozeThreadMutation);
     // An older unpin/snooze Undo would re-pin or re-snooze, and the server
     // treats either as a promotion that un-settles; settling supersedes them.
     ThreadUndo.invalidate("pin", scopedThreadKey(target));

@@ -10,18 +10,16 @@ import type { ScopedThreadRef } from "@t3tools/contracts/environment";
 import * as Atom from "effect/reactivity/Atom";
 import type * as AtomRegistry from "effect/reactivity/AtomRegistry";
 
+import { liveSnapshot, isThreadChanging } from "./liveThreads";
 import {
   addPullRequestNews,
   endPullRequestNews,
   pullRequestNewsAtom,
   pullRequestWaitsAtom,
-  readThreadWait,
-  saveThreadWait,
-  type ThreadWait,
 } from "./pullRequestWaits";
 import { settleWaitsAtom } from "./settleWaits";
 import type { environmentShell } from "./shell";
-import { isThreadChanging, liveSnapshot } from "./liveThreads";
+import { readThreadWait, saveThreadWait, type ThreadWait } from "./threadWait";
 import type { threadEnvironment } from "./threads";
 
 const SHELL_CATCH_UP_MS = 100;

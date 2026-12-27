@@ -11,12 +11,8 @@ import * as AtomRegistry from "effect/reactivity/AtomRegistry";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
 
 import { createMemoryStorage } from "../lib/storage";
-import {
-  beginThreadWait,
-  pullRequestNewsAtom,
-  readThreadWait,
-  saveThreadWait,
-} from "./pullRequestWaits";
+import { pullRequestNewsAtom } from "./pullRequestWaits";
+import { beginThreadWait, readThreadWait, saveThreadWait } from "./threadWait";
 import { startThreadWaits } from "./threadWaits";
 
 type Row = Partial<OrchestrationV2ThreadShell>;
