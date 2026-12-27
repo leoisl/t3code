@@ -353,7 +353,7 @@ async function main() {
     manager,
     "tree_work",
     "tree",
-    `launch ${broken} [fail], Slow kid${run} [wait 60]`,
+    `launch ${broken} [fail], Slow kid${run} [wait 60]\nthen ask me`,
   );
   const told = () =>
     t3("thread", "show", "--base-dir", data, managerId).split("[user]\nAutomatic message").length -
@@ -361,6 +361,11 @@ async function main() {
   for (let tries = 0; tries < 20 && told() === 0; tries += 1) await pause(500);
   await pause(3000);
   report("a sleeping parent is told once about a failed child", told() === 1);
+  report(
+    "it sleeps on, and its own question shows",
+    /Asks you/.test(await label(manager)),
+    await label(manager),
+  );
   // The middle of its row is a child.
   await list.getByText(manager + run, { exact: true }).click();
   await pause(1500);

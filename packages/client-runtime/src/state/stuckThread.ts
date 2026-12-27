@@ -79,6 +79,7 @@ export function stuckCase(
 /** All messages the thread tree sends start with this, so they never count as the user's. */
 const AUTOMATIC_ID = "thread-tree:";
 const STUCK_ID = `${AUTOMATIC_ID}stuck:`;
+export const isAutomaticMessageId = (id: string) => id.startsWith(AUTOMATIC_ID);
 /** Agents that can't help each other stop here, until the user writes to one of them. */
 const MAX_MESSAGES_PER_CHILD = 3;
 export const MAX_CHILDREN_PER_MESSAGE = 20;
@@ -131,7 +132,7 @@ export const userWroteAt = (messages: ReadonlyArray<Message>): number =>
       message.createdBy === "user" &&
       message.creationSource !== "server" &&
       message.scheduledTaskId === undefined &&
-      !message.id.startsWith(AUTOMATIC_ID)
+      !isAutomaticMessageId(message.id)
         ? Math.max(latest, DateTime.toEpochMillis(message.createdAt))
         : latest,
     Number.NEGATIVE_INFINITY,

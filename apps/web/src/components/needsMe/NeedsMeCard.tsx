@@ -7,6 +7,7 @@ import {
   squashAtomCommandFailure,
 } from "@t3tools/client-runtime/state/runtime";
 import { canSnooze } from "@t3tools/client-runtime/state/thread-settled";
+import { isAutomaticMessageId } from "@t3tools/client-runtime/state/stuck-thread";
 import { isChildrenSnooze } from "@t3tools/client-runtime/state/thread-tree";
 import type { ScopedThreadRef } from "@t3tools/contracts/environment";
 import { useRouter } from "@tanstack/react-router";
@@ -108,7 +109,10 @@ export function NeedsMeCard({
   const answer = answerAt > planAt ? turnItems[answerAt]?.item : undefined;
   const texts = [plan?.markdown, answer?.type === "assistant_message" ? answer.text : undefined];
   const prompt = turnItems.findLast(
-    ({ item }) => item.type === "user_message" && item.createdBy === "user",
+    ({ item }) =>
+      item.type === "user_message" &&
+      item.createdBy === "user" &&
+      !isAutomaticMessageId(item.messageId),
   )?.item;
   const promptText =
     prompt?.type === "user_message"
