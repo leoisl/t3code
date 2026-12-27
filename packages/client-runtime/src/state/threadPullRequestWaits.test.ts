@@ -233,3 +233,16 @@ describe("BUG HUNT: checks that ran again between two reads", () => {
     expect(follow(before, after)[0]).toMatch(/^#1 checks/);
   });
 });
+
+describe("BUG HUNT: news of a pull request after the user replied from the card", () => {
+  it("is over once the thread has a newer turn", () => {
+    const news = { number: 1, change: "checks-failed" as const, at: SYNCED_AT, sequence: 1 };
+    const row: Row = {
+      snoozedUntil: null,
+      lastVisitedAt: null,
+      latestRunRequestedAt: DateTime.makeUnsafe("2030-01-01T00:05:00.000Z"),
+      latestRunCompletedAt: DateTime.makeUnsafe("2030-01-01T00:06:00.000Z"),
+    };
+    expect(seenPullRequestNews({ [key]: news }, () => shell(row, 5))).toEqual([key]);
+  });
+});
