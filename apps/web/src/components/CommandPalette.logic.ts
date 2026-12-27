@@ -247,6 +247,8 @@ export interface CommandPaletteItem {
   readonly shortcutCommand?: KeybindingCommand;
   /** For a command bound only inside a focused panel, the context its shortcut applies in. */
   readonly shortcutContext?: Partial<ShortcutMatchContext>;
+  /** The key of an action that is not a keybinding command. */
+  readonly shortcutLabel?: string;
   readonly secondary?: boolean;
 }
 

@@ -1,29 +1,60 @@
 import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/models";
+import { useAtomValue } from "@effect/atom-react";
+import type { ProjectIconColor } from "@t3tools/contracts/project";
+import { matchesKeybindingShortcut } from "@t3tools/shared/keybindings";
 import { msg, useGT, useMessages } from "gt-react";
 import { LayersIcon } from "lucide-react";
-import { useState } from "react";
+import { useState, type MouseEvent } from "react";
 
 import { cn } from "~/lib/utils";
-import { projectIconColorClassName } from "../../projectIconColors";
-import { SIDEBAR_PROFILES, type SidebarProfile } from "../../sidebarProfile";
+import { contextMenuSourceOf, openContextMenuFromKeyboard } from "../../contextMenuSource";
+import { useStableCallback } from "../../hooks/useStableCallback";
+import { isTerminalFocused } from "../../lib/terminalFocus";
+import { readLocalApi } from "../../localApi";
+import { PROJECT_ICON_COLORS, projectIconColorClassName } from "../../projectIconColors";
+import { appAtomRegistry } from "../../rpc/atomRegistry";
+import {
+  blockConfirmationShortcut,
+  hasCommandForKeyDown,
+  registerCommands,
+} from "../../shortcuts/dispatcher";
+import {
+  setSidebarProfileSelect,
+  SIDEBAR_PROFILES,
+  useSidebarProfileStore,
+  type SidebarProfile,
+} from "../../sidebarProfile";
+import { primaryServerKeybindingsAtom } from "../../state/server";
 import { useUiStateStore } from "../../uiStateStore";
 import { resolveSidebarThreadsDot } from "../Sidebar.logic";
 import { SharedTooltipTrigger } from "../ui/shared-tooltip";
 import { FOLDER_DOT_CLASS_NAME, FOLDER_DOT_LABEL } from "./SidebarProjectFolderHeader";
+import {
+  sidebarProfileShortcutLabel,
+  sidebarProfileShortcuts,
+  useSidebarProfileColors,
+} from "./sidebarProfileOptions";
+import { trackSidebarProfileSwipes } from "./sidebarProfileSwipe";
 
-const PROFILE_LABELS = {
+export const PROFILE_LABELS = {
   all: msg("All projects"),
   work: msg({ context: "sidebar profile, threads run by work accounts" })`Work`,
   personal: msg({ context: "sidebar profile, threads run by personal accounts" })`Personal`,
 } as const;
 
-const PROFILE_COLOR_CLASS_NAMES = {
-  all: "text-sidebar-foreground",
-  work: projectIconColorClassName("red"),
-  personal: projectIconColorClassName("orange"),
-} as const;
+const PROFILE_COLOR_CHOICES = PROJECT_ICON_COLORS.filter(({ value }) =>
+  ["red", "orange", "yellow", "green", "teal", "blue", "violet", "pink"].includes(value),
+);
 
 const PILL_MS = 1100;
+const SLIDE_MS = 160;
+
+const prefersStill = () => window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+
+function useSidebarProfileColor(profile: SidebarProfile): ProjectIconColor | null {
+  const [colors] = useSidebarProfileColors();
+  return profile === "all" ? null : colors[profile];
+}
 
 export function useSidebarProfileLabel(profile: SidebarProfile): string {
   return useMessages()(PROFILE_LABELS[profile]);
@@ -37,12 +68,13 @@ function ProfileAvatar({
   look: "resting" | "selected" | "pill";
 }) {
   const label = useSidebarProfileLabel(profile);
+  const color = useSidebarProfileColor(profile);
   return (
     <span
       aria-hidden
       className={cn(
         "grid size-6 place-items-center rounded-full text-xs font-semibold",
-        PROFILE_COLOR_CLASS_NAMES[profile],
+        color === null ? "text-sidebar-foreground" : projectIconColorClassName(color),
         (look !== "resting" || profile !== "all") && "bg-current/15",
         look === "selected" && "ring-2 ring-current ring-inset",
       )}
@@ -67,8 +99,50 @@ export function SidebarProfileSwitcher(props: {
       props.threads.filter((thread) => profile === "all" || props.profileOf(thread) === profile),
       localLastVisitedAtById,
     );
+  const onKeyDown = useStableCallback((event: KeyboardEvent) => {
+    // Windows types special characters with Alt and the number pad.
+    if (event.code.startsWith("Numpad")) return false;
+    const picked = sidebarProfileShortcuts(appAtomRegistry.get(primaryServerKeybindingsAtom)).find(
+      ({ shortcut }) => matchesKeybindingShortcut(event, shortcut, navigator.platform),
+    );
+    // A project's own script can have the key too.
+    if (!picked || isTerminalFocused() || hasCommandForKeyDown(event)) return false;
+    if (blockConfirmationShortcut(event)) return true;
+    event.preventDefault();
+    props.onSelect(picked.profile);
+    return true;
+  });
+  const onSwipe = useStableCallback((direction: 1 | -1) => {
+    // A quick second swipe can come before the first one has rendered.
+    const { profile } = useSidebarProfileStore.getState();
+    const next = SIDEBAR_PROFILES[SIDEBAR_PROFILES.indexOf(profile) + direction];
+    if (next === undefined) return;
+    props.onSelect(next);
+    if (prefersStill()) return;
+    document.querySelector('[data-app-sidebar] [data-sidebar="content"]')?.animate(
+      [
+        { opacity: 0.4, transform: `translateX(${direction * 24}px)` },
+        { opacity: 1, transform: "none" },
+      ],
+      { duration: SLIDE_MS, easing: "ease-out" },
+    );
+  });
+  const onSelect = useStableCallback(props.onSelect);
+  const [connect] = useState(() => (group: HTMLElement | null) => {
+    const sidebar = group?.closest<HTMLElement>("[data-app-sidebar]");
+    if (!sidebar) return;
+    const disposers = [
+      registerCommands({}, { onKeyDown }),
+      trackSidebarProfileSwipes(sidebar, onSwipe),
+      setSidebarProfileSelect(onSelect),
+    ];
+    return () => {
+      for (const dispose of disposers) dispose();
+    };
+  });
   return (
-    <div role="group" aria-label={gt`Profiles`} className="-mb-1 flex">
+    <div ref={connect} role="group" aria-label={gt`Profiles`} className="-mb-1 flex">
+      <SidebarTint color={useSidebarProfileColor(props.selected)} />
       {SIDEBAR_PROFILES.map((profile) => (
         <ProfileButton
           key={profile}
@@ -82,6 +156,69 @@ export function SidebarProfileSwitcher(props: {
   );
 }
 
+// Muted text gives up some of its contrast to the tint, so it moves toward the full text color.
+const MUTED_ON_TINT = "color-mix(in srgb, var(--contrast-sidebar-foreground) 15%, var(--untinted))";
+const TINTED_PROPERTIES = [
+  ["--sidebar", "color-mix(in srgb, var(--profile-color) 8%, var(--untinted))"],
+  ["--contrast-sidebar-muted-foreground", MUTED_ON_TINT],
+  ["--contrast-muted-foreground", MUTED_ON_TINT],
+] as const;
+
+/** Mixes the profile's color into the sidebar's surface, so whatever is drawn from it follows. */
+function SidebarTint({ color }: { color: ProjectIconColor | null }) {
+  if (color === null) return null;
+  return (
+    <span
+      hidden
+      ref={(node) => {
+        const surface = node?.closest<HTMLElement>('[data-sidebar="sidebar"]');
+        const parent = surface?.parentElement;
+        if (!surface || !parent) return;
+        // In a narrow window's sheet, a div inside the surface declares the sidebar's palette again.
+        const palette = surface.querySelector<HTMLElement>("[data-app-sidebar]");
+        const tinted = palette ? [surface, palette] : [surface];
+        for (const { style } of tinted) {
+          style.setProperty("--profile-color", `var(--color-${color}-500)`);
+          style.setProperty("--sidebar-stage-fade", "var(--sidebar)");
+        }
+        for (const [property, value] of TINTED_PROPERTIES) {
+          // A property cannot mix itself, so the parent hands the untinted value down.
+          const untinted = `${property}-untinted`;
+          parent.style.setProperty(untinted, `var(${property})`);
+          for (const { style } of tinted) {
+            style.setProperty(property, value.replace("--untinted", untinted));
+          }
+        }
+        return () => {
+          for (const { style } of tinted) {
+            style.removeProperty("--profile-color");
+            style.removeProperty("--sidebar-stage-fade");
+            for (const [property] of TINTED_PROPERTIES) style.removeProperty(property);
+          }
+          for (const [property] of TINTED_PROPERTIES) {
+            parent.style.removeProperty(`${property}-untinted`);
+          }
+        };
+      }}
+    />
+  );
+}
+
+/** A colored dot for menus, which the desktop app draws itself and which only take a PNG. */
+function colorSwatch(color: ProjectIconColor): string {
+  const canvas = document.createElement("canvas");
+  canvas.width = 32;
+  canvas.height = 32;
+  const context = canvas.getContext("2d");
+  if (context === null) return "";
+  context.fillStyle = getComputedStyle(document.documentElement).getPropertyValue(
+    `--color-${color}-500`,
+  );
+  context.arc(16, 16, 11, 0, 2 * Math.PI);
+  context.fill();
+  return canvas.toDataURL("image/png");
+}
+
 function ProfileButton(props: {
   profile: SidebarProfile;
   selected: boolean;
@@ -89,16 +226,51 @@ function ProfileButton(props: {
   onSelect: (profile: SidebarProfile) => void;
 }) {
   const m = useMessages();
+  const gt = useGT();
   const label = useSidebarProfileLabel(props.profile);
+  const shortcut = sidebarProfileShortcutLabel(
+    useAtomValue(primaryServerKeybindingsAtom),
+    props.profile,
+  );
+  const [colors, setColors] = useSidebarProfileColors();
+  const pickColor = async (event: MouseEvent<HTMLElement>) => {
+    const { profile } = props;
+    if (profile === "all") return;
+    event.preventDefault();
+    const current = colors[profile];
+    const picked = await readLocalApi()?.contextMenu.show(
+      [
+        ...PROFILE_COLOR_CHOICES.map((choice) => ({
+          id: choice.value,
+          label: m(choice.label),
+          ...(choice.value === current
+            ? { checked: true }
+            : { iconImage: colorSwatch(choice.value) }),
+        })),
+        {
+          id: "none" as const,
+          label: gt`No color`,
+          separatorBefore: true,
+          ...(current === null ? { checked: true } : {}),
+        },
+      ],
+      { x: event.clientX, y: event.clientY },
+      contextMenuSourceOf(event),
+    );
+    if (!picked) return;
+    setColors((latest) => ({ ...latest, [profile]: picked === "none" ? null : picked }));
+  };
   return (
     <SharedTooltipTrigger
-      label={label}
+      label={shortcut ? gt`${{ label }} (${{ shortcut }})` : label}
       render={
         <button
           type="button"
           aria-pressed={props.selected}
           aria-label={props.dot ? `${label}${m(FOLDER_DOT_LABEL[props.dot])}` : label}
           onClick={() => props.onSelect(props.profile)}
+          onContextMenu={(event) => void pickColor(event)}
+          onKeyDown={openContextMenuFromKeyboard}
           className="relative grid size-8 cursor-pointer place-items-center rounded-(--control-radius) outline-none hover:bg-sidebar-row-hover focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
         />
       }
@@ -132,9 +304,8 @@ export function SidebarProfilePill({ profile }: { profile: SidebarProfile }) {
           key={profile}
           ref={(node) => {
             if (node === null) return;
-            const still = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
             const animation = node.animate(
-              still
+              prefersStill()
                 ? [{ opacity: 1 }, { opacity: 1 }]
                 : [
                     { opacity: 0, transform: "scale(0.95)" },

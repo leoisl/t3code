@@ -115,6 +115,20 @@ async function main() {
     "profiles list their own threads",
     inWork[0] && !inWork[1] && !inPersonal[0] && inPersonal[1],
   );
+  const surface = () =>
+    page
+      .locator('[data-app-sidebar] [data-sidebar="sidebar"]')
+      .evaluate((element) => getComputedStyle(element).backgroundColor);
+  const colors = [];
+  for (const digit of [1, 2, 3]) {
+    await page.keyboard.press(`Alt+${digit}`);
+    await pause(400);
+    colors.push(await surface());
+  }
+  report(
+    "the keys switch the profile, and each has its color",
+    new Set(colors).size === 3 && (await label(personal)) && !(await label(work)),
+  );
   await page.keyboard.press("Control+Shift+o");
   await pause(800);
   await page
