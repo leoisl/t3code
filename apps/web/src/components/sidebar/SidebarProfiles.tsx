@@ -28,8 +28,9 @@ import {
 } from "../../sidebarProfile";
 import { primaryServerKeybindingsAtom } from "../../state/server";
 import { useUiStateStore } from "../../uiStateStore";
-import { resolveSidebarThreadsDot } from "../Sidebar.logic";
+import { resolveSidebarFolderDot, resolveThreadLastVisitedAt } from "../Sidebar.logic";
 import { SharedTooltipTrigger } from "../ui/shared-tooltip";
+import { threadKeyOf } from "~/lib/threadKey";
 import { FOLDER_DOT_CLASS_NAME, FOLDER_DOT_LABEL } from "./SidebarProjectFolderHeader";
 import {
   sidebarProfileShortcutLabel,
@@ -103,9 +104,16 @@ export function SidebarProfileSwitcher(props: {
     delegatedUnderParent,
   }).filter((thread) => thread.settledOverride !== "settled" && !effectiveSnoozed(thread, { now }));
   const dotOf = (profile: SidebarProfile) =>
-    resolveSidebarThreadsDot(
-      threadsInPlay.filter((thread) => profile === "all" || props.profileOf(thread) === profile),
-      localLastVisitedAtById,
+    resolveSidebarFolderDot(
+      threadsInPlay
+        .filter((thread) => profile === "all" || props.profileOf(thread) === profile)
+        .map((thread) => ({
+          ...thread,
+          lastVisitedAt: resolveThreadLastVisitedAt(
+            thread.lastVisitedAt,
+            localLastVisitedAtById[threadKeyOf(thread)],
+          ),
+        })),
     );
   const onKeyDown = useStableCallback((event: KeyboardEvent) => {
     // Windows types special characters with Alt and the number pad.
@@ -230,7 +238,7 @@ function colorSwatch(color: ProjectIconColor): string {
 function ProfileButton(props: {
   profile: SidebarProfile;
   selected: boolean;
-  dot: ReturnType<typeof resolveSidebarThreadsDot>;
+  dot: ReturnType<typeof resolveSidebarFolderDot>;
   onSelect: (profile: SidebarProfile) => void;
 }) {
   const m = useMessages();
