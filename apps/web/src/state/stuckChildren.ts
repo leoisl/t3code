@@ -14,8 +14,8 @@ import { readLocalStorageValue, subscribeLocalStorageKey } from "../hooks/useLoc
 import { BETWEEN_TURNS_MS, childHandoffAtom, type ParentCharge } from "./childHandoff";
 import type { AnswerReader } from "./plainQuestions";
 import { findStuckTurn, tellParent } from "./stuckChildrenActions";
+import { createStuckChildrenClock } from "./stuckChildrenClock";
 import {
-  caseKey,
   childrenToTell,
   isUnread,
   type Knowledge,
@@ -48,9 +48,6 @@ const WAIT_KEY = "t3code:stuck-children-wait:v1";
 
 /** The user comes first: the time to answer or repair a child before its parent is told. */
 const TELL_AFTER_MS = 2 * 60_000;
-const RETRY_MS = 5_000;
-/** A parent that could not be told in this many tries while connected won't be. The user is. */
-const MAX_TRIES = 12;
 const EVALUATE_DELAY_MS = 250;
 /** More than others may start at once, so that the news of children is not last in line. */
 const MAX_READS = 7;
@@ -137,26 +134,13 @@ export function startStuckChildren(registry: AtomRegistry.AtomRegistry, input: I
     }
   };
 
-  /** By child: its case, and since when it is seen here. */
-  const seen = new Map<string, { readonly caseId: string; readonly at: number }>();
-  const noteSeen = (known: Knowledge, family: ThreadFamily) => {
-    const cases = new Map(stuckIn(known, family).map((entry) => [entry.key, entry.case.id]));
-    for (const { ref, isKnown } of family.children) {
-      const key = scopedThreadKey(ref);
-      const caseId = cases.get(key);
-      // While its machine is away, nobody can say that it is over.
-      if (!isKnown || seen.get(key)?.caseId === caseId) continue;
-      if (caseId === undefined) seen.delete(key);
-      else seen.set(key, { caseId, at: Date.now() });
-    }
-  };
   const running = new Set<string>();
-  /** By parent: how often it was tried to tell it about the same children in one sleep. */
-  const tries = new Map<string, { about: string; count: number; nextAt: number }>();
+  const clock = createStuckChildrenClock(tellAfter);
   /** Tells a parent about its stuck children when it is time. Returns when to look again. */
   const tellWhenDue = (known: Knowledge, parentKey: string, family: ThreadFamily): number => {
     const parent = family.parent!;
     const stuck = stuckIn(known, family);
+    clock.see(family, stuck);
     if (stuck.length === 0 || !isLive(parent.environmentId)) return Number.POSITIVE_INFINITY;
     const open = withoutHandled(known, stuck);
     // The user has it now, and a parent that sleeps again later is not told as well.
@@ -164,19 +148,12 @@ export function startStuckChildren(registry: AtomRegistry.AtomRegistry, input: I
       handOver(open.filter((entry) => entry.case.kind !== "text"));
     if (!known.isOn || open.length === 0 || !sleepsForChildren(parent) || running.has(parentKey))
       return Number.POSITIVE_INFINITY;
-    const now = Date.now();
-    const about = [parent.snoozedAt, ...open.map(caseKey)].join();
-    const last = tries.get(parentKey);
-    const { count, nextAt } = last?.about === about ? last : { count: 0, nextAt: 0 };
-    if (count >= MAX_TRIES) {
-      handOver(open);
-      return Number.POSITIVE_INFINITY;
-    }
-    const firstSeenAt = Math.min(...open.map((entry) => seen.get(entry.key)?.at ?? now));
-    const due = Math.max(firstSeenAt + tellAfter, nextAt);
-    if (due > now) return due;
+    const sleep = parent.snoozedAt ?? "";
+    const due = clock.dueAt(parentKey, sleep, open);
+    if (due === null) handOver(open);
+    if (due === null || due > Date.now()) return due ?? Number.POSITIVE_INFINITY;
     running.add(parentKey);
-    tries.set(parentKey, { about, count: count + 1, nextAt: now + RETRY_MS });
+    clock.noteTry(parentKey, sleep, open);
     void tellParent(tools, parentKey, () => {
       noteNewMachines();
       return childrenToTell(look(), parentKey, canAct);
@@ -223,7 +200,6 @@ export function startStuckChildren(registry: AtomRegistry.AtomRegistry, input: I
       if (!running.has(parentKey) && isLive(parent.environmentId)) void findTurn(parentKey, parent);
       const known = look();
       readAnswers(known, parentKey, family);
-      noteSeen(known, family);
       next = Math.min(next, tellWhenDue(known, parentKey, family));
     }
     clearTimeout(wakeUp);
