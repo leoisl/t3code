@@ -233,6 +233,10 @@ export function stuckMessageText(
     "",
     ...lines,
     "",
-    "Solve this with your T3 Code thread tools: read the thread, then send it a message, or answer its question card with t3_pending_request. If only the user can decide, ask them in one sentence, and don't guess or try the same thing again and again. Then end your turn. You are told when all threads you started are done.",
+    `Solve this with your T3 Code thread tools: read the thread, then send it a message, or answer its question card with t3_pending_request.${
+      reports.some(({ kind }) => kind === "text")
+        ? " If a question only offers more work, you can say no, or settle the thread when its work is done."
+        : ""
+    } If only the user can decide, ask them in one sentence, and don't guess or try the same thing again and again. Then end your turn. You are told when all threads you started are done.`,
   ].join("\n");
 }
