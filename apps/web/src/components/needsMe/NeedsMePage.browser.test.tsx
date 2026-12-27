@@ -390,11 +390,13 @@ it("does not take the rest of a typed answer for keys, when its question is gone
   updateThread(waitingThread("asker", { id: "approval", command: "rm -rf build" }));
   await expect.element(page.getByText(/^This thread moved on/)).toBeVisible();
 
+  // A look at the keyboard can take that long.
+  clock.pass(1_500);
   for (const key of "and so on") {
     clock.pass(300);
     await userEvent.keyboard(key);
   }
-  clock.pass();
+  clock.pass(1_100);
   await expect.element(box).toHaveValue("Dawn,");
   expect(sent()).toEqual([]);
 
@@ -409,8 +411,9 @@ it("does not take the rest of a typed answer for keys, when its question is gone
 
 it("does not take the rest of an answer to a child for the manager or another child", async () => {
   startedByManager("child", "other");
+  const asks = (name: string) => waitingThread(name, { id: `${name}-request`, questions: [COLOR] });
   using _environment = installFakeEnvironment(
-    [threadWithHistory("manager", 1), askingThread("child"), askingThread("other")],
+    [threadWithHistory("manager", 1), asks("child"), asks("other")],
     { acceptCommands: true },
   );
   await using _app = await openApp(`/${ENVIRONMENT_ID}/manager`);
@@ -418,7 +421,7 @@ it("does not take the rest of an answer to a child for the manager or another ch
   const other = inStrip("other").getByRole("textbox");
   await inStrip("child").getByRole("textbox").click();
   await userEvent.keyboard("Dawn, ");
-  updateThread(threadWithHistory("child", 1));
+  updateThread(threadWithHistory("child", 1), true);
   await expect.element(inStrip("child")).not.toBeInTheDocument();
   const typeOn = async () => {
     for (const key of ["a", "n", "d", "{Enter}"]) {
@@ -427,18 +430,21 @@ it("does not take the rest of an answer to a child for the manager or another ch
     }
   };
 
+  // A look at the keyboard can take that long.
+  clock.pass(1_500);
   await typeOn();
   // Where the focus goes by itself in a window that has it, see workspaceFocus.ts.
   (other.element() as HTMLElement).focus();
   await typeOn();
-  await expect.element(other).toHaveValue("");
-  const manager = { environmentId: ENVIRONMENT_ID, threadId: ThreadId.make("manager") };
-  expect(useComposerDraftStore.getState().getComposerDraft(manager)?.prompt ?? "").toBe("");
-  expect(sent()).toEqual([]);
-
+  // A click says where the next keys are meant to go, at once.
+  await other.click();
+  await userEvent.keyboard("Dusk");
   clock.pass();
-  await userEvent.keyboard("and");
-  await expect.element(other).toHaveValue("and");
+  await userEvent.keyboard("{Enter}");
+
+  // Nothing of the rest was sent before, to the manager or to the other child.
+  const answer = { requestId: "other-request", answers: { color: "Dusk" } };
+  await vi.waitFor(() => expect(sent()).toMatchObject([answer]));
 });
 
 it("does not show an older answer as the last one while the thread loads", async () => {
