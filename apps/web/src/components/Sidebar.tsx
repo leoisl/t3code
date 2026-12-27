@@ -13,7 +13,7 @@ import {
   moveThreadContextDrag as moveThreadContextDragGhost,
 } from "./chat/threadContextDrag";
 import { discardComposerDraft } from "../lib/discardComposerDraft";
-import { requestCustomSnooze, type SnoozeChoice } from "./customSnoozeDialogStore";
+import { requestCustomSnooze } from "./customSnoozeDialogStore";
 import { useAtomValue } from "@effect/atom-react";
 import * as Option from "effect/Option";
 import * as Atom from "effect/reactivity/Atom";
@@ -51,16 +51,9 @@ import {
   searchThreadList,
   THREAD_LIST_SETTLED_INITIAL_COUNT,
   THREAD_LIST_SETTLED_PAGE_COUNT,
-  filterVisibleThreadListThreads,
 } from "@t3tools/client-runtime/state/thread-list";
+import { activeSortKeys, sortSettledThreads } from "@t3tools/client-runtime/state/thread-sort";
 import {
-  activeSortKeys,
-  sortActiveThreadsByOrderKey,
-  sortPinnedThreadsByOrderKey,
-  sortSettledThreads,
-} from "@t3tools/client-runtime/state/thread-sort";
-import {
-  adjacentGroupMembers,
   pinnedThreadsByGroup,
   threadGroupDestinations,
   threadGroupPinTargets,
@@ -75,11 +68,7 @@ import {
   type ShownOrder,
 } from "@t3tools/client-runtime/state/thread-search";
 import { foldSearchQuery, rankMessageMatches } from "@t3tools/shared/paletteSearch";
-import {
-  closeSidebarThreadFinds,
-  findForMessageMatch,
-  openThreadFindOnQuery,
-} from "./chat/threadFindStore";
+import { findForMessageMatch, openThreadFindOnQuery } from "./chat/threadFindStore";
 import {
   threadRuntimeCanArchive,
   type EnvironmentThreadShell,
@@ -161,7 +150,6 @@ import { isCommandPaletteOpen, openCommandPalette } from "../commandPaletteBus";
 import { registerAdvanceToNextThread } from "../advanceToNextThread";
 import { registerSettleAndAdvance, registerSnoozeAndAdvance } from "../settleAndAdvance";
 import { resolveThreadActionProjectRef, startNewThreadFromContext } from "../lib/chatThreadActions";
-import { showDraftInProfile } from "../lib/draftFollowsProfile";
 import { readNewThreadProjectRef } from "../lib/newThreadProject";
 import { useClientSettings } from "../hooks/useSettings";
 import { useCopyToClipboard } from "../hooks/useCopyToClipboard";
@@ -186,7 +174,6 @@ import { environmentPresentations } from "../state/presentation";
 import { primaryServerKeybindingsAtom } from "../state/server";
 import { environmentProjects, projectIconFallbacksByKeyAtom } from "../state/projects";
 import { threadEnvironment } from "../state/threads";
-import { setThreadMuted, threadMutedAtom } from "../state/threadMute";
 import { useOlderSettledShelf, useOlderSettledShelfGrowth } from "../state/olderSettledShelf";
 import { useThreadSearch } from "../state/queries";
 import { threadTriagePermitted, useOrchestrationCommand } from "../state/use-orchestration-command";
@@ -220,7 +207,6 @@ import {
 } from "./threadActionMenu.logic";
 import { closeThreadPopout, isThreadPoppedOut, threadPopoutsSupported } from "../threadPopoutStore";
 import { popOutThread } from "../threadPopoutActions";
-import { besideContextMenu, openBeside } from "../lib/openBeside";
 import {
   applySidebarThreadDrop,
   groupSidebarThreadsByProject,
@@ -258,19 +244,10 @@ import {
 import { SidebarPointerSensor } from "./Sidebar.pointer";
 import { createSidebarListMotion } from "./Sidebar.motion";
 import { createSidebarShiftGuard } from "./Sidebar.shiftGuard";
-import { pickSnoozePreset, resolveSnoozePresets } from "./Sidebar.snooze";
-import { pullRequestSnoozePresets } from "./pullRequestSnooze";
+import { pickSnoozePreset, resolveSnoozePresets, type SnoozePreset } from "./Sidebar.snooze";
 import { deriveProviderEntriesByEnvironment } from "../providerInstances";
 import { useStableCallback } from "../hooks/useStableCallback";
 import {
-  resolveSidebarProfile,
-  resolveThreadSidebarProfile,
-  useSidebarProfileStore,
-  type SidebarProfile,
-} from "../sidebarProfile";
-import {
-  releaseSidebarRouteProfile,
-  resolveSidebarRouteProfile,
   resolveSidebarRouteReveal,
   type SidebarRouteReveal,
   useActiveRowReveal,
@@ -296,27 +273,11 @@ import {
   useSidebarOutlines,
 } from "./sidebar/SidebarThreadGroup";
 import { SidebarChromeFooter, SidebarChromeHeader } from "./sidebar/SidebarChrome";
-import {
-  FoldedThreadsStatus,
-  keepSleepingParentsListed,
-  showsChildrenWait,
-  ThreadChildCount,
-  ThreadFoldButton,
-  useSidebarThreadTree,
-  useTreesWithoutHeading,
-} from "./sidebar/SidebarThreadTree";
-import { CHILDREN_SNOOZE_UNTIL } from "@t3tools/client-runtime/state/thread-tree";
 import { isSidebarUtilityPage } from "./sidebar/mainAppLocation";
 import { onNavigationBlocked } from "../lib/navigationBlockers";
 import { restoreFocusOnThreadReenter } from "../lib/terminalFocus";
-import { SidebarNeedsMeRow } from "./sidebar/SidebarNeedsMeRow";
 import { SidebarThreadHeader } from "./sidebar/SidebarThreadHeader";
 import { SidebarProjectScopeMenu } from "./sidebar/SidebarProjectScopeMenu";
-import {
-  SidebarProfilePill,
-  SidebarProfileSwitcher,
-  useSidebarProfileLabel,
-} from "./sidebar/SidebarProfiles";
 import {
   composerDraftHasUserContent,
   DraftId,
@@ -352,6 +313,41 @@ import {
   SidebarSectionHeader,
   SidebarSectionPlaceholder,
 } from "./sidebar/SidebarListMarkers";
+import { CHILDREN_SNOOZE_UNTIL } from "@t3tools/client-runtime/state/thread-tree";
+import { adjacentGroupMembers } from "@t3tools/client-runtime/state/thread-groups";
+import { filterVisibleThreadListThreads } from "@t3tools/client-runtime/state/thread-list";
+import {
+  sortActiveThreadsByOrderKey,
+  sortPinnedThreadsByOrderKey,
+} from "@t3tools/client-runtime/state/thread-sort";
+import { showDraftInProfile } from "../lib/draftFollowsProfile";
+import { besideContextMenu, openBeside } from "../lib/openBeside";
+import {
+  resolveSidebarProfile,
+  resolveThreadSidebarProfile,
+  useSidebarProfileStore,
+  type SidebarProfile,
+} from "../sidebarProfile";
+import { setThreadMuted, threadMutedAtom } from "../state/threadMute";
+import { closeSidebarThreadFinds } from "./chat/threadFindStore";
+import type { SnoozeChoice } from "./customSnoozeDialogStore";
+import { pullRequestSnoozePresets } from "./pullRequestSnooze";
+import { releaseSidebarRouteProfile, resolveSidebarRouteProfile } from "./sidebar/routeReveal";
+import { SidebarNeedsMeRow } from "./sidebar/SidebarNeedsMeRow";
+import {
+  SidebarProfilePill,
+  SidebarProfileSwitcher,
+  useSidebarProfileLabel,
+} from "./sidebar/SidebarProfiles";
+import {
+  FoldedThreadsStatus,
+  keepSleepingParentsListed,
+  showsChildrenWait,
+  ThreadChildCount,
+  ThreadFoldButton,
+  useSidebarThreadTree,
+  useTreesWithoutHeading,
+} from "./sidebar/SidebarThreadTree";
 
 declare module "@tanstack/react-router" {
   interface HistoryState {
@@ -3351,7 +3347,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
   const attemptSnooze = useStableCallback(
     (
       threadRef: ScopedThreadRef,
-      preset: SnoozeChoice,
+      preset: Pick<SnoozePreset, "snoozedUntil">,
       opts: { coSnoozingKeys?: ReadonlySet<string> } = {},
     ) => {
       void (async () => {
@@ -3374,7 +3370,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
 
   const snoozeThreads = async (
     selectedThreads: readonly EnvironmentThreadShell[],
-    preset: SnoozeChoice,
+    preset: Pick<SnoozePreset, "snoozedUntil">,
   ) => {
     if (!checkThreadOperations(selectedThreads, true, messages)) return;
     const coSnoozingKeys = new Set(selectedThreads.map(threadShellKey));
