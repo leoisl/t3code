@@ -25,6 +25,7 @@ import { useAttachmentUploadStore } from "../../lib/attachmentUploadQueue";
 import { questionAttachmentDraftId } from "../../questionAttachments";
 import { appAtomRegistry } from "../../rpc/atomRegistry";
 import { environmentSession } from "../../state/session";
+import { environmentThreadShells } from "../../state/threads";
 // Loaded with their routes otherwise, which could take longer than a test may.
 import "../ChatView";
 import "./NeedsMePage";
@@ -483,6 +484,30 @@ it("sends a reply under the same id after a lost answer and a reload, and anothe
   const [first, again, other] = sent().map(({ commandId }) => commandId);
   expect(again).toBe(first);
   expect(other).not.toBe(first);
+});
+
+it("sends no reply once its thread moved on, also before the card says so", async () => {
+  const row = { latestRunCompletedAt: DateTime.makeUnsafe("2026-03-18T08:00:00.000Z") };
+  using _environment = installFakeEnvironment([{ ...threadWithHistory("replier", 1), row }], {
+    acceptCommands: true,
+  });
+  await using _app = await openApp("/needs-me");
+  using clock = pauseClock();
+  await page.getByRole("textbox", { name: "Reply" }).fill("Yes, do it");
+  clock.pass();
+  const send = page.getByRole("button", { name: "Send" }).element() as HTMLElement;
+  // The first to hear of a change, so that nothing on screen has changed yet.
+  const stop = appAtomRegistry.subscribe(
+    environmentThreadShells.threadShellAtom({
+      environmentId: ENVIRONMENT_ID,
+      threadId: ThreadId.make("replier"),
+    }),
+    () => send.click(),
+  );
+  updateThread(waitingThread("replier", { id: "question", questions: [COLOR] }));
+  await expect.element(page.getByText(/^This thread moved on/)).toBeVisible();
+  stop();
+  expect(sent()).toEqual([]);
 });
 
 it("does not take the rest of an answer to a child for the manager or another child", async () => {

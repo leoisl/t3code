@@ -24,6 +24,31 @@ const finished = (id: string) => {
   return fields as EnvironmentThreadShell;
 };
 
+/** A window whose server gives `answer` for every thread, and what it asked for. */
+function openWindow(
+  threads: ReadonlyArray<EnvironmentThreadShell>,
+  answer: Effect.Effect<string, string>,
+  maxStored?: number,
+) {
+  const registry = AtomRegistry.make({
+    initialValues: [
+      [liveShellEnvironmentIdsAtom, new Set([environmentId])],
+      [environmentThreadShells.quietThreadShellsAtom, threads],
+    ],
+  });
+  const read: Array<string> = [];
+  const command = {
+    label: "read",
+    run: (_: unknown, { input }: { readonly input: { readonly threadId: ThreadId } }) =>
+      Effect.suspend(() => {
+        read.push(input.threadId);
+        return answer;
+      }),
+  };
+  const reader = createAnswerReader(registry, { read: command as never }, maxStored);
+  return { read, reader, stop: startPlainQuestions(registry, reader) };
+}
+
 beforeEach(() => {
   vi.useFakeTimers();
   const localStorage = createMemoryStorage();
@@ -47,23 +72,7 @@ it.each([
         throw new Error("Full");
       });
     const threads = Array.from({ length: 12 }, (_, index) => finished(`thread-${index}`));
-    const registry = AtomRegistry.make({
-      initialValues: [
-        [liveShellEnvironmentIdsAtom, new Set([environmentId])],
-        [environmentThreadShells.quietThreadShellsAtom, threads],
-      ],
-    });
-    const read: Array<string> = [];
-    const command = {
-      label: "read",
-      run: (_: unknown, { input }: { readonly input: { readonly threadId: ThreadId } }) =>
-        Effect.sync(() => {
-          read.push(input.threadId);
-          return "Shall I go on?";
-        }),
-    };
-    const reader = createAnswerReader(registry, { read: command as never }, 3);
-    const stop = startPlainQuestions(registry, reader);
+    const { read, reader, stop } = openWindow(threads, Effect.succeed("Shall I go on?"), 3);
     await vi.advanceTimersByTimeAsync(5_000);
     // Another window, which can still write, stores a shorter list.
     window.dispatchEvent(Object.assign(new Event("storage"), { key: "t3code:plain-questions:v1" }));
@@ -73,3 +82,13 @@ it.each([
     expect(threads.every(({ id }) => reader.asks(`local:${id}`, `${id}-run`))).toBe(true);
   },
 );
+
+it("tries an answer that can't be read three times, with a pause after each", async () => {
+  const { read, reader, stop } = openWindow([finished("thread")], Effect.fail("Broken"));
+  await vi.advanceTimersByTimeAsync(20_000);
+  expect(read).toHaveLength(1);
+  await vi.advanceTimersByTimeAsync(10 * 60_000);
+  stop();
+  expect(read).toHaveLength(3);
+  expect(reader.asks("local:thread", "thread-run")).toBe(false);
+});

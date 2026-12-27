@@ -19,7 +19,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test"
 
 import { createMemoryStorage } from "../lib/storage";
 import { startThreadTree } from "./startThreadTree";
-import { createThreadFamiliesAtom } from "./threadTree";
+import { createThreadFamiliesAtom, forgetThreadTreeEnvironment } from "./threadTree";
 
 type Row = Partial<OrchestrationV2ThreadShell>;
 type Failure = EnvironmentRpcUnavailableError | OrchestrationV2DispatchCommandError;
@@ -102,13 +102,13 @@ function openWindow(
         return thread ? ({ ...thread, launchedFrom } as unknown as OrchestrationV2AppThread) : null;
       }),
   };
+  const catalogOf = (...ids: ReadonlyArray<EnvironmentId>) => ({
+    isReady: true,
+    entries: new Map(ids.map((id) => [id, { enabled: true } as never] as const)),
+  });
+  const catalogAtom = Atom.make(catalogOf(environmentId, ...offline));
   const dependencies = {
-    catalogAtom: Atom.make({
-      isReady: true,
-      entries: new Map(
-        [environmentId, ...offline].map((id) => [id, { enabled: true } as never] as const),
-      ),
-    }),
+    catalogAtom,
     shellStateAtom: (id: EnvironmentId) =>
       id === environmentId ? shellAtom : Atom.make(EMPTY_SHELL_STATE),
   };
@@ -133,6 +133,10 @@ function openWindow(
     show: (...rows: Array<OrchestrationV2ThreadShell>) => {
       server = rows;
       registry.set(shellAtom, shellOf(rows));
+    },
+    removeMachine: (id: EnvironmentId) => {
+      registry.set(catalogAtom, catalogOf(environmentId));
+      forgetThreadTreeEnvironment(id);
     },
     [Symbol.dispose]: () => {
       stop();
@@ -335,7 +339,7 @@ describe("startThreadTree", () => {
     expect(window.sent).toContain(continued);
   });
 
-  it("waits on for a child that moved to another machine", async () => {
+  it("waits on for a child that moved to another machine, until the user removes that", async () => {
     const away = EnvironmentId.make("away");
     using window = openWindow([parent({})], [away]);
     await vi.advanceTimersByTimeAsync(1_000);
@@ -352,6 +356,10 @@ describe("startThreadTree", () => {
     window.show(parent({ latestRunId: "two" as never }), moved);
     await vi.advanceTimersByTimeAsync(60_000);
     expect(window.sent).toEqual(["sleep"]);
+    window.show(parent(), moved);
+    window.removeMachine(away);
+    await vi.advanceTimersByTimeAsync(7_000);
+    expect(window.sent[1]).toMatch(/^wake/);
   });
 
   it("wakes a thread without children that the server put to sleep with its group", async () => {
