@@ -11,6 +11,7 @@ import { filterVisibleThreadListThreads } from "@t3tools/client-runtime/state/th
 import { resolveThreadSidebarProfile, useSidebarProfileStore } from "../../sidebarProfile";
 import { useDelegatedUnderParent, useQuietThreadShells } from "../../state/entities";
 import { asksInText, readAnswersAtom } from "../../state/plainQuestions";
+import { pullRequestNewsAtom } from "../../state/pullRequestWaits";
 import { awaitedChildKeysAtom } from "../../state/threadTreeService";
 import { useUiStateStore } from "../../uiStateStore";
 import { sidebarProviderEntriesAtom } from "../Sidebar";
@@ -46,6 +47,7 @@ export function useNeedsMe({
 >): ReadonlyArray<NeedsMeEntry> {
   const answers = useAtomValue(readAnswersAtom);
   const awaitedChildren = useAtomValue(awaitedChildKeysAtom);
+  const pullRequestNews = useAtomValue(pullRequestNewsAtom);
   const now = new Date(useSnoozeWakeClock(threads)).toISOString();
   return sortNeedsMe(
     threads.flatMap((thread) => {
@@ -56,6 +58,7 @@ export function useNeedsMe({
         lastVisitedAt: lastVisitedAt(thread),
         asksInText: asksInText(thread, answers[key]),
         isAwaitedByParent: awaitedChildren.has(key),
+        pullRequestWokeAt: pullRequestNews[key]?.at ?? null,
         now,
       });
       return entry === null ? [] : [entry];

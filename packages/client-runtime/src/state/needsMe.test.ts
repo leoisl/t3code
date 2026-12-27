@@ -61,6 +61,7 @@ const resolve = (thread: EnvironmentThreadShell, facts: Partial<NeedsMeFacts> = 
     lastVisitedAt: at(10),
     asksInText: false,
     isAwaitedByParent: false,
+    pullRequestWokeAt: null,
     now: at(30),
     ...facts,
   });
@@ -75,6 +76,12 @@ describe("resolveNeedsMe", () => {
     ["read", shell("a"), seen, null],
     ["read, but asks in text", shell("a"), { ...seen, asksInText: true }, "asks"],
     ["read, but its parent waits", shell("a"), { ...seen, isAwaitedByParent: true }, "child"],
+    [
+      "read, but its pull request woke it",
+      shell("a"),
+      { ...seen, pullRequestWokeAt: at(28) },
+      "woke",
+    ],
     ["settled", shell("a", { settledOverride: "settled" }), { asksInText: true }, null],
     ["asleep", shell("a", { snoozedUntil: at(50), snoozedAt: at(21) }), {}, null],
     [

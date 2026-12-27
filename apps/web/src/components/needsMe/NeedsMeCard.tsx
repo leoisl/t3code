@@ -32,6 +32,7 @@ import {
 import { textDirection } from "../../textDirection";
 import { buildThreadRouteParams } from "../../threadRoutes";
 import ChatMarkdown from "../ChatMarkdown";
+import { usePullRequestNews } from "../pullRequestSnooze";
 import { RelativeTime } from "../RelativeTime";
 import { Button } from "../ui/button";
 import { Kbd } from "../ui/kbd";
@@ -117,6 +118,7 @@ export function NeedsMeCard({
   // A settled or sleeping thread cannot be blocked, and the server refuses both for one that is.
   const isBlocked = ["approval", "input", "action", "request"].includes(entry.kind);
   const canSleep = canSnooze(thread, { now: entry.since });
+  const pullRequestNews = usePullRequestNews(threadRef);
 
   /** Runs an action on the thread, and goes on to the next card once it is done. */
   const act = async (
@@ -249,7 +251,7 @@ export function NeedsMeCard({
     >
       <header className="flex flex-col gap-1.5 px-5 pt-4 pb-3 sm:px-6">
         <div className="flex items-center gap-2 text-xs text-muted-foreground">
-          <NeedsMeKindLabel kind={entry.kind} />
+          <NeedsMeKindLabel kind={entry.kind} wokeBecause={pullRequestNews?.label} />
           <span aria-hidden>{"·"}</span>
           <RelativeTime timestamp={entry.since} />
           <span data-moves className="ms-auto flex items-center gap-1 tabular-nums">

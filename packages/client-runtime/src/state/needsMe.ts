@@ -58,12 +58,14 @@ export interface NeedsMeFacts {
   readonly asksInText: boolean;
   /** The thread that started it sleeps until it is settled. */
   readonly isAwaitedByParent: boolean;
+  /** When a change of its pull request woke it, until the user opens it. */
+  readonly pullRequestWokeAt: string | null;
   readonly now: string;
 }
 
 function resolveKind(
   thread: EnvironmentThreadShell,
-  { lastVisitedAt, asksInText, isAwaitedByParent, now }: NeedsMeFacts,
+  { lastVisitedAt, asksInText, isAwaitedByParent, pullRequestWokeAt, now }: NeedsMeFacts,
 ): NeedsMeKind | null {
   if (thread.archivedAt !== null || thread.settledOverride === "settled") return null;
   if (effectiveSnoozed(thread, { now })) return null;
@@ -74,6 +76,7 @@ function resolveKind(
   // It goes on by itself when the limit resets.
   if (status === "limited") return thread.limitRecovery?.autoResume === true ? null : "limited";
   if (status !== "ready" || thread.latestRun === null) return null;
+  if (pullRequestWokeAt !== null) return "woke";
   if (thread.interactionMode === "plan" && thread.hasActionableProposedPlan) return "plan";
   if (asksInText) return "asks";
   if (hasUnseenCompletion({ ...thread, lastVisitedAt })) return "done";
@@ -104,7 +107,7 @@ export function resolveNeedsMe(
       ? DateTime.formatIso(request.createdAt)
       : (thread.pendingUserInputAt ?? run?.startedAt ?? thread.createdAt)
     : kind === "woke"
-      ? (threadWokeAt(thread, { now: facts.now }) ?? finishedAt)
+      ? (facts.pullRequestWokeAt ?? threadWokeAt(thread, { now: facts.now }) ?? finishedAt)
       : finishedAt;
   const signature = isBlocked
     ? `${kind}:${request?.id ?? since}`

@@ -15,7 +15,13 @@ const STATUS: Partial<Record<NeedsMeKind, ThreadListStatus>> = {
 };
 
 /** Why the thread needs the user, in the words and colors of its sidebar row. */
-export function NeedsMeKindLabel({ kind }: { kind: NeedsMeKind }) {
+export function NeedsMeKindLabel({
+  kind,
+  wokeBecause,
+}: {
+  kind: NeedsMeKind;
+  wokeBecause?: string | undefined;
+}) {
   const gt = useGT();
   const status = resolveThreadStatusPresentation(gt, {
     status: STATUS[kind] ?? "ready",
@@ -30,7 +36,7 @@ export function NeedsMeKindLabel({ kind }: { kind: NeedsMeKind }) {
       <TopStatusIcon icon={status.icon} />
       {kind === "plan"
         ? gt({ context: "thread status: a plan waits for the user's approval" })`Plan`
-        : status.label}
+        : ((kind === "woke" ? wokeBecause : undefined) ?? status.label)}
     </span>
   );
 }
