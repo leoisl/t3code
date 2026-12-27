@@ -416,7 +416,7 @@ export const PreviewAutomationTypeInput = Schema.Struct({
   Schema.makeFilter(
     (input) =>
       !SECRET_REF_PATTERN.test(input.text.trim()) ||
-      "`text` is a secretRef, not the secret's value. preview_act types `text` literally and cannot use a secretRef, so nothing was typed.",
+      "`text` is a secretRef, not the secret's value. preview_act types `text` literally and cannot use a secretRef, so nothing was typed. Ask the user to type the value into the page, not the chat.",
   ),
 );
 export type PreviewAutomationTypeInput = typeof PreviewAutomationTypeInput.Type;

@@ -564,7 +564,7 @@ it.effect("checks each preview_act action against that action's own input", () =
       expect(secretRef.content).toEqual([
         {
           type: "text",
-          text: "`text` is a secretRef, not the secret's value. preview_act types `text` literally and cannot use a secretRef, so nothing was typed.",
+          text: "`text` is a secretRef, not the secret's value. preview_act types `text` literally and cannot use a secretRef, so nothing was typed. Ask the user to type the value into the page, not the chat.",
         },
       ]);
       expect(inputs).toHaveLength(sent);
