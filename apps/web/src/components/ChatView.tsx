@@ -634,6 +634,7 @@ export default function ChatView(props: ChatViewProps) {
     embedded: parentPanel,
   } = props;
   const embedded = parentPanel !== undefined;
+  const besidePane = parentPanel?.beside === true;
   const view = useOwnerWindow();
   // A thread pop-out draws the whole workspace in its own window. It is pinned to its thread:
   // only the main window's chat follows the app's route and takes app-wide actions.
@@ -2082,7 +2083,8 @@ export default function ChatView(props: ChatViewProps) {
     remoteOpenMode: remoteOpenState.mode,
   });
   useOpenFavoriteEditorShortcut({
-    enabled: showOpenInPicker && !backgroundThread,
+    enabled: showOpenInPicker && (!backgroundThread || besidePane),
+    beside: besidePane,
     environmentId: openInEnvironmentId,
     keybindings,
     availableEditors,
@@ -3390,6 +3392,7 @@ export default function ChatView(props: ChatViewProps) {
   const findStepRef = useChatShortcuts({
     enabled: activeThreadId !== null && !backgroundThread,
     embedded,
+    beside: besidePane,
     composerElement: composerOverlayElement,
     keybindings,
     scriptKeybindings,
@@ -3501,7 +3504,7 @@ export default function ChatView(props: ChatViewProps) {
     copyActiveThreadReferenceStable,
   ]);
 
-  usePasteToFocusComposer(embedded ? null : activeThreadId, composerRef);
+  usePasteToFocusComposer(embedded && !besidePane ? null : activeThreadId, composerRef, besidePane);
   // A delegated task is a remote thread's subagent.
   const isSubagentThread =
     activeThread?.lineage.relationshipToParent === "subagent" || delegatedFrom !== null;
@@ -4337,7 +4340,7 @@ export default function ChatView(props: ChatViewProps) {
                     ? { onAskAssistantTextInSideChat: askInSideChatStable }
                     : {})}
                   onReplyToResponse={replyToResponseStable}
-                  {...(activeProject && !runsOutsideHostCheckout
+                  {...(activeProject && !runsOutsideHostCheckout && !besidePane
                     ? { onRunShellCommand: parentPanel?.runShellCommand ?? runShellCommandStable }
                     : {})}
                   isWorking={isWorking}

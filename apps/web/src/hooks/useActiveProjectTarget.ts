@@ -2,7 +2,8 @@ import { scopeThreadRef } from "@t3tools/client-runtime/environment";
 import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import type { ScopedThreadRef } from "@t3tools/contracts/environment";
 
-import { useProjects } from "~/state/entities";
+import { useFocusedBesideRef } from "~/lib/besideFocus";
+import { useProjects, useQuietThreadShell } from "~/state/entities";
 
 import { useHandleNewThread } from "./useHandleNewThread";
 
@@ -14,7 +15,8 @@ export interface ActiveProjectTarget {
 }
 
 export function useActiveProjectTarget(): ActiveProjectTarget | null {
-  const { activeDraftThread, activeThread } = useHandleNewThread();
+  const { activeDraftThread, activeThread: mainThread } = useHandleNewThread();
+  const activeThread = useQuietThreadShell(useFocusedBesideRef()) ?? mainThread;
   const projects = useProjects();
   const thread = activeThread ?? activeDraftThread;
   const threadId = activeThread?.id ?? activeDraftThread?.threadId;

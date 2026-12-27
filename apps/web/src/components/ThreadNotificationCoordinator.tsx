@@ -127,12 +127,12 @@ export function startThreadNotifications(
     const surface = selectActiveRightPanelSurface(byThreadKey, activeRef);
     return surface?.kind === "thread" ? surface.threadId : null;
   };
-  /** Whether the main window shows the thread: on its own route, or a side chat as the open panel tab. */
+  /** Whether the main window shows the thread: on its own route, or as the open panel tab. */
   const isOnScreen = (environmentId: EnvironmentId, thread: EnvironmentThreadShell) => {
     const active = activeThread();
     if (active.environmentId !== environmentId || active.threadId === undefined) return false;
     if (active.threadId === thread.id) return true;
-    return thread.lineage.sideChat === true && activePanelThreadId() === thread.id;
+    return activePanelThreadId() === thread.id;
   };
   const visitedAtMs = (thread: EnvironmentThreadShell) =>
     thread.lastVisitedAt ? Date.parse(thread.lastVisitedAt) : Number.NEGATIVE_INFINITY;

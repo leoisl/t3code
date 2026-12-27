@@ -836,11 +836,11 @@ function sideChatTabState(shell: EnvironmentThreadShell | null) {
 
 const NO_THREAD_SHELL = Atom.make<EnvironmentThreadShell | null>(null);
 const selectIsSubagentTab = (shell: EnvironmentThreadShell | null) =>
-  shell !== null && shell.lineage.sideChat !== true;
+  shell !== null && shell.lineage.relationshipToParent === "subagent";
 const selectSideChatTabTitle = (shell: EnvironmentThreadShell | null) =>
   shell === null
     ? null
-    : shell.lineage.sideChat === true
+    : shell.lineage.sideChat === true || shell.lineage.relationshipToParent !== "subagent"
       ? shell.title
       : formatSubagentDisplayTitle(shell.title);
 

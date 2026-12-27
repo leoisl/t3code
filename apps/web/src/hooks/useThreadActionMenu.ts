@@ -27,12 +27,14 @@ import {
   buildThreadActionMenuItems,
   canMarkLatestRunUnread,
   isThreadTriageAction,
+  joinMenuGroups,
   threadActionRequiresOperate,
   type ThreadActionMenuId,
   type ThreadActionMenuState,
 } from "../components/threadActionMenu.logic";
 import { titleRegenerationToast } from "../components/threadTitleRegenerationToast";
 import { stackedThreadToast, toastManager } from "../components/ui/toast";
+import { openBesideMenuItems, runOpenBesideMenuItem } from "../lib/openBeside";
 import { copyThreadReference } from "../lib/copyThreadReference";
 import { popOutThread } from "../threadPopoutActions";
 import { closeThreadPopout, isThreadPoppedOut, threadPopoutsSupported } from "../threadPopoutStore";
@@ -154,7 +156,7 @@ export function useThreadActionMenu(input: {
     const groups = joinableGroups([thread]);
     // The menu item the user reads decides the action, also when the pop-out closes meanwhile.
     const wasPoppedOut = isThreadPoppedOut(threadRef);
-    const items = buildThreadActionMenuItems(
+    const threadItems = buildThreadActionMenuItems(
       {
         canOperate: readEnvironmentScope(threadRef.environmentId, AuthOrchestrationOperateScope),
         canTriage: threadTriagePermitted(threadRef.environmentId),
@@ -184,9 +186,11 @@ export function useThreadActionMenu(input: {
       },
       m,
     );
+    const items = joinMenuGroups([openBesideMenuItems(threadRef, m, router), threadItems]);
     const run = async (action: ThreadActionMenuId) => {
       const api = readLocalApi();
       if (!api) return;
+      if (runOpenBesideMenuItem(action, threadRef, router)) return;
       if (
         threadActionRequiresOperate(action) &&
         !(isThreadTriageAction(action)

@@ -398,6 +398,18 @@ describe("rightPanelStore", () => {
     expect(selectActiveRightPanel(useRightPanelStore.getState().byThreadKey, refA)).toBe("diff");
   });
 
+  it("never takes the place of a thread the user may be typing in", () => {
+    const store = useRightPanelStore.getState();
+    store.openThread(refA, ThreadId.make("beside"));
+    const offers = [completedDiff, linkedPullRequest] as const;
+    for (const offer of offers)
+      expect(store.openProactive(refA, offer, store.getUserActionRevision(refA))).toBe(true);
+
+    const panel = selectThreadRightPanelState(useRightPanelStore.getState().byThreadKey, refA);
+    expect(panel.surfaces).toHaveLength(3);
+    expect(panel.activeSurfaceId).toBe("thread:beside");
+  });
+
   it("does not treat resource reconciliation as a manual choice", () => {
     const store = useRightPanelStore.getState();
     store.openFile(refA, "src/app.ts");

@@ -12,10 +12,12 @@ import type { ComposerHandleRef } from "../../composerHandleContext";
 /**
  * Paste-to-focus: the resting composer blurs on a click into the timeline, so a paste that
  * follows has no editable target and would be dropped. This sends it to the composer instead.
+ * `beside` is the thread on the right, which takes only what is pasted in its own pane.
  */
 export function usePasteToFocusComposer(
   activeThreadId: ThreadId | null,
   composerRef: ComposerHandleRef,
+  beside = false,
 ) {
   const pasteAsTextShortcutUntilRef = useRef(0);
   const view = useOwnerWindow();
@@ -34,7 +36,7 @@ export function usePasteToFocusComposer(
       // Consumed by any paste, routed or not, so it cannot leak into the next one.
       const bypassAutoAttachment = Date.now() <= pasteAsTextShortcutUntilRef.current;
       pasteAsTextShortcutUntilRef.current = 0;
-      if (isCommandPaletteOpen(view) || isInSideChatPane(event.target)) return;
+      if (isCommandPaletteOpen(view) || isInSideChatPane(event.target) !== beside) return;
       if (getTerminalFocusOwner(view.document) !== null || isPreviewFocused(view.document)) return;
       if (composerRef.current?.isModelPickerOpen()) return;
       const clipboardData = event.clipboardData;
@@ -55,5 +57,5 @@ export function usePasteToFocusComposer(
       view.removeEventListener("keydown", keyHandler, true);
       view.removeEventListener("paste", handler, true);
     };
-  }, [activeThreadId, composerRef, view]);
+  }, [activeThreadId, beside, composerRef, view]);
 }

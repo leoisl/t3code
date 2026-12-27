@@ -167,6 +167,16 @@ On web and desktop, subagents, side chats, and [threads on linked machines](./re
 - From a right-panel tab, choose **Open in main view** to promote it.
 - On mobile, they open in the inspector where available, or full screen otherwise.
 
+### Any two threads side by side
+
+On web and desktop, any thread can open beside the one you are in, for example a thread next to the one that started it. The open thread stays on the left. The other one gets the right panel, with its own composer, model, questions, and approvals.
+
+- **Open**: `Alt`-click (`Option` on a Mac) a thread in the sidebar, or choose **Open beside** from its right-click menu. In the open thread's title menu and in the command palette, **Open beside** lists threads to choose from: its parent and the threads it started come first.
+- **Which side has the keyboard**: The line below a thread's title shows it. Typing, `Esc`, Find, the shortcuts for the open thread, and the command palette act on that side.
+- The two stay together: the right side comes back when you reload or return to the thread on the left. Another thread on the left has a right panel of its own.
+- **Files**: A diff, or a file you open in the panel, belongs to the thread's own folder, so it opens that thread in the main view. **Back** returns to both threads. For its terminal, choose **Open in main view** first.
+- Both threads must be on the same machine.
+
 ## Pop a thread out into its own window (beta)
 
 In the desktop app, enable **Settings → Labs → Thread pop-out windows**. Then choose **Pop out into window** from the thread's title menu, its right-click menu in the sidebar, or the command palette. You can also bind a key to `thread.popout`. The thread opens in its own window, so you can keep it on another screen while you work in the main window.

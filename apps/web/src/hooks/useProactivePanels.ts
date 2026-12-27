@@ -157,6 +157,19 @@ export function useProactivePanels(input: {
       targetKey: shouldDeferLink ? (previousTargetKey ?? null) : proactivePullRequestsKey,
       subagentsKey: shouldDeferSubagents ? previousSubagentsKey : proactiveSubagentsKey,
     };
+    const activeChildRef =
+      openSurface?.kind === "thread"
+        ? scopeThreadRef(threadRef.environmentId, openSurface.threadId)
+        : null;
+    const activeThreadKind =
+      activeChildRef === null
+        ? null
+        : sideThreadKindOf(readThreadShell(activeChildRef)?.source ?? null);
+    // A pop-out shows no conversation tabs, and a child in its own window leaves a placeholder here.
+    const activeThreadYields =
+      poppedOut ||
+      (activeChildRef !== null && isThreadPoppedOut(activeChildRef)) ||
+      (activeThreadKind !== null && sideThreadComposer(activeThreadKind) === "read-only");
     let openedProactive = false;
     const openSubagentsFirst =
       eligibleSubagents &&
@@ -173,24 +186,12 @@ export function useProactivePanels(input: {
         observedUserActionRevision: userActionRevision,
         currentUserActionRevision: panels.getUserActionRevision(threadRef),
       });
-      const activeChildRef =
-        openSurface?.kind === "thread"
-          ? scopeThreadRef(threadRef.environmentId, openSurface.threadId)
-          : null;
-      const activeThreadKind =
-        activeChildRef === null
-          ? null
-          : sideThreadKindOf(readThreadShell(activeChildRef)?.source ?? null);
       openedProactive = panels.openProactive(
         threadRef,
         {
           kind: "subagents",
           key: proactiveSubagentsKey,
-          // A pop-out shows no conversation tabs, and a child in its own window leaves a placeholder here.
-          activeThreadYields:
-            poppedOut ||
-            (activeChildRef !== null && isThreadPoppedOut(activeChildRef)) ||
-            (activeThreadKind !== null && sideThreadComposer(activeThreadKind) === "read-only"),
+          activeThreadYields,
         },
         subagentsOfferRevision,
       );
@@ -209,6 +210,8 @@ export function useProactivePanels(input: {
             ...(proactivePullRequestsKey === null ? {} : { key: proactivePullRequestsKey }),
           },
           userActionRevision,
+          false,
+          activeThreadYields,
         );
       } else if (
         !followSelectedPullRequest &&
@@ -219,6 +222,8 @@ export function useProactivePanels(input: {
           threadRef,
           pullRequestSurface(withPullRequestUrlHost(linkedThreadPullRequest)),
           userActionRevision,
+          false,
+          activeThreadYields,
         );
       }
     }
@@ -275,6 +280,8 @@ export function useProactivePanels(input: {
         threadRef,
         { kind: "diff", turnId: newlyCompletedTurnId },
         diff.revision,
+        false,
+        activeThreadYields,
       )
     ) {
       return;

@@ -13,6 +13,7 @@ import {
 
 import { getCommandPaletteOpener } from "../commandPaletteStore";
 import { useNativeTitlebarHeight } from "../lib/windowControlsOverlay";
+import { besideComposerSelector } from "~/lib/besideFocus";
 import { requestWorkspaceContentFocus, requestWorkspaceFocus } from "../lib/workspaceFocus";
 import { useCloseAppModal } from "./sidebar/mainAppLocation";
 import { GlobalVoiceInputIndicator } from "./chat/GlobalVoiceInputIndicator";
@@ -153,7 +154,15 @@ export function AppRouteModal({
               // The thread behind the modal stays inert until the route closes, so its area
               // takes focus once it is usable again.
               const area = opener.closest<HTMLElement>("[data-workspace-area]");
-              if (area?.dataset.workspaceArea)
+              // Both sides of a pair have a composer area, so the right one is named.
+              const besideId =
+                opener.closest<HTMLElement>("[data-side-chat-pane]")?.dataset.sideChatPane;
+              if (besideId)
+                requestWorkspaceFocus({
+                  area: "panel",
+                  selector: besideComposerSelector(besideId),
+                });
+              else if (area?.dataset.workspaceArea)
                 requestWorkspaceFocus({ area: area.dataset.workspaceArea });
               return false;
             }}

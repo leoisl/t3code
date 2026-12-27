@@ -66,7 +66,13 @@ function ownsShortcut(targets: ShortcutTargets, id: symbol, view: Window) {
   if (busy) return busy[0] === id;
   const focused =
     entries.find(([, read]) => read().ownsFocus?.()) ??
-    entries.find(([, read]) => read().targetRef?.current?.contains(view.document.activeElement));
+    entries.find(([, read]) => read().targetRef?.current?.contains(view.document.activeElement)) ??
+    // Focus on the messages of a thread in the side panel means that thread's composer.
+    entries.find(([, read]) =>
+      read()
+        .targetRef?.current?.closest("[data-side-chat-pane]")
+        ?.contains(view.document.activeElement),
+    );
   if (focused) return focused[0] === id;
   return entries.find(([, read]) => !read().targetRef && !read().ownsFocus)?.[0] === id;
 }
