@@ -1,4 +1,3 @@
-import { scopedThreadKey, scopeThreadRef } from "@t3tools/client-runtime/environment";
 import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/models";
 import { adjacentGroupMembers } from "@t3tools/client-runtime/state/thread-groups";
 import { inboxActiveOrder } from "@t3tools/client-runtime/state/thread-inbox";
@@ -16,6 +15,7 @@ import { useEffect, useLayoutEffect, useState } from "react";
 import type { DraftId } from "../../composerDraftStore";
 import { useStableCallback } from "../../hooks/useStableCallback";
 import { showDraftInProfile } from "../../lib/draftFollowsProfile";
+import { threadKeyOf } from "../../lib/threadKey";
 import {
   resolveSidebarProfile,
   resolveThreadSidebarProfile,
@@ -100,8 +100,7 @@ export function useSidebarProfile(input: {
       ? undefined
       : input.threads.find(
           (candidate) =>
-            scopedThreadKey(scopeThreadRef(candidate.environmentId, candidate.id)) ===
-              routeRowKey && providers.has(candidate.environmentId),
+            threadKeyOf(candidate) === routeRowKey && providers.has(candidate.environmentId),
         );
   const routeProfile = resolveSidebarRouteProfile({
     reveal,

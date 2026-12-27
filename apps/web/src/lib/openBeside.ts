@@ -15,6 +15,7 @@ import { isThreadPoppedOut } from "../threadPopoutStore";
 import { buildThreadRouteParams, resolveThreadRouteRef } from "../threadRoutes";
 import { besideComposerSelector } from "./besideFocus";
 import { canOpenThreadInPanel } from "./sideChatPane";
+import { threadKeyOf } from "./threadKey";
 import { requestWorkspaceFocus } from "./workspaceFocus";
 
 export type OpenBesideMenuId = "beside" | "beside:main" | `beside:thread:${string}`;
@@ -53,7 +54,7 @@ function choicesBeside(mainRef: ScopedThreadRef) {
   const parents = appAtomRegistry.get(threadParentsAtom);
   const mainKey = scopedThreadKey(mainRef);
   const rank = (shell: (typeof shells)[number]) => {
-    const key = scopedThreadKey(scopeThreadRef(shell.environmentId, shell.id));
+    const key = threadKeyOf(shell);
     if (parents[mainKey] === key || parents[key] === mainKey) return 0;
     return main?.group && shell.group?.id === main.group.id ? 1 : 2;
   };

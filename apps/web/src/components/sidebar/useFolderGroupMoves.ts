@@ -1,10 +1,6 @@
 import type { AutoScrollOptions } from "@dnd-kit/core";
 import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
-import {
-  parseScopedThreadKey,
-  scopedThreadKey,
-  scopeThreadRef,
-} from "@t3tools/client-runtime/environment";
+import { parseScopedThreadKey, scopeThreadRef } from "@t3tools/client-runtime/environment";
 import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/models";
 import {
   isAtomCommandInterrupted,
@@ -17,6 +13,7 @@ import { useRef, type RefObject } from "react";
 
 import { useStableCallback } from "../../hooks/useStableCallback";
 import type { useThreadActions } from "../../hooks/useThreadActions";
+import { threadKeyOf as keyOf } from "../../lib/threadKey";
 import type { SidebarProjectSnapshot } from "../../sidebarProjectGrouping";
 import { readEnvironmentThreadGroupsEnabled, readThreadShell } from "../../state/entities";
 import { readEnvironmentScope } from "../../state/session";
@@ -28,8 +25,6 @@ import type { useSidebarOutlines } from "./SidebarThreadGroup";
 
 type Thread = EnvironmentThreadShell;
 type Point = { readonly x: number; readonly y: number };
-
-const keyOf = (thread: Thread) => scopedThreadKey(scopeThreadRef(thread.environmentId, thread.id));
 
 export function projectGroupHolds(
   group: SidebarProjectSnapshot,

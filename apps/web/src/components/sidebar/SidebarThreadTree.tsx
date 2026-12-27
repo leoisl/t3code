@@ -1,5 +1,5 @@
 import { useAtomValue } from "@effect/atom-react";
-import { scopedThreadKey, scopeThreadRef } from "@t3tools/client-runtime/environment";
+import { scopeThreadRef } from "@t3tools/client-runtime/environment";
 import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/models";
 import { adjacentGroupMembers } from "@t3tools/client-runtime/state/thread-groups";
 import { resolveThreadListStatus } from "@t3tools/client-runtime/state/thread-status";
@@ -17,6 +17,7 @@ import { ChevronDownIcon } from "lucide-react";
 import type { ComponentProps, ReactNode } from "react";
 
 import { useLocalStorage } from "../../hooks/useLocalStorage";
+import { threadKeyOf as keyOf } from "../../lib/threadKey";
 import { readThreadShell } from "../../state/entities";
 import { childHistoryAtom, childHistoryOf, threadParentsAtom } from "../../state/threadTree";
 import { openChildCountAtom } from "../../state/threadTreeService";
@@ -37,9 +38,6 @@ const FoldedKeys = Schema.Array(Schema.String);
 const NOTHING_FOLDED: ReadonlyArray<string> = [];
 const MAX_FOLDED = 200;
 const NO_THREADS: ReadonlyArray<Thread> = [];
-
-const keyOf = (thread: Pick<Thread, "environmentId" | "id">) =>
-  scopedThreadKey(scopeThreadRef(thread.environmentId, thread.id));
 
 // Kept, so that a row renders again only when its thread changes.
 const ungroupedThreads = new WeakMap<Thread, Thread>();
