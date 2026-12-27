@@ -10,7 +10,6 @@ import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import type { ThreadContextRecord } from "@t3tools/contracts/composerContext";
 import type { ScopedProjectRef } from "@t3tools/contracts/environment";
 import { type ProviderDriverKind, ProviderInstanceId } from "@t3tools/contracts/providerInstance";
-import type { ServerProvider } from "@t3tools/contracts/server";
 import { resolveReportedProviderEnabled } from "@t3tools/contracts/settings";
 import {
   scopedThreadKey,
@@ -30,10 +29,6 @@ import {
   deriveLogicalProjectKeyFromSettings,
   selectProjectGroupingSettings,
 } from "@t3tools/client-runtime/state/project-grouping";
-import {
-  resolveProviderInstanceDisplayName,
-  resolveProviderInstanceProfile,
-} from "@t3tools/client-runtime/state/provider-instance-display";
 import { useComposerDraftStore, DraftId } from "../../composerDraftStore";
 import { type EnvironmentPresentation, useEnvironmentProviders } from "../../state/environments";
 import { currentClientMetadata } from "../../connection/platform";
@@ -49,10 +44,9 @@ import { trackPendingWorkspaceDefault } from "../../lib/draftWorkspaceDefaults";
 import { vcsEnvironment } from "../../state/vcs";
 import { readInitialBranchRefs } from "../../state/queries";
 import { resolveDefaultWorktreeBaseBranch } from "../BranchToolbar.logic";
-import { readDraftProfile } from "../../lib/newThreadProfile";
 import { seedDraftModelSelection } from "../../lib/seedDraftModelSelection";
-import { useSidebarProfileStore } from "../../sidebarProfile";
 import { draftFanoutSelectionsAtom } from "./chatViewSend";
+import { readDraftProfile, useStaysInProfile } from "../../lib/newThreadProfile";
 
 interface DraftEnvironmentRoutingInput {
   readonly draftId: DraftId | null;
@@ -97,13 +91,6 @@ function readDestinationWorkspace(draft: DraftSessionState, projectRef: ScopedPr
 // The base a new worktree starts from follows the draft to another machine when it exists there.
 function worktreeBase(draft: DraftSessionState) {
   return draft.envMode === "worktree" && draft.worktreePath === null ? draft.branch : null;
-}
-
-function accountProfile(provider: ServerProvider) {
-  return resolveProviderInstanceProfile(
-    provider.instanceId,
-    resolveProviderInstanceDisplayName(provider),
-  );
 }
 
 function changesProject(draft: DraftSessionState, projectRef: ScopedProjectRef) {
@@ -157,17 +144,12 @@ export function useDraftEnvironmentRouting(input: DraftEnvironmentRoutingInput) 
       (!composerHasAttachments &&
         !draftThread?.promotedTo &&
         environmentById.get(balancedId)?.connection.phase !== "connected"));
-  const sidebarProfile = useSidebarProfileStore((store) => store.profile);
-  const draftAccount = draftThread
-    ? providersByEnvironment
-        .get(draftThread.environmentId)
-        ?.find((provider) => provider.instanceId === activeProviderInstanceId)
-    : undefined;
   // On another machine the same id can name an account of the other profile.
-  const staysInProfile = (provider: ServerProvider) =>
-    sidebarProfile === "all" ||
-    draftAccount === undefined ||
-    accountProfile(provider) === accountProfile(draftAccount);
+  const staysInProfile = useStaysInProfile({
+    draft: draftThread,
+    instanceId: activeProviderInstanceId,
+    providersByEnvironment,
+  });
   const eligibleEnvironmentIds = automaticEnvironment
     ? logicalProjectEnvironments
         .filter((candidate) => {
@@ -182,7 +164,7 @@ export function useDraftEnvironmentRouting(input: DraftEnvironmentRoutingInput) 
                   (activeProviderInstanceId === null ||
                     provider.instanceId === activeProviderInstanceId) &&
                   provider.driver === selectedProvider &&
-                  staysInProfile(provider) &&
+                  staysInProfile(candidate.environmentId, provider.instanceId) &&
                   (environment.serverConfig?.settings
                     ? resolveReportedProviderEnabled(
                         environment.serverConfig.settings,

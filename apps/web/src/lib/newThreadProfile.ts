@@ -5,9 +5,11 @@ import {
   type ProviderInstanceProfile,
 } from "@t3tools/client-runtime/state/provider-instance-display";
 import { sortThreads } from "@t3tools/client-runtime/state/thread-sort";
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import type { ScopedProjectRef } from "@t3tools/contracts/environment";
 import type { ModelSelection } from "@t3tools/contracts/modelSelection";
 import type { ProviderInstanceId } from "@t3tools/contracts/providerInstance";
+import type { ServerProvider } from "@t3tools/contracts/server";
 import { resolveProjectSettings } from "@t3tools/shared/projectSettings";
 
 import {
@@ -16,6 +18,7 @@ import {
   useComposerDraftStore,
 } from "../composerDraftStore";
 import {
+  deriveProviderEntriesByEnvironment,
   getDefaultProviderInstanceModel,
   providerInstanceEntriesFor,
   type ProviderInstanceEntry,
@@ -24,6 +27,7 @@ import {
 } from "../providerInstances";
 import { appAtomRegistry } from "../rpc/atomRegistry";
 import {
+  resolveSidebarProfile,
   resolveThreadSidebarProfile,
   type SidebarProfile,
   useSidebarProfileStore,
@@ -97,14 +101,19 @@ function readProjectAccounts(projectRef: ScopedProjectRef) {
   };
 }
 
+/** The accounts of a machine, as the sidebar's rows name them. */
+function readAccounts(environmentId: EnvironmentId) {
+  const config = appAtomRegistry.get(environmentServerConfigsAtom).get(environmentId);
+  return deriveProviderEntriesByEnvironment([[environmentId, config?.providers ?? []]]);
+}
+
 /** Whether the sidebar's profile lists the thread, for handlers. */
 export function isInSidebarProfile(thread: EnvironmentThreadShell): boolean {
   const { profile } = useSidebarProfileStore.getState();
-  if (profile === "all") return true;
-  const { environmentId, projectId } = thread;
-  const entries = readProjectAccounts(scopeProjectRef(environmentId, projectId))?.entries ?? [];
-  const names = new Map(entries.map((entry) => [entry.instanceId as string, entry]));
-  return resolveThreadSidebarProfile(new Map([[environmentId, names]]), thread) === profile;
+  return (
+    profile === "all" ||
+    resolveThreadSidebarProfile(readAccounts(thread.environmentId), thread) === profile
+  );
 }
 
 /** `resolveProfileModelSelection` for a project. Null in "All projects" and for a project's own default. */
@@ -158,11 +167,29 @@ export function readDraftProfile(draftId: DraftId): SidebarProfile {
   const draft = store.getComposerDraft(draftId);
   // In "All projects", only what the user typed ties a thread to its account.
   if (profile === "all" && !composerDraftHasUserContent(draft)) return profile;
-  const accounts = readProjectAccounts(scopeProjectRef(session.environmentId, session.projectId));
-  const instanceId = draft?.activeProvider ?? accounts?.defaultInstanceId;
-  if (!instanceId) return profile;
-  return resolveProviderInstanceProfile(
-    instanceId,
-    accounts?.entries.find((entry) => entry.instanceId === instanceId)?.displayName,
-  );
+  const { environmentId, projectId } = session;
+  const instanceId =
+    draft?.activeProvider ??
+    readProjectAccounts(scopeProjectRef(environmentId, projectId))?.defaultInstanceId;
+  return instanceId
+    ? resolveSidebarProfile(readAccounts(environmentId), environmentId, instanceId)
+    : profile;
+}
+
+/** Tells whether a draft would stay in its account's profile with an account of another machine. */
+export function useStaysInProfile(input: {
+  readonly draft: { readonly environmentId: EnvironmentId } | null | undefined;
+  readonly instanceId: ProviderInstanceId | null;
+  readonly providersByEnvironment: ReadonlyMap<EnvironmentId, ReadonlyArray<ServerProvider>>;
+}): (environmentId: EnvironmentId, instanceId: ProviderInstanceId) => boolean {
+  const { draft, instanceId, providersByEnvironment } = input;
+  const isAll = useSidebarProfileStore((store) => store.profile === "all");
+  const accounts = deriveProviderEntriesByEnvironment(providersByEnvironment);
+  const draftProfile =
+    !isAll && draft && instanceId && accounts.get(draft.environmentId)?.has(instanceId)
+      ? resolveSidebarProfile(accounts, draft.environmentId, instanceId)
+      : null;
+  return (environmentId, account) =>
+    draftProfile === null ||
+    resolveSidebarProfile(accounts, environmentId, account) === draftProfile;
 }

@@ -45,16 +45,16 @@ import {
 } from "../lib/chatThreadActions";
 import type { EnvironmentProject } from "@t3tools/client-runtime/state/shell";
 import { trackPendingWorkspaceDefault } from "../lib/draftWorkspaceDefaults";
-import { keepModelInProfile } from "../lib/newThreadProfile";
-import { moveUntouchedDraftToProfile } from "../lib/draftFollowsProfile";
 import { peekT3ProjectFile, readT3ProjectFile } from "../lib/t3ProjectFileDefaults";
 import { appAtomRegistry } from "../rpc/atomRegistry";
 import { environmentSummaries } from "../state/presentation";
 import { environmentServerConfigsAtom } from "../state/server";
 import { resolveThreadRouteTarget } from "../threadRoutes";
-import { useSidebarProfileStore } from "../sidebarProfile";
 import { legacyProjectCwdPreferenceKey, useUiStateStore } from "../uiStateStore";
 import { getClientSettings, useClientSettings } from "./useSettings";
+import { moveUntouchedDraftToProfile } from "../lib/draftFollowsProfile";
+import { keepModelInProfile } from "../lib/newThreadProfile";
+import { useSidebarProfileStore } from "../sidebarProfile";
 import { getLocalStorageItem, useLocalStorage } from "./useLocalStorage";
 import * as Schema from "effect/Schema";
 import { useAtomValue } from "@effect/atom-react";
@@ -209,17 +209,19 @@ export function createNewThreadHandler(router: AnyRouter) {
       ? fallbackResolution.selection
       : configuredDefaultModelSelection;
     const defaultRuntimeMode = projectSettings.settings.defaultRuntimeMode;
+    const resolveModelSelectionOfAnyProfile = (destinationDraftId: DraftId) =>
+      resolveNewThreadModelSelectionOverride({
+        projectDefaultSelection: projectDefaultModelSelection ?? null,
+        carrySelection: carryModelSelection,
+        carrySourceDraftId:
+          currentRouteTarget?.kind === "draft" ? currentRouteTarget.draftId : null,
+        destinationDraftId,
+      });
     const resolveModelSelectionOverride = (destinationDraftId: DraftId) =>
       keepModelInProfile(
         useSidebarProfileStore.getState().profile,
         projectRef,
-        resolveNewThreadModelSelectionOverride({
-          projectDefaultSelection: projectDefaultModelSelection ?? null,
-          carrySelection: carryModelSelection,
-          carrySourceDraftId:
-            currentRouteTarget?.kind === "draft" ? currentRouteTarget.draftId : null,
-          destinationDraftId,
-        }),
+        resolveModelSelectionOfAnyProfile(destinationDraftId),
         fallbackResolution.fallback?.provider.instanceId,
       );
     const envModeFor = (projectFile: T3ProjectFile | null): DraftThreadEnvMode =>
