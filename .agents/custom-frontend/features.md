@@ -22,17 +22,22 @@ Take ours out first, and merge the nightly that has upstream's version afterward
    lines back wherever a place belongs to the feature alone. It then lists what is left for you.
 3. **Finish by hand.** In a place that several features share, take out only what belongs to this one.
    `git show <nightly>:<file>` shows upstream's version. The recipe says what else is worth knowing.
-4. **Texts.** Take its sentences out of `docs/user/` and its cases out of tests of other features.
-   Then run `vp run i18n:generate` in `apps/web`, and
-   `vp fmt apps/web/src/i18n/translations docs/user` in the root.
+4. **Texts.** Take its sentences out of `docs/user/` and its cases out of tests of other features. The
+   script takes a paragraph of the docs as a whole: put back what is still true. Then run
+   `vp run i18n:generate` in `apps/web`, and `vp fmt apps/web/src/i18n/translations docs/user` in the
+   root.
 5. **Check.** `vp fmt` and `vp run check` with the changed files lead you to what you missed. Read the
    whole `git diff` as well: a value that is no longer passed on is no type error.
-6. **Test.** `vp run check:changed <the commit before>` also names exports that nobody needs any more.
-   Then run the app with the `verify` skill, and take the feature's cases out of its `check.cjs`.
+6. **Test.** `vp run check:changed <the nightly>` also names exports that nobody needs any more. Give it
+   the nightly, not your last commit: it only runs the tests beside changed files, and a feature's cases
+   can be in the tests of another one. Then run the app with the `verify` skill, and take the feature's
+   cases out of its `parts/`.
 7. Delete the feature here and in the pull request's description.
 
 What a feature stored in the browser can stay there. Nobody reads it any more. Only sleeping threads
-need care, as the recipes say.
+need care, as the recipes say: **the user has to wake them, in the build they use, before they update to
+yours.** You can't do it for them, so ask before you hand over the build. The rows under **Snoozed**, and
+the parents in the list, say what each one waits for.
 
 Each recipe was carried out on a copy on 2026-12-27, up to a green `check:changed`. "Nothing by hand"
 means that the script was enough.
@@ -135,7 +140,7 @@ By hand: `isTitled` in `ChildThreadApprovals.tsx`. Its heading always shows, as 
 ## Managers hear about stuck children (`stuck-children`)
 
 - Files: `state/stuckChildren*`, `state/stuckThread`, `components/settings/StuckChildrenSetting`, `components/chat/ChildThreadStrip`
-- Commits: `98aed0287d`, `ce7453398b`, `aac0570368`, `4ba31a1a42`, `947fe3879c`, `04508a52b6`, `cc4985d08d`, `af6c70ccf2`, `47ee31e1c9`, `42f7ec3825`
+- Commits: `98aed0287d`, `ce7453398b`, `aac0570368`, `4ba31a1a42`, `947fe3879c`, `04508a52b6`, `cc4985d08d`, `af6c70ccf2`, `47ee31e1c9`, `42f7ec3825`, `8872dd4f56`
 
 Parents still sleep until their children are settled. They just hear of nothing in between.
 
@@ -143,6 +148,10 @@ By hand:
 
 - `threadTreeService.ts` no longer starts it. `threadTreeCommands.ts` no longer treats its messages
   apart.
+- `childHandoff.ts`: nobody sets `childHandoffAtom` any more. It also told the alerts that a child asks
+  something in plain text, which then stays silent until all children are done. Let `quietChildren.ts`
+  ask `answerReader` for that itself, if the quiet children stay.
+- `NeedsMePage.browser.test.tsx`: the cases about the list above a manager's message box.
 - `automaticMessage.ts` keeps the ids of the message that all children are settled.
 
 Stored: `t3code:stuck-children-…:v1` (`handled`, `since`, `turns`, `wait`),
