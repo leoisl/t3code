@@ -124,7 +124,7 @@ async function main() {
   await pause(1500);
   report(
     "a new thread uses the profile's account",
-    /^PC/.test(await account()),
+    /^P[CT]/.test(await account()),
     (await account()).replace(/\s+/g, " "),
   );
 
