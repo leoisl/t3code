@@ -190,8 +190,11 @@ function changesIn(file) {
 }
 
 const all = upstreamFiles.filter((file) => /\.(tsx?|css|json|md)$/.test(file)).flatMap(changesIn);
-const show = ({ file, start, text, old }) =>
-  `  ${file}:${start + 1}  ${(text.find((line) => line.trim()) ?? `(gone) ${old[0]}`).trim().slice(0, 100)}`;
+const show = ({ file, start, text, old }) => {
+  const line =
+    text.find((each) => each.trim()) ?? (old.length > 0 ? `(gone) ${old[0]}` : "(empty)");
+  return `  ${file}:${start + 1}  ${line.trim().slice(0, 100)}`;
+};
 
 function overview() {
   const lost = ownFiles.filter((file) => !featureOf.get(file));
@@ -281,6 +284,7 @@ function main(args) {
   const alone = all.filter(({ keys }) => isOnlyIn(keys, wanted));
   const mixed = all.filter(({ keys }) => isIn(keys, wanted) && !isOnlyIn(keys, wanted));
   if (args.includes("remove")) remove(wanted);
+  console.log(`Compared with the nightly ${nightly}\n`);
   print(
     "Its own files:",
     own.map((file) => `  ${file}`),
