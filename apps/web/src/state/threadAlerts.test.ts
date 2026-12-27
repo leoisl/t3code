@@ -209,6 +209,7 @@ describe("allows", () => {
       thread: row("child"),
       allowed: false,
     },
+    { name: "a muted side chat", choices: [["side", true]], thread: sideChat, allowed: false },
     {
       name: "the side chat of a muted thread",
       choices: [["parent", true]],
