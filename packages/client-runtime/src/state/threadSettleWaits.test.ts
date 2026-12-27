@@ -7,7 +7,12 @@ import { describe, expect, it } from "vite-plus/test";
 import { scopedThreadKey, scopeThreadRef } from "../environment/scoped.ts";
 import type { EnvironmentThreadShell } from "./models.ts";
 import { v2Now, v2ShellSnapshot, v2ThreadShell } from "./orchestrationV2TestFixtures.ts";
-import { endedSettleWaits, settleWaitPresets, type SettleWaits } from "./threadSettleWaits.ts";
+import {
+  endedSettleWaits,
+  settleWaitPresets,
+  type SettleWaits,
+  settleWaitsWithoutEnvironment,
+} from "./threadSettleWaits.ts";
 import { CHILDREN_SNOOZE_UNTIL } from "./threadTree.ts";
 
 const HERE = EnvironmentId.make("here");
@@ -183,5 +188,12 @@ describe("endedSettleWaits", () => {
   it("BUG HUNT: leaves a thread asleep that by now sleeps for its children", () => {
     const thread: Row = { snoozedUntil: DateTime.makeUnsafe(CHILDREN_SNOOZE_UNTIL) };
     expect(ended({ thread, blocker: settled })).toEqual([false]);
+  });
+});
+
+describe("BUG HUNT: settleWaitsWithoutEnvironment", () => {
+  it("keeps the wait of a thread on the removed machine, for when it is added again", () => {
+    const waits = { [key("a")]: waitOn("b") };
+    expect(settleWaitsWithoutEnvironment(waits, HERE)).toEqual(waits);
   });
 });
