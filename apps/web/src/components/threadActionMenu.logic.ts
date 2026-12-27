@@ -28,6 +28,8 @@ export type ThreadActionMenuId =
   | "rename"
   | "regenerate-title"
   | "mark-unread"
+  | "mute"
+  | "unmute"
   | "organize"
   | "hand-off"
   | "share-guest"
@@ -129,6 +131,7 @@ export interface ThreadActionMenuState {
   readonly isRunning: boolean;
   /** The server marks unread against the latest run's completion, so in-flight runs cannot be. */
   readonly hasCompletedRun: boolean;
+  readonly alertsMuted?: boolean;
   readonly supports: {
     readonly settlement: boolean;
     readonly autoSettleOptOut: boolean;
@@ -174,6 +177,8 @@ export function threadActionRequiresOperate(action: ThreadActionMenuId): boolean
     "new-thread-on-branch",
     "project-settings",
     "mark-unread",
+    "mute",
+    "unmute",
     "share-guest",
     "copy",
     "copy-path",
@@ -308,6 +313,16 @@ function snoozeChildren(
   ];
 }
 
+const muteItems = (
+  muted: boolean | undefined,
+  resolve: MessageResolver,
+): ReadonlyArray<ContextMenuItem<ThreadActionMenuId>> => {
+  if (muted === undefined) return [];
+  return muted
+    ? [{ id: "unmute", label: resolve(msg("Unmute alerts")), icon: "bell-ring" }]
+    : [{ id: "mute", label: resolve(msg("Mute alerts")), icon: "bell-off" }];
+};
+
 /** Thread identifiers first, then workspace details. */
 function copyChildren(
   branch: string | null,
@@ -437,6 +452,7 @@ export function buildSidebarThreadMenuItems(
     ...(state.hasCompletedRun && !state.isRunning
       ? [{ id: "mark-unread" as const, label: resolve(msg("Mark unread")) }]
       : []),
+    ...muteItems(state.alertsMuted, resolve).map(({ icon: _icon, ...item }) => item),
   ];
   const organize: ReadonlyArray<ContextMenuItem<ThreadActionMenuId>> = [
     ...(state.grouped !== undefined
@@ -650,6 +666,7 @@ export function buildThreadActionMenuItems(
     ...(state.hasCompletedRun && !state.isRunning
       ? [{ id: "mark-unread" as const, label: resolve(msg("Mark unread")), icon: "mail-open" }]
       : []),
+    ...muteItems(state.alertsMuted, resolve),
     ...(state.canShareWithGuest
       ? [{ id: "share-guest" as const, label: resolve(msg("Share with guest")), icon: "user-plus" }]
       : []),

@@ -13276,5 +13276,22 @@
   "bb1270b2126e33f3": ["Sur ", ["count"], " environnements"],
   "7411bdeb7cecff5d": ["Déconnecter tous les autres clients sur ", ["environment"], " ?"],
   "a3ba97233cdeb61c": ["Déconnecter tous les autres clients sur ", ["count"], " environnements ?"],
-  "5effc6199cade99e": ["Les liens d’autres machines cessent de fonctionner : ", ["machines"], "."]
+  "5effc6199cade99e": ["Les liens d’autres machines cessent de fonctionner : ", ["machines"], "."],
+  "d83a7aa0d211ddc0": "Réactiver les alertes",
+  "1493c1fc60fb1dd4": "Couper les alertes",
+  "3a0ed6f792d5bb62": [["count", "plural", { "one": [["count"], " fil enfant est terminé"], "other": [["count"], " fils enfants sont terminés"] }]],
+  "96988fc7ca9833e8": "Fils enfants",
+  "da5c18215568f19e": ["Question de ", ["title"]],
+  "2809aeaf6482b9b8": "Votre réponse",
+  "eccd8cb11994f545": "Prévenir le fil parent des fils enfants bloqués",
+  "8aa686bbc61b3dcc": "Quand un fil enfant échoue ou pose une question, son fil parent en veille reçoit un message au bout de deux minutes et essaie d’aider. Chaque message coûte un tour.",
+  "5d4c42d66ddf5726": "Les alertes suivent le profil de la barre latérale",
+  "307c61c8b9271e7b": "Fils enfants silencieux",
+  "eb7b2c24e89a6244": "Dans Travail, seuls les fils de travail vous alertent, et dans Personnel seulement les fils personnels.",
+  "804f4a9a7d6401fb": "Les fils enfants terminés restent silencieux tant que leur parent est en veille, et vous recevez une seule alerte quand tous sont terminés. Un échec ou une question ne vous alerte que si le parent ne peut pas le résoudre. Les approbations vous alertent toujours.",
+  "eafff56947fe2261": "notification travail personnel compte silencieux",
+  "5647e088bea49aa9": "notification agent parent terminé fin couper",
+  "4b1b81c00cd541de": "notification agent fil enfant échec question responsable",
+  "f47001bad96171a8": ["Question de ", { "i": 1, "v": "v" }],
+  "bf05ec4a1a437007": "Alertes coupées"
 }

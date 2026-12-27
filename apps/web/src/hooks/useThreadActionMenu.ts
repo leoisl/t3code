@@ -5,7 +5,7 @@ import {
   useSetThreadGroups,
 } from "../components/ThreadGroupDialog";
 import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
-import { scopeProjectRef } from "@t3tools/client-runtime/environment";
+import { scopedThreadKey, scopeProjectRef } from "@t3tools/client-runtime/environment";
 import { requestCustomSnooze } from "../components/customSnoozeDialogStore";
 import { openGuestShareDialog } from "../components/chat/guestShareDialogState";
 import {
@@ -66,6 +66,8 @@ import { threadRuntimeCanArchive } from "@t3tools/client-runtime/state/models";
 import { useCopyToClipboard } from "./useCopyToClipboard";
 import { useNewThreadHandler } from "./useHandleNewThread";
 import { useClientSettings } from "./useSettings";
+import { appAtomRegistry } from "../rpc/atomRegistry";
+import { setThreadMuted, threadMutedAtom } from "../state/threadMute";
 import { canTurnThreadIntoProject, useThreadActions } from "./useThreadActions";
 
 function failureToast(title: string, error: unknown, m: M) {
@@ -175,6 +177,7 @@ export function useThreadActionMenu(input: {
         isRegeneratingTitle,
         isRunning: !threadRuntimeCanArchive(thread.runtime),
         hasCompletedRun: canMarkLatestRunUnread(thread.latestRun, thread.source),
+        alertsMuted: appAtomRegistry.get(threadMutedAtom(scopedThreadKey(threadRef))),
         supports,
         snoozePresets,
         canShareWithGuest,
@@ -341,6 +344,10 @@ export function useThreadActionMenu(input: {
         }
         case "mark-unread":
           markThreadUnread(threadRef);
+          return;
+        case "mute":
+        case "unmute":
+          setThreadMuted(appAtomRegistry, threadRef, action === "mute");
           return;
         case "move-workspace":
           openThreadWorkspaceDialog(threadRef, "project");

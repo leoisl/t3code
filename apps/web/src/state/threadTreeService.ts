@@ -2,13 +2,17 @@ import { scopedThreadKey } from "@t3tools/client-runtime/environment";
 import { sleepsForChildren } from "@t3tools/client-runtime/state/thread-tree";
 import { createThreadTreeCommands } from "@t3tools/client-runtime/state/thread-tree-commands";
 import { AuthOrchestrationOperateScope } from "@t3tools/contracts/auth";
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
+import type { ScopedThreadRef } from "@t3tools/contracts/environment";
 import * as Atom from "effect/reactivity/Atom";
 
 import { environmentCatalog } from "../connection/catalog";
 import { connectionAtomRuntime } from "../connection/runtime";
 import { appAtomRegistry } from "../rpc/atomRegistry";
+import { createParentCharge } from "./childHandoff";
 import { readEnvironmentScope } from "./session";
 import { allReachableShellsLiveAtom, environmentShell } from "./shell";
+import { startStuckChildren } from "./stuckChildren";
 import { createThreadFamiliesAtom, startThreadTree } from "./threadTree";
 import { threadEnvironment } from "./threads";
 
@@ -17,7 +21,10 @@ const dependencies = {
   shellStateAtom: environmentShell.stateValueAtom,
   allReachableLiveAtom: allReachableShellsLiveAtom,
 };
-const familiesAtom = createThreadFamiliesAtom(dependencies);
+export const familiesAtom = createThreadFamiliesAtom(dependencies);
+const canOperate = (environmentId: EnvironmentId) =>
+  readEnvironmentScope(environmentId, AuthOrchestrationOperateScope);
+export const parentCharge = createParentCharge({ ...dependencies, familiesAtom, canOperate });
 
 /**
  * How many threads this one started are still open, in every profile and on every machine. Null
@@ -43,14 +50,15 @@ export const awaitedChildKeysAtom = Atom.make(
 );
 
 export function startThreadTreeService(): void {
-  startThreadTree(appAtomRegistry, {
+  const input = {
     ...dependencies,
     familiesAtom,
     commands: createThreadTreeCommands(connectionAtomRuntime),
-    isChanging: ({ environmentId, threadId }) =>
+    isChanging: ({ environmentId, threadId }: ScopedThreadRef) =>
       appAtomRegistry.get(threadEnvironment.pendingSyncAtom(environmentId)).has(threadId) ||
       appAtomRegistry.get(threadEnvironment.pendingThreadIdsAtom(environmentId)).has(threadId),
-    canOperate: (environmentId) =>
-      readEnvironmentScope(environmentId, AuthOrchestrationOperateScope),
-  });
+    canOperate,
+  };
+  startThreadTree(appAtomRegistry, input);
+  startStuckChildren(appAtomRegistry, { ...input, charge: parentCharge });
 }

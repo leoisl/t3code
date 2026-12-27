@@ -65,7 +65,10 @@ On web and desktop, a thread that an agent started from another thread lists bel
 - **Fold**: Click the arrow before the parent's title, or press `←` and `→` on its row. A folded parent shows the most urgent status of the threads below it. Each browser or app remembers what you folded.
 - **The parent sleeps**: Once it has finished its turn, the parent sleeps by itself until all its child threads are settled, archived, or deleted. It keeps its place in the list, in gray, with **Until 2 children settle**. Child threads that your current profile or project filter hides count too.
 - **The parent continues**: A few seconds after you settle the last one, the parent gets one automatic message that lists the finished threads, and starts a turn with its own model and modes. If you archived or deleted all of them, it only wakes.
+- **The parent helps**: When a child thread fails, or asks a question in a card or at the end of its answer, you have two minutes to deal with it. Then the sleeping parent gets one automatic message about it, tries to help, and sleeps again. It hears of each failure or question once, and of the same child thread at most three times until you write to one of the two. Each message costs a turn. Approvals and cards for secrets always wait for you. To switch this off, use **Settings → General → Notifications → Tell a parent about stuck child threads**.
 - **You decide**: Wake the parent, or snooze it for a time, and it is left alone until it starts another child thread. If you send it a message, it answers and then sleeps again. A parent that you settled or archived is never continued, and neither is one you stopped or one that waits for you.
+
+In the parent's chat, a strip above the message box shows each open child thread with its status. Click one to open it. You can approve requests and answer question cards of child threads right there.
 
 A child thread keeps a row of its own when you pin it, when it is in a different group, or when its parent is not listed, for example because you settled the parent. With the Boring sidebar on, a child thread in another project stays in the folder of that project.
 
@@ -73,7 +76,17 @@ To take a child thread out of the tree, pin it or move it to another group.
 
 With thread groups on, a parent and its child threads share a group named after the parent. While that group lists nothing else, it shows no heading, and the parent's row stands for it. The heading appears when you add another thread, rename the parent, or move the parent to a new group with another name. When you move the parent to another group, or take it out of its group, its child threads in that group go along.
 
-T3 Code has to be open for a parent to fall asleep or continue. If it was closed, it catches up at the next start. Child threads from before your first start with this feature are listed below their parents, but never put one to sleep.
+T3 Code has to be open for a parent to fall asleep, get a message, or continue. If it was closed, it catches up at the next start. Child threads from before your first start with this feature are listed below their parents, but never put one to sleep.
+
+### Alerts
+
+On web and desktop, these rules apply to sounds, system notifications, and notices in the app. They come on top of your choices in **Settings → General → Notifications**, where you can switch off the first two.
+
+- **Profiles**: In **Work**, only work threads alert you, and in **Personal** only personal ones. **All projects** alerts for every thread. The dots on the profile icons don't change.
+- **Child threads**: One that finishes stays quiet while its parent works or sleeps for it. When all are finished, you get one alert for the parent, because they wait for you to settle them. An approval alerts you at once. A failure or a question alerts you only if the child thread is still stuck after its parent's turn.
+- **Mute**: Choose **Mute alerts** from a thread's menu or the command palette. This also mutes the threads it started. To hear from one of them again, choose **Unmute alerts** there. A crossed-out bell marks muted threads.
+
+This browser or app remembers these choices. They don't change the alerts on your phone.
 
 ### Working section (beta)
 

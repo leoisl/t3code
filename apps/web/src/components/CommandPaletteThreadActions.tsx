@@ -3,6 +3,7 @@ import type { ContextMenuItem } from "@t3tools/contracts/ipc";
 import {
   ArchiveIcon,
   ArrowUpRightIcon,
+  BellOffIcon,
   BellRingIcon,
   CheckIcon,
   CircleCheckIcon,
@@ -42,6 +43,7 @@ const ICONS: Record<string, LucideIcon> = {
   "list-tree": ListTreeIcon,
   ungroup: UngroupIcon,
   archive: ArchiveIcon,
+  "bell-off": BellOffIcon,
   "bell-ring": BellRingIcon,
   "circle-check": CircleCheckIcon,
   clock: ClockIcon,

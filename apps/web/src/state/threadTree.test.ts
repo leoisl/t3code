@@ -1,4 +1,5 @@
 import { EMPTY_SHELL_STATE, type EnvironmentShellState } from "@t3tools/client-runtime/state/shell";
+import { stuckMessageId } from "@t3tools/client-runtime/state/stuck-thread";
 import { CHILDREN_SNOOZE_UNTIL } from "@t3tools/client-runtime/state/thread-tree";
 import type { createThreadTreeCommands } from "@t3tools/client-runtime/state/thread-tree-commands";
 import * as ThreadUndo from "@t3tools/client-runtime/state/thread-undo";
@@ -60,6 +61,7 @@ const parent = (changes: Row = asleep) =>
 function openWindow(
   threads: ReadonlyArray<OrchestrationV2ThreadShell>,
   offline: ReadonlyArray<EnvironmentId> = [],
+  runs: ReadonlyArray<object> = [],
 ) {
   const registry = AtomRegistry.make();
   const shellOf = (rows: typeof threads): EnvironmentShellState => ({
@@ -110,6 +112,7 @@ function openWindow(
     familiesAtom: createThreadFamiliesAtom(dependencies),
     commands: {
       read,
+      readRecords: { label: "read-records", run: () => Effect.succeed({ runs }) },
       sleep: command("sleep"),
       continue: command("continue"),
       wake: command("wake"),
@@ -201,6 +204,30 @@ describe("startThreadTree", () => {
     window.show(parent());
     await vi.advanceTimersByTimeAsync(7_000);
     expect(window.sent[0]).toMatch(/^wake/);
+  });
+
+  it("tells of a child that settled before a turn about a stuck one", async () => {
+    // It slept from 10:21, had a scheduled turn, and then the one about the stuck child.
+    const stuckTurn = { latestRunId: "3" as never, latestRunRequestedAt: time("10:40:00") };
+    const sleep = { ...asleep, snoozedAt: time("10:41:00") };
+    using server = openWindow(
+      [
+        parent({ ...sleep, ...stuckTurn }),
+        row("child", { ...settled, updatedAt: time("10:30:00") }),
+      ],
+      [],
+      [
+        { ordinal: 1, userMessageId: "first", requestedAt: time("10:10:00") },
+        { ordinal: 2, userMessageId: "scheduled", requestedAt: time("10:35:00") },
+        {
+          ordinal: 3,
+          userMessageId: stuckMessageId("parent", DateTime.formatIso(snoozedAt), []),
+          requestedAt: time("10:40:00"),
+        },
+      ],
+    );
+    await vi.advanceTimersByTimeAsync(7_000);
+    expect(server.sent[0]).toMatch(/^continue/);
   });
 
   it("finds the settled children of a parent that sleeps at the first start", async () => {

@@ -4,6 +4,7 @@ import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
 import { useAtomValue } from "@effect/atom-react";
 import { NotificationSettings } from "./NotificationSettings";
 import { TelemetrySettings } from "./TelemetrySettings";
+import { StuckChildrenSetting } from "./StuckChildrenSetting";
 import { SidebarNavigationSettings } from "./SidebarNavigationSettings";
 import { useHiddenNavigationEntries } from "../../hooks/useHiddenNavigationEntries";
 import {
@@ -122,6 +123,7 @@ import {
   rememberEnabledProjectGroupingMode,
   syncAutoSettleDaysField,
 } from "./SettingsPanels.logic";
+import { ThreadAlertSettings } from "./ThreadAlertSettings";
 import {
   SETTINGS_PICKER_TRIGGER_CLASSNAME,
   SettingResetButton,
@@ -906,6 +908,7 @@ export function GeneralSettingsPanel() {
             />
           }
         />
+        <ThreadAlertSettings />
         <SettingsRow
           {...setting("in-app-notifications")}
           description={
@@ -922,6 +925,7 @@ export function GeneralSettingsPanel() {
             />
           }
         />
+        <StuckChildrenSetting />
         {isElectron ? (
           <SettingsRow
             {...setting("host-request-notifications")}

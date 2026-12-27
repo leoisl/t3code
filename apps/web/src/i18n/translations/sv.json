@@ -12957,5 +12957,22 @@
   "bb1270b2126e33f3": ["På ", ["count"], " miljöer"],
   "7411bdeb7cecff5d": ["Logga ut alla andra klienter på ", ["environment"], "?"],
   "a3ba97233cdeb61c": ["Logga ut alla andra klienter på ", ["count"], " miljöer?"],
-  "5effc6199cade99e": ["Länkar från andra datorer slutar fungera: ", ["machines"], "."]
+  "5effc6199cade99e": ["Länkar från andra datorer slutar fungera: ", ["machines"], "."],
+  "d83a7aa0d211ddc0": "Slå på aviseringar",
+  "1493c1fc60fb1dd4": "Tysta aviseringar",
+  "3a0ed6f792d5bb62": [["count", "plural", { "one": [["count"], " undertråd är färdig"], "other": [["count"], " undertrådar är färdiga"] }]],
+  "96988fc7ca9833e8": "Undertrådar",
+  "da5c18215568f19e": ["Fråga från ", ["title"]],
+  "2809aeaf6482b9b8": "Ditt svar",
+  "eccd8cb11994f545": "Berätta för den överordnade tråden om undertrådar som fastnat",
+  "8aa686bbc61b3dcc": "När en undertråd misslyckas eller ställer en fråga får dess sovande överordnade tråd ett meddelande efter två minuter och försöker hjälpa till. Varje meddelande kostar en tur.",
+  "5d4c42d66ddf5726": "Aviseringar följer sidofältets profil",
+  "307c61c8b9271e7b": "Tysta undertrådar",
+  "eb7b2c24e89a6244": "I Arbete aviserar bara arbetstrådar, och i Personlig bara personliga.",
+  "804f4a9a7d6401fb": "Färdiga undertrådar är tysta medan deras överordnade tråd sover, och du får en avisering när alla är färdiga. Ett fel eller en fråga aviserar dig bara om den överordnade tråden inte kan lösa det. Godkännanden gör det alltid.",
+  "eafff56947fe2261": "avisering arbete personlig konto tyst",
+  "5647e088bea49aa9": "avisering agent överordnad färdig slutförd tysta",
+  "4b1b81c00cd541de": "avisering agent undertråd fel fråga chef",
+  "f47001bad96171a8": ["Fråga från ", { "i": 1, "v": "v" }],
+  "bf05ec4a1a437007": "Aviseringar tystade"
 }

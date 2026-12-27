@@ -2,6 +2,7 @@ import { CommandId, MessageId, type ThreadId } from "@t3tools/contracts/baseSche
 import {
   ORCHESTRATION_V2_WS_METHODS,
   type OrchestrationV2AppThread,
+  type OrchestrationV2GetThreadProjectionInput,
 } from "@t3tools/contracts/orchestrationV2";
 import type * as SecureRandom from "effect/crypto/SecureRandom";
 import * as Effect from "effect/Effect";
@@ -47,6 +48,12 @@ export function createThreadTreeCommands<R, E>(
       label: "thread-tree:read",
       execute: readThread,
     }),
+    /** The thread with the records named in `fields`, or as the chat loads it. Fails when deleted. */
+    readRecords: createEnvironmentCommand(runtime, {
+      label: "thread-tree:read-records",
+      execute: (input: Pick<OrchestrationV2GetThreadProjectionInput, "threadId" | "fields">) =>
+        request(ORCHESTRATION_V2_WS_METHODS.getThreadProjection, input),
+    }),
     sleep: createEnvironmentCommand(runtime, {
       label: "thread-tree:sleep",
       execute: (input: {
@@ -62,20 +69,24 @@ export function createThreadTreeCommands<R, E>(
           snoozedUntil: CHILDREN_SNOOZE_UNTIL,
         }),
     }),
-    /** Starts the parent's next turn. The server ends its sleep in the same transaction. */
+    /**
+     * Starts the parent's next turn. The server ends its sleep in the same transaction. One sleep
+     * ends with one message, whatever it says.
+     */
     continue: createEnvironmentCommand(runtime, {
       label: "thread-tree:continue",
       execute: (input: {
         readonly thread: Thread;
         readonly snoozedAt: string;
         readonly text: string;
+        readonly messageId?: string;
       }) => {
         const id = `thread-tree:continue:${input.thread.id}:${input.snoozedAt}`;
         return startThreadTurn({
           threadId: input.thread.id,
           commandId: CommandId.make(id),
           message: {
-            messageId: MessageId.make(id),
+            messageId: MessageId.make(input.messageId ?? id),
             role: "user",
             text: input.text,
             attachments: [],
@@ -83,6 +94,8 @@ export function createThreadTreeCommands<R, E>(
           runtimeMode: input.thread.runtimeMode,
           interactionMode: input.thread.interactionMode,
           dispatchMode: "start",
+          // After a lost connection the child can be fine again, so that is checked first.
+          ...(input.messageId === undefined ? {} : { resendAfterSocketLoss: false }),
         });
       },
     }),

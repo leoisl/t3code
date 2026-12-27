@@ -14042,5 +14042,22 @@
   "bb1270b2126e33f3": ["W środowiskach: ", ["count"]],
   "7411bdeb7cecff5d": ["Wylogować wszystkich pozostałych klientów na ", ["environment"], "?"],
   "a3ba97233cdeb61c": ["Wylogować wszystkich pozostałych klientów w środowiskach (", ["count"], ")?"],
-  "5effc6199cade99e": ["Połączenia z innych komputerów przestaną działać: ", ["machines"], "."]
+  "5effc6199cade99e": ["Połączenia z innych komputerów przestaną działać: ", ["machines"], "."],
+  "d83a7aa0d211ddc0": "Włącz alerty",
+  "1493c1fc60fb1dd4": "Wycisz alerty",
+  "3a0ed6f792d5bb62": [["count", "plural", { "one": [["count"], " wątek podrzędny jest zakończony"], "few": [["count"], " wątki podrzędne są zakończone"], "many": [["count"], " wątków podrzędnych jest zakończonych"], "other": [["count"], " wątku podrzędnego jest zakończone"] }]],
+  "96988fc7ca9833e8": "Wątki podrzędne",
+  "da5c18215568f19e": ["Pytanie z wątku ", ["title"]],
+  "2809aeaf6482b9b8": "Twoja odpowiedź",
+  "eccd8cb11994f545": "Informuj wątek nadrzędny o zablokowanych wątkach podrzędnych",
+  "8aa686bbc61b3dcc": "Gdy wątek podrzędny zakończy się błędem lub zada pytanie, jego uśpiony wątek nadrzędny po dwóch minutach dostaje wiadomość i próbuje pomóc. Każda wiadomość kosztuje jedną turę.",
+  "5d4c42d66ddf5726": "Alerty zgodne z profilem paska bocznego",
+  "307c61c8b9271e7b": "Ciche wątki podrzędne",
+  "eb7b2c24e89a6244": "W profilu Praca alarmują tylko wątki służbowe, a w profilu Osobiste tylko osobiste.",
+  "804f4a9a7d6401fb": "Zakończone wątki podrzędne nie alarmują, gdy ich wątek nadrzędny śpi, a gdy wszystkie są zakończone, dostajesz jeden alert. Błąd lub pytanie alarmuje tylko wtedy, gdy wątek nadrzędny nie może go rozwiązać. Zatwierdzenia alarmują zawsze.",
+  "eafff56947fe2261": "powiadomienie praca osobiste konto cisza",
+  "5647e088bea49aa9": "powiadomienie agent nadrzędny zakończone koniec wycisz",
+  "4b1b81c00cd541de": "powiadomienie agent wątek podrzędny błąd pytanie menedżer",
+  "f47001bad96171a8": ["Pytanie z wątku ", { "i": 1, "v": "v" }],
+  "bf05ec4a1a437007": "Alerty wyciszone"
 }

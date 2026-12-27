@@ -271,6 +271,16 @@ async function main() {
   await family.locator("[data-sidebar-fold]").first().click();
   await pause(500);
   report("the parent folds", folded === 0 && (await below()) === 2);
+  await family
+    .getByText(parent + run)
+    .first()
+    .click();
+  await pause(1000);
+  await palette("mute alerts", /^Mute alerts$/);
+  const bells = list.getByRole("img", { name: "Alerts muted" });
+  const muted = await bells.count();
+  await palette("unmute alerts", /^Unmute alerts$/);
+  report("muting a parent mutes its children", muted === 3 && (await bells.count()) === 0);
   const settleChild = async (title) => {
     await family.getByText(title).click();
     await pause(1000);
@@ -330,6 +340,34 @@ async function main() {
     "settling goes to the next card, and Undo returns",
     !saysMovedOn && settledCard !== finished + run && (await card.textContent()) === finished + run,
   );
+
+  // The app waits two minutes before it tells a parent. This makes it four seconds.
+  const waitKey = "t3code:stuck-children-wait:v1";
+  await page.evaluate((key) => localStorage.setItem(key, "4000"), waitKey);
+  await page.reload();
+  await profiles.waitFor();
+  await profile("All projects");
+  const manager = "Tree manager";
+  const broken = `Broken kid${run}`;
+  const managerId = thread(
+    manager,
+    "tree_work",
+    "tree",
+    `launch ${broken} [fail], Slow kid${run} [wait 60]`,
+  );
+  const told = () =>
+    t3("thread", "show", "--base-dir", data, managerId).split("[user]\nAutomatic message").length -
+    1;
+  for (let tries = 0; tries < 20 && told() === 0; tries += 1) await pause(500);
+  await pause(3000);
+  report("a sleeping parent is told once about a failed child", told() === 1);
+  // The middle of its row is a child.
+  await list.getByText(manager + run, { exact: true }).click();
+  await pause(1500);
+  const strip = page.getByRole("navigation", { name: "Child threads" });
+  const entry = strip.getByRole("button", { name: broken });
+  report("its chat lists the child", (await entry.count()) === 1, await strip.innerText());
+  await page.evaluate((key) => localStorage.removeItem(key), waitKey);
 
   await browser.close();
   console.log(failed === 0 ? "all fine" : `${failed} failed`);

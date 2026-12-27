@@ -13177,5 +13177,22 @@
   "bb1270b2126e33f3": ["Em ", ["count"], " ambientes"],
   "7411bdeb7cecff5d": ["Desconectar todos os outros clientes em ", ["environment"], "?"],
   "a3ba97233cdeb61c": ["Desconectar todos os outros clientes em ", ["count"], " ambientes?"],
-  "5effc6199cade99e": ["Os vínculos de outras máquinas param de funcionar: ", ["machines"], "."]
+  "5effc6199cade99e": ["Os vínculos de outras máquinas param de funcionar: ", ["machines"], "."],
+  "d83a7aa0d211ddc0": "Reativar alertas",
+  "1493c1fc60fb1dd4": "Silenciar alertas",
+  "3a0ed6f792d5bb62": [["count", "plural", { "one": [["count"], " thread filha terminou"], "other": [["count"], " threads filhas terminaram"] }]],
+  "96988fc7ca9833e8": "Threads filhas",
+  "da5c18215568f19e": ["Pergunta de ", ["title"]],
+  "2809aeaf6482b9b8": "Sua resposta",
+  "eccd8cb11994f545": "Avisar a thread mãe sobre threads filhas travadas",
+  "8aa686bbc61b3dcc": "Quando uma thread filha falha ou faz uma pergunta, a thread mãe adiada recebe uma mensagem depois de dois minutos e tenta ajudar. Cada mensagem custa um turno.",
+  "5d4c42d66ddf5726": "Os alertas seguem o perfil da barra lateral",
+  "307c61c8b9271e7b": "Threads filhas silenciosas",
+  "eb7b2c24e89a6244": "Em Trabalho, só as threads de trabalho alertam você, e em Pessoal, só as pessoais.",
+  "804f4a9a7d6401fb": "Threads filhas concluídas ficam em silêncio enquanto a thread mãe está adiada, e você recebe um único alerta quando todas terminam. Uma falha ou pergunta só alerta você se a thread mãe não conseguir resolver. Aprovações sempre alertam.",
+  "eafff56947fe2261": "notificação trabalho pessoal conta silêncio",
+  "5647e088bea49aa9": "notificação agente mãe concluída conclusão silenciar",
+  "4b1b81c00cd541de": "notificação agente thread filha falha pergunta gerente",
+  "f47001bad96171a8": ["Pergunta de ", { "i": 1, "v": "v" }],
+  "bf05ec4a1a437007": "Alertas silenciados"
 }
