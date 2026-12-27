@@ -219,6 +219,8 @@ export function pullRequestWaitUpdates(
     if (!snoozedUntil || !isIndefiniteSnooze(snoozedUntil) || isChildrenSnooze(snoozedUntil)) {
       return [{ action: "forget", key, thread, wait }];
     }
+    // The server always lists the links. At the start of the app the rows come before them.
+    if (row.pullRequests === undefined) return [];
     const judgement = judge(wait.pullRequests, row);
     if (judgement.action === "wake") return [{ ...judgement, key, thread, wait }];
     if (isSameSight(wait.pullRequests, judgement.pullRequests)) return [];
