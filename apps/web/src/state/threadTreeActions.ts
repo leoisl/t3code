@@ -30,7 +30,7 @@ import { childrenWithHistory, type TreePlan } from "./threadTreePlan";
 const MAX_READS = 6;
 const MAX_SENDS = 3;
 
-interface Tools extends Pick<Dependencies, "catalogAtom"> {
+interface Tools extends Pick<Dependencies, "catalogAtom" | "maxStored"> {
   readonly registry: AtomRegistry.AtomRegistry;
   readonly commands: ReturnType<typeof createThreadTreeCommands>;
   /** How often each parent's message was sent without an answer. */
@@ -106,6 +106,8 @@ async function putToSleep(
       wasTold(turns.value.runs, child.ref, child, child.reported),
     );
     noteReported(
+      tools.registry,
+      tools,
       Object.fromEntries(
         told.map((child) => [scopedThreadKey(child.ref), childWorkStartedAt(child)]),
       ),

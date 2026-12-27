@@ -39,8 +39,8 @@ export function startThreadTree(
     readonly canOperate: (environmentId: EnvironmentId) => boolean;
   },
 ): () => void {
-  const { catalogAtom, commands, familiesAtom, shellStateAtom } = input;
-  const tools = { registry, commands, catalogAtom, sends: new Map<string, number>() };
+  const { catalogAtom, familiesAtom, shellStateAtom } = input;
+  const tools = { ...input, registry, sends: new Map<string, number>() };
   const timers = new Map<string, { id: string; timer: ReturnType<typeof setTimeout> }>();
   const running = new Set<string>();
   /** Plans the server's own record of the thread spoke against. */
@@ -100,6 +100,8 @@ export function startThreadTree(
     const catalog = registry.get(catalogAtom);
     noteReturnedMachines(registry, catalog);
     noteParents(
+      registry,
+      input,
       parentsOfMoved(
         registry.get(familiesAtom),
         registry.get(threadParentsAtom),
@@ -107,7 +109,7 @@ export function startThreadTree(
       ),
     );
     const { families, planFor } = look();
-    noteReported(newlyOwed(families, registry.get(childHistoryAtom).reported));
+    noteReported(registry, input, newlyOwed(families, registry.get(childHistoryAtom).reported));
     for (const parentKey of timers.keys()) if (!families.has(parentKey)) cancel(parentKey);
     for (const parentKey of families.keys()) {
       if (running.has(parentKey)) continue;

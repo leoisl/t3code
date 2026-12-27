@@ -10,28 +10,24 @@ import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import type { ScopedThreadRef } from "@t3tools/contracts/environment";
 import { isListedThreadLineage } from "@t3tools/contracts/orchestrationV2";
 import * as Schema from "effect/Schema";
-import * as Atom from "effect/reactivity/Atom";
 
 import { connectionAtomRuntime } from "../connection/runtime";
-import {
-  readLocalStorageValue,
-  subscribeLocalStorageKey,
-  writeLocalStorageValue,
-} from "../hooks/useLocalStorage";
 import { appAtomRegistry } from "../rpc/atomRegistry";
+import { rememberedList } from "./rememberedList";
 import { liveShellEnvironmentIdsAtom } from "./shell";
 import { environmentThreadShells } from "./threads";
 
-// By scoped thread key: the last run whose answer was read, and whether that ends with a question.
-const ReadAnswers = Schema.Record(
-  Schema.String,
-  Schema.Struct({ runId: Schema.String, asks: Schema.Boolean }),
-);
-type ReadAnswers = typeof ReadAnswers.Type;
+/** The last run of a thread whose answer was read, and whether that ends with a question. */
+const ReadAnswer = Schema.Struct({ runId: Schema.String, asks: Schema.Boolean });
+type ReadAnswer = typeof ReadAnswer.Type;
 
-const STORAGE_KEY = "t3code:plain-questions:v1";
-const NONE_READ: ReadAnswers = {};
-const MAX_ENTRIES = 2_000;
+const answersList = rememberedList(
+  "t3code:plain-questions:v1",
+  ReadAnswer,
+  (left, right) => left.runId === right.runId,
+);
+export const readAnswersAtom = answersList.atom;
+
 const MAX_READS = 3;
 const MAX_FAILURES = 3;
 const EVALUATE_DELAY_MS = 500;
@@ -39,20 +35,10 @@ const RETRY_MS = 30_000;
 
 export const lastAnswers = createLastAnswerAtoms(connectionAtomRuntime);
 
-const readStored = () => readLocalStorageValue(STORAGE_KEY, NONE_READ, ReadAnswers);
-
-export const readAnswersAtom = Atom.make((get) => {
-  get.addFinalizer(subscribeLocalStorageKey(STORAGE_KEY, () => get.setSelf(readStored())));
-  return readStored();
-});
-
 type AskingThread = Pick<EnvironmentThreadShell, "latestRun" | "settledOverride">;
 
 /** Whether the thread's last turn ended with a question in plain text. A reply starts a new run. */
-export const asksInText = (
-  thread: AskingThread,
-  answer: ReadAnswers[string] | undefined,
-): boolean =>
+export const asksInText = (thread: AskingThread, answer: ReadAnswer | undefined): boolean =>
   answer?.asks === true &&
   thread.settledOverride !== "settled" &&
   thread.latestRun?.status === "completed" &&
@@ -62,33 +48,38 @@ export const asksInText = (
  * Reads last answers for all who need to know whether one asks something. Each is read once and
  * then stored, for every window and the next start.
  */
-function createAnswerReader() {
+export function createAnswerReader(
+  registry = appAtomRegistry,
+  command: Pick<typeof lastAnswers, "read"> = lastAnswers,
+  maxStored?: number,
+) {
   const reading = new Set<string>();
   const failures = new Map<string, { readonly count: number; readonly at: number }>();
   const listeners = new Set<() => void>();
-  let read: ReadAnswers = {};
+  let read: Readonly<Record<string, ReadAnswer>> = {};
 
   const save = () => {
-    if (Object.keys(read).length === 0) return;
     const added = read;
     read = {};
-    writeLocalStorageValue(
-      STORAGE_KEY,
-      (stored: ReadAnswers) => {
-        // Writing a key again keeps its place, so the oldest thread would go first and not the
-        // one that was read longest ago.
-        const others = Object.entries(stored).filter(([key]) => !(key in added));
-        return Object.fromEntries([...others, ...Object.entries(added)].slice(-MAX_ENTRIES));
-      },
-      NONE_READ,
-      ReadAnswers,
-      { keepRejected: true },
+    answersList.add(registry, added, worthOfAnswer, maxStored);
+  };
+  /** Only the last answer of a thread that is not settled is looked at again. */
+  const worthOfAnswer = () => {
+    const needed = new Map(
+      registry
+        .get(environmentThreadShells.quietThreadShellsAtom)
+        .filter(({ settledOverride }) => settledOverride !== "settled")
+        .map(({ environmentId, id, latestRun }) => [
+          scopedThreadKey(scopeThreadRef(environmentId, id)),
+          latestRun?.runId,
+        ]),
     );
+    return (key: string, { runId }: ReadAnswer) => (needed.get(key) === runId ? 1 : 0);
   };
   const isLive = (environmentId: EnvironmentId) =>
-    appAtomRegistry.get(liveShellEnvironmentIdsAtom).has(environmentId);
+    registry.get(liveShellEnvironmentIdsAtom).has(environmentId);
   const find = (key: string, runId: string) => {
-    const answer = read[key] ?? appAtomRegistry.get(readAnswersAtom)[key];
+    const answer = read[key] ?? registry.get(readAnswersAtom)[key];
     return answer?.runId === runId ? answer : undefined;
   };
 
@@ -111,8 +102,8 @@ function createAnswerReader() {
         return true;
       reading.add(attempt);
       void runAtomCommand(
-        appAtomRegistry,
-        lastAnswers.read,
+        registry,
+        command.read,
         { environmentId, input: { threadId, runId } },
         { reportFailure: false },
       ).then((result) => {
@@ -138,7 +129,10 @@ export type AnswerReader = ReturnType<typeof createAnswerReader>;
 export const answerReader = createAnswerReader();
 
 /** Has the last answer of each finished, unsettled thread read, a few at a time. */
-export function startPlainQuestions(): () => void {
+export function startPlainQuestions(
+  registry = appAtomRegistry,
+  answers: AnswerReader = answerReader,
+): () => void {
   const isFinished = (thread: EnvironmentThreadShell, now: string) =>
     thread.settledOverride !== "settled" &&
     thread.archivedAt === null &&
@@ -149,10 +143,10 @@ export function startPlainQuestions(): () => void {
 
   const evaluate = () => {
     const now = new Date().toISOString();
-    for (const thread of appAtomRegistry.get(environmentThreadShells.quietThreadShellsAtom)) {
+    for (const thread of registry.get(environmentThreadShells.quietThreadShellsAtom)) {
       if (!isFinished(thread, now)) continue;
       const ref = scopeThreadRef(thread.environmentId, thread.id);
-      if (!answerReader.read(ref, thread.latestRun!.runId, MAX_READS)) return;
+      if (!answers.read(ref, thread.latestRun!.runId, MAX_READS)) return;
     }
   };
 
@@ -164,12 +158,12 @@ export function startPlainQuestions(): () => void {
     }, EVALUATE_DELAY_MS);
   };
   const unsubscribes = [
-    appAtomRegistry.mount(readAnswersAtom),
-    answerReader.subscribe(evaluate),
-    appAtomRegistry.subscribe(environmentThreadShells.quietThreadShellsAtom, evaluateSoon, {
+    registry.mount(readAnswersAtom),
+    answers.subscribe(evaluate),
+    registry.subscribe(environmentThreadShells.quietThreadShellsAtom, evaluateSoon, {
       immediate: true,
     }),
-    appAtomRegistry.subscribe(liveShellEnvironmentIdsAtom, evaluateSoon),
+    registry.subscribe(liveShellEnvironmentIdsAtom, evaluateSoon),
   ];
   // Also a snooze that ended, and a read that failed.
   const interval = setInterval(evaluate, RETRY_MS);

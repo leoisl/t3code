@@ -68,17 +68,21 @@ export function automaticTurn(turns: Strings, parentKey: string): AutomaticTurn 
   return { runId, messageId: rest.at(-1) ?? "" };
 }
 
-/** Reads each key once between two changes, because every child of every parent looks things up. */
+/**
+ * Reads each key once between two changes, because every child of every parent looks things up.
+ * What the storage cuts stays known here, or it would be stored again, without end.
+ */
 export function openStuckChildrenStore(onChange: () => void) {
-  const stored = new Map<string, Strings>();
+  const known = new Map<string, Strings>();
+  const changed = new Set([SINCE_KEY, HANDLED_KEY, TURNS_KEY]);
   const read = (key: string): Strings => {
-    let value = stored.get(key);
-    if (value === undefined) stored.set(key, (value = readLocalStorageValue(key, NONE, Strings)));
-    return value;
+    if (changed.delete(key))
+      known.set(key, { ...known.get(key), ...readLocalStorageValue(key, NONE, Strings) });
+    return known.get(key) ?? NONE;
   };
-  const stops = [SINCE_KEY, HANDLED_KEY, TURNS_KEY].map((key) =>
+  const stops = [...changed].map((key) =>
     subscribeLocalStorageKey(key, () => {
-      stored.delete(key);
+      changed.add(key);
       onChange();
     }),
   );
