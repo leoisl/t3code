@@ -1,12 +1,20 @@
 // A free ACP agent that starts child threads through T3 Code's MCP tools. Prompts: "start A, B" (create_threads),
 // "start 30 idle" (without a prompt), "launch A, B" (t3_thread_launch), and "wait 5" (seconds, on its own line).
-// Launch options go after a title: [personal] (account tree_personal), [wait 5] (works that long), [notify]
-// (reports the end of its first turn), @<project id>. It answers anything else at once, as its children do.
+// "fail", "ask" (a question card), "question" (in plain text) and "approve" (a permission request) do that.
+// It answers anything else at once, as its children do.
 const readline = require("node:readline");
 
 const sessions = new Map();
 const send = (message) =>
   process.stdout.write(`${JSON.stringify({ jsonrpc: "2.0", ...message })}\n`);
+const asked = new Map();
+/** Asks T3 Code, which asks the user. */
+const ask = (method, params) =>
+  new Promise((resolve) => {
+    const id = `ask-${crypto.randomUUID()}`;
+    asked.set(id, resolve);
+    send({ id, method, params });
+  });
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
 /** One tool call to T3 Code. Its stdio server only passes calls on to this address. */
@@ -48,7 +56,40 @@ async function callTool(session, name, args) {
   return (result?.content ?? []).map((part) => part.text).join("\n");
 }
 
-async function answer(session, prompt) {
+// After a title that it launches: [personal] (account tree_personal), [notify] (reports the end of its first turn),
+// @<project id>, and [wait 5], [fail], [ask], [question] or [approve] for what the thread does. With "then <prompt>"
+// on the next line it sends that prompt to each thread that T3 Code says is stuck.
+async function answer(session, sessionId, prompt) {
+  const line = (word) => new RegExp(`^${word}$`, "m").test(prompt);
+  session.help = /^then (.+)$/m.exec(prompt)?.[1] ?? session.help;
+  if (/^Automatic message.*stuck:$/m.test(prompt)) {
+    const threads = [...prompt.matchAll(/thread id: ([^),]+)/g)].map((match) => match[1]);
+    for (const threadId of session.help ? threads : [])
+      await callTool(session, "t3_thread_send", { threadId, message: session.help });
+    return session.help
+      ? `Sent "${session.help}" to ${threads.length}.`
+      : "I can't help with that.";
+  }
+  if (line("fail")) throw new Error("The build broke: missing semicolon");
+  if (line("question")) return "I found two ways. Should I use the old rounding or the new one?";
+  if (line("ask")) {
+    const requestedSchema = {
+      type: "object",
+      properties: { color: { type: "string", title: "Color", enum: ["Red", "Blue"] } },
+      required: ["color"],
+    };
+    const params = { sessionId, mode: "form", message: "Which color?", requestedSchema };
+    return `Answered: ${JSON.stringify(await ask("elicitation/create", params))}`;
+  }
+  if (line("approve")) {
+    const toolCall = { toolCallId: crypto.randomUUID(), title: "Write a file", kind: "execute" };
+    const options = [
+      { optionId: "allow", name: "Allow once", kind: "allow_once" },
+      { optionId: "reject", name: "Reject", kind: "reject_once" },
+    ];
+    const params = { sessionId, toolCall: { ...toolCall, status: "pending" }, options };
+    return `Decided: ${JSON.stringify(await ask("session/request_permission", params))}`;
+  }
   const wait = /^wait ([\d.]+)/m.exec(prompt);
   if (wait) await sleep(Number(wait[1]) * 1000);
   const order = /^(start|launch) (.+)$/m.exec(prompt.trim());
@@ -74,7 +115,7 @@ async function answer(session, prompt) {
     const projectId = / @(\S+)/.exec(title)?.[1];
     const input = {
       title: title.replace(/ (\[|@).*/, ""),
-      message: /\[(wait [\d.]+)\]/.exec(title)?.[1] ?? "go",
+      message: /\[(wait [\d.]+|fail|ask|question|approve)\]/.exec(title)?.[1] ?? "go",
     };
     if (projectId) input.projectId = projectId;
     if (title.includes("[personal]"))
@@ -104,8 +145,9 @@ async function handle({ method, params }) {
     const prompt = params.prompt.map((part) => part.text ?? "").join("\n");
     let text;
     try {
-      text = await answer(sessions.get(params.sessionId), prompt);
+      text = await answer(sessions.get(params.sessionId), params.sessionId, prompt);
     } catch (error) {
+      if (/^fail$/m.test(prompt)) throw error;
       text = `Tool call failed: ${error.message}`;
     }
     const update = { sessionUpdate: "agent_message_chunk", content: { type: "text", text } };
@@ -117,6 +159,7 @@ async function handle({ method, params }) {
 
 readline.createInterface({ input: process.stdin }).on("line", async (line) => {
   const message = JSON.parse(line);
+  if (message.id !== undefined && !message.method) return asked.get(message.id)?.(message.result);
   if (message.id === undefined || !message.method) return;
   try {
     send({ id: message.id, result: await handle(message) });

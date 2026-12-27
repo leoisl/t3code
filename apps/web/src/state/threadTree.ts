@@ -28,6 +28,7 @@ import {
   shouldSleepForChildren,
   ThreadParents,
 } from "@t3tools/client-runtime/state/thread-tree";
+import { unheardSince } from "@t3tools/client-runtime/state/stuck-thread";
 import type { createThreadTreeCommands } from "@t3tools/client-runtime/state/thread-tree-commands";
 import * as ThreadUndo from "@t3tools/client-runtime/state/thread-undo";
 import { threadReferenceRef } from "@t3tools/client-runtime/thread-origin";
@@ -116,6 +117,27 @@ export function forgetThreadTreeEnvironment(environmentId: EnvironmentId): void 
     { keepRejected: true },
   );
 }
+
+/**
+ * By parent: the last turn that a message about a stuck child started, since when the parent has
+ * not heard which children are done, and the id of that message. Or `after:` and the sleep it is to end.
+ */
+export const AUTOMATIC_TURNS_KEY = "t3code:stuck-children-turns:v1";
+const AutomaticTurns = Schema.Record(Schema.String, Schema.String);
+const NO_TURNS: typeof AutomaticTurns.Type = {};
+/** A turn about a stuck child did not tell the parent which others were done. */
+const heardUntil = (parent: EnvironmentThreadShell, since: string | null) =>
+  since && parent.latestRun
+    ? { ...parent, latestRun: { ...parent.latestRun, requestedAt: since } }
+    : parent;
+const withoutAutomaticTurn = (
+  parentKey: string,
+  parent: EnvironmentThreadShell,
+): EnvironmentThreadShell => {
+  const turn = readLocalStorageValue(AUTOMATIC_TURNS_KEY, NO_TURNS, AutomaticTurns)[parentKey];
+  const [runId, since] = turn?.split(" ") ?? [];
+  return parent.latestRun?.runId === runId && since ? heardUntil(parent, since) : parent;
+};
 
 const keepNewest = <T>(entries: Record<string, T>) =>
   Object.fromEntries(Object.entries(entries).slice(-MAX_ENTRIES));
@@ -364,7 +386,11 @@ export function startThreadTree(
         ? { kind: "wake", id: `wake:${parent.snoozedAt}:${childKeys}`, delay: WAKE_DELAY_MS }
         : null;
     }
-    return shouldSleepForChildren(parent, childrenWithHistory(family), now)
+    return shouldSleepForChildren(
+      withoutAutomaticTurn(parentKey, parent),
+      childrenWithHistory(family),
+      now,
+    )
       ? {
           kind: "sleep",
           id: `sleep:${parent.latestRun?.runId}:${childKeys}`,
@@ -497,7 +523,14 @@ export function startThreadTree(
       const parent = { ...current.parent, lastSnoozeWakeAt: isoOf(thread.lastSnoozeWakeAt) };
       const children = childrenWithHistory(current.family);
       const runId = parent.latestRun?.runId;
-      if (runId === undefined || !shouldSleepForChildren(parent, children, nowIso()))
+      if (
+        runId === undefined ||
+        !shouldSleepForChildren(
+          { ...withoutAutomaticTurn(parentKey, parent), lastSnoozeWakeAt: parent.lastSnoozeWakeAt },
+          children,
+          nowIso(),
+        )
+      )
         return "decline";
       const slept = await runAtomCommand(
         registry,
@@ -525,6 +558,15 @@ export function startThreadTree(
       !isChildrenSnooze(isoOf(thread.snoozedUntil))
     )
       return "done";
+    // Another browser may have sent it a message about a stuck child.
+    const turns = await runAtomCommand(
+      registry,
+      commands.readRecords,
+      { environmentId, input: { threadId, fields: ["runs"] } },
+      { reportFailure: false },
+    );
+    if (turns._tag === "Failure") return "retry";
+    const unheard = unheardSince(turns.value.runs);
     const children: Array<ChildRecord> = [];
     const history = registry.get(childHistoryAtom);
     const { entries } = registry.get(input.catalogAtom);
@@ -563,7 +605,7 @@ export function startThreadTree(
     )
       return "undoable";
     const current = readCurrent();
-    const continuation = current && planContinuation(current.parent, children);
+    const continuation = current && planContinuation(heardUntil(current.parent, unheard), children);
     if (current === null || continuation === null) return "done";
     const { text } = continuation;
     const saveReported = () =>
@@ -619,6 +661,7 @@ export function startThreadTree(
     }, EVALUATE_DELAY_MS);
   };
   const unsubscribe = registry.subscribe(familiesAtom, evaluateSoon);
+  const unsubscribeTurns = subscribeLocalStorageKey(AUTOMATIC_TURNS_KEY, evaluateSoon);
   // Also a change that belongs to no family yet, such as a new child.
   const shellsAtom = Atom.make((get) =>
     [...enabledEnvironmentIds(get(input.catalogAtom))].map((id) => get(input.shellStateAtom(id))),
@@ -627,6 +670,7 @@ export function startThreadTree(
   const interval = setInterval(evaluate, RETRY_MS);
   return () => {
     unsubscribe();
+    unsubscribeTurns();
     unsubscribeShells();
     clearInterval(interval);
     clearTimeout(pending);

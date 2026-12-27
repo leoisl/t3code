@@ -229,6 +229,7 @@
     "./state/thread-undo": "./src/state/threadUndo.ts",
     "./state/thread-settled": "./src/state/threadSettled.ts",
     "./state/thread-settle-waits": "./src/state/threadSettleWaits.ts",
+    "./state/stuck-thread": "./src/state/stuckThread.ts",
     "./state/thread-tree": "./src/state/threadTree.ts",
     "./state/thread-tree-commands": "./src/state/threadTreeCommands.ts",
     "./state/thread-search": "./src/state/threadSearch.ts",

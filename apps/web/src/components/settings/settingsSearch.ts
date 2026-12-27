@@ -914,6 +914,12 @@ const SETTINGS_SEARCH_ITEMS = [
     searchTerms: [msg("notification toast popup completion input approval failure")],
   },
   {
+    id: "tell-parents-about-stuck-children",
+    title: msg("Tell a parent about stuck child threads"),
+    to: "/settings/general",
+    searchTerms: [msg("notification agent child thread failure question manager")],
+  },
+  {
     id: "telemetry",
     title: msg("Telemetry"),
     to: "/settings/general",
