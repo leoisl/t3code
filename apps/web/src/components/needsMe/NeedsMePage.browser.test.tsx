@@ -4,6 +4,7 @@ import type {
   OrchestrationV2TurnItem,
 } from "@t3tools/contracts/orchestrationV2";
 import type * as Context from "effect/Context";
+import * as DateTime from "effect/DateTime";
 import { expect, it, vi } from "vite-plus/test";
 import { page, userEvent } from "vite-plus/test/browser";
 
@@ -352,4 +353,25 @@ it("does not take the rest of an answer to a child for the manager or another ch
   clock.pass();
   await userEvent.keyboard("and");
   await expect.element(other).toHaveValue("and");
+});
+
+it("does not show an older answer as the last one while the thread loads", async () => {
+  /** A thread whose last turn finished after the user's last look. */
+  const worker = (turns: number): FakeThread => ({
+    ...threadWithHistory("worker", turns),
+    row: { latestRunCompletedAt: DateTime.makeUnsafe("2026-03-18T08:00:00.000Z") },
+  });
+  using _environment = installFakeEnvironment([worker(1)]);
+  await using _app = await openApp("/needs-me");
+  const older = page.getByText("Answer 0 for worker.");
+  await expect.element(older).toBeVisible();
+
+  updateThread(worker(2), true);
+  await expect
+    .element(page.getByRole("status", { name: "Loading the thread" }))
+    .toBeInTheDocument();
+  await expect.element(older).not.toBeInTheDocument();
+
+  updateThread(worker(2));
+  await expect.element(page.getByText("Answer 1 for worker.")).toBeVisible();
 });

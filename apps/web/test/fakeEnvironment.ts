@@ -693,8 +693,11 @@ export function installFakeEnvironment(
   };
 }
 
-/** Replaces a thread with what another device or its agent made of it, in the list and in its own view. */
-export function updateThread(thread: FakeThread): void {
+/**
+ * Replaces a thread with what another device or its agent made of it, in the list and in its own
+ * view. With `isRowFirst`, that view does not have it yet.
+ */
+export function updateThread(thread: FakeThread, isRowFirst = false): void {
   threads = threads.map((candidate) => (candidate.id === thread.id ? thread : candidate));
   sequence += 1;
   if (shellSubscriber !== null)
@@ -707,7 +710,7 @@ export function updateThread(thread: FakeThread): void {
       }),
     );
   const subscriber = threadSubscribers.get(thread.id);
-  if (subscriber !== undefined)
+  if (subscriber !== undefined && !isRowFirst)
     Effect.runSync(
       Queue.offerAll(subscriber, [
         { kind: "snapshot", snapshotSequence: sequence, projection: projectionOf(thread) },

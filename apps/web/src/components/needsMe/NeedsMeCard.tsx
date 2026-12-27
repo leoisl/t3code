@@ -21,6 +21,7 @@ import { isEditableFocused } from "../../lib/editableFocus";
 import {
   readThreadShell,
   useProject,
+  useThreadOutline,
   useThreadStatus,
   useThreadVisibleTurnItems,
 } from "../../state/entities";
@@ -75,7 +76,17 @@ export function NeedsMeCard({
     projectId: thread.projectId,
   });
   const cwd = thread.worktreePath ?? project?.workspaceRoot;
-  const turnItems = useThreadVisibleTurnItems(threadRef);
+  const { latestRun } = thread;
+  const runs = useThreadOutline(threadRef)?.projection.runs;
+  // The row is often first to know of a new turn, and a resumed thread counts as live all the while.
+  const isCurrent =
+    latestRun === null ||
+    runs?.some(
+      (run) =>
+        run.id === latestRun.runId && (latestRun.completedAt === null || run.completedAt !== null),
+    ) === true;
+  const loadedItems = useThreadVisibleTurnItems(threadRef);
+  const turnItems = isCurrent ? loadedItems : [];
   const detailStatus = useThreadStatus(threadRef);
   const { settleThread, snoozeThread } = useThreadActions();
   const markVisited = useMarkThreadVisited();
@@ -108,7 +119,8 @@ export function NeedsMeCard({
     prompt?.type === "user_message"
       ? prompt.text.trim().replace(/\s+/g, " ").slice(0, MAX_PROMPT_LENGTH)
       : "";
-  const isLoaded = texts.some((text) => text !== undefined) || detailStatus === "live";
+  const isLoaded =
+    texts.some((text) => text !== undefined) || (isCurrent && detailStatus === "live");
 
   // A settled or sleeping thread cannot be blocked, and the server refuses both for one that is.
   const isBlocked = ["approval", "input", "action", "request"].includes(entry.kind);
@@ -153,7 +165,7 @@ export function NeedsMeCard({
       const result = await settleThread(threadRef);
       // The card showed the last answer, so the thread counts as read. But an Undo in between has
       // to find it as it was.
-      if (result._tag === "Success") {
+      if (result._tag === "Success" && isLoaded) {
         setTimeout(() => {
           if (readThreadShell(threadRef)?.settledOverride === "settled")
             markVisited(threadRef, readAt);
