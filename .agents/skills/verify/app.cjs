@@ -275,11 +275,11 @@ function createApp(folder, isDesktop) {
     // How often it read all messages of a thread since the last start.
     app.page.on("websocket", (socket) =>
       socket.on("framesent", ({ payload }) => {
-        const [, id] =
-          /"orchestration\.getThreadProjection","payload":{"threadId":"([^"]+)","fields":\["messages"\]/.exec(
-            String(payload),
-          ) ?? [];
-        if (id) app.reads.set(id, (app.reads.get(id) ?? 0) + 1);
+        const text = String(payload);
+        if (!text.includes("getThreadProjection")) return;
+        for (const { tag, payload: input } of [JSON.parse(text)].flat())
+          if (tag === "orchestration.getThreadProjection" && input.fields?.includes("messages"))
+            app.reads.set(input.threadId, (app.reads.get(input.threadId) ?? 0) + 1);
       }),
     );
     if (isDesktop) await app.leave();
