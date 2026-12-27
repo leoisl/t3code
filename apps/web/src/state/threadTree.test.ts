@@ -182,6 +182,17 @@ describe("startThreadTree", () => {
     expect(window.sent[0]).toBe(continued);
   });
 
+  it("continues a parent in time while agents start other threads", async () => {
+    const rows = [parent(), row("child", settled)];
+    using window = openWindow(rows);
+    for (let count = 1; count <= 4; count += 1) {
+      await vi.advanceTimersByTimeAsync(2_500);
+      rows.push(row(`other-${count}`, { createdAt: time("10:40:00") }));
+      window.show(...rows);
+    }
+    expect(window.sent).toEqual([continued]);
+  });
+
   it("asks again under the same id after a lost answer, and only wakes after a refusal", async () => {
     using window = openWindow([parent(), row("child", {})]);
     await vi.advanceTimersByTimeAsync(1_000);

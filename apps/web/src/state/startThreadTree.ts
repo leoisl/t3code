@@ -62,7 +62,7 @@ export function startThreadTree(
         canAct,
         isOwnSleep,
       });
-    return { families, planFor };
+    return { families, planFor, isLookingUp: lookups.pending };
   };
 
   const cancel = (parentKey: string) => {
@@ -108,13 +108,15 @@ export function startThreadTree(
         new Set(enabledEnvironmentIds(catalog)),
       ),
     );
-    const { families, planFor } = look();
+    const { families, planFor, isLookingUp } = look();
     noteReported(registry, input, newlyOwed(families, registry.get(childHistoryAtom).reported));
     for (const parentKey of timers.keys()) if (!families.has(parentKey)) cancel(parentKey);
     for (const parentKey of families.keys()) {
       if (running.has(parentKey)) continue;
       const plan = planFor(parentKey);
       if (timers.get(parentKey)?.id === plan?.id) continue;
+      // Planned again in a moment. Until then it stays, or agents that start threads would hold up others.
+      if (plan === null && isLookingUp && timers.has(parentKey)) continue;
       cancel(parentKey);
       if (plan !== null && declined.get(parentKey) !== plan.id) schedule(parentKey, plan);
     }
