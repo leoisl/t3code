@@ -24,7 +24,7 @@ import { latestUnheldRun } from "@t3tools/shared/orchestrationV2ThreadError";
 import * as DateTime from "effect/DateTime";
 import type * as AtomRegistry from "effect/reactivity/AtomRegistry";
 
-import { type childrenToTell, seenKey, type Stuck } from "./stuckChildrenPlan";
+import { caseKey, type childrenToTell, type Stuck } from "./stuckChildrenPlan";
 import { expectTurn, handOver } from "./stuckChildrenStore";
 
 interface Tools {
@@ -123,10 +123,10 @@ export async function tellParent(
   const reports = await Promise.all(untold.map((entry) => reportOf(tools, entry)));
   const current = readPlan();
   if (current === null || current.snoozedAt !== snoozedAt) return;
-  const stillStuck = new Set(current.stuck.map(seenKey));
+  const stillStuck = new Set(current.stuck.map(caseKey));
   const told = untold.flatMap((entry, at) => {
     const report = reports[at];
-    return report && stillStuck.has(seenKey(entry)) ? [{ entry, report }] : [];
+    return report && stillStuck.has(caseKey(entry)) ? [{ entry, report }] : [];
   });
   if (told.length === 0) return;
   // Known before the turn is, which can be over in an instant.

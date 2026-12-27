@@ -39,7 +39,7 @@ export interface Stuck {
   readonly row: EnvironmentThreadShell;
   readonly case: StuckCase;
 }
-export const seenKey = (stuck: Pick<Stuck, "key" | "case">) => `${stuck.key} ${stuck.case.id}`;
+export const caseKey = (stuck: Pick<Stuck, "key" | "case">) => `${stuck.key} ${stuck.case.id}`;
 
 const isPast = ({ since }: Knowledge, environmentId: string, at: string) =>
   since[environmentId] === undefined || Date.parse(at) <= Date.parse(since[environmentId]);

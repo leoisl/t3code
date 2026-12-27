@@ -71,6 +71,7 @@ function openServer(start: ReadonlyArray<OrchestrationV2ThreadShell>) {
   const messages: Array<{ id: string; text: string }> = [];
   const sleeps = new Set<string>();
   const failures: Array<Failure> = [];
+  const unreadable = new Set<string>();
   const windows: Array<() => void> = [];
   const stops: Array<() => void> = [];
   const commands = {
@@ -87,7 +88,9 @@ function openServer(start: ReadonlyArray<OrchestrationV2ThreadShell>) {
                   userMessageId: id,
                   requestedAt: now(),
                 }))
-              : [{ id: threads.find(({ id }) => id === target.input.threadId)?.latestRunId }],
+              : threads.flatMap(({ id, latestRunId }) =>
+                  id === target.input.threadId && !unreadable.has(id) ? [{ id: latestRunId }] : [],
+                ),
           messages: [],
         })),
     },
@@ -114,6 +117,8 @@ function openServer(start: ReadonlyArray<OrchestrationV2ThreadShell>) {
   return {
     messages,
     failNext: (failure: Failure) => failures.push(failure),
+    /** Its records don't say what its row says. */
+    loseRecordsOf: (id: string) => unreadable.add(id),
     connect: (isConnected: boolean) => {
       status = isConnected ? "live" : "cached";
       for (const update of windows) update();
@@ -246,6 +251,21 @@ describe("startStuckChildren", () => {
       await minutes(0.1);
       server.connect(true);
     }
+    expect(server.messages).toHaveLength(1);
+  });
+
+  it("still tells about the next child after one it could not tell about", async () => {
+    using server = openServer([row("parent", asleep()), working("a"), working("b")]);
+    const only = server.openWindow();
+    await minutes(1);
+    const parent = row("parent", asleep());
+    server.loseRecordsOf("a");
+    server.show(parent, failed("a"), working("b"));
+    await minutes(4);
+    expect(server.messages).toEqual([]);
+    expect(only.newsFor("a")).toBe("user");
+    server.show(parent, failed("a"), failed("b"));
+    await minutes(3);
     expect(server.messages).toHaveLength(1);
   });
 

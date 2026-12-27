@@ -15,6 +15,7 @@ import { BETWEEN_TURNS_MS, childHandoffAtom, type ParentCharge } from "./childHa
 import type { AnswerReader } from "./plainQuestions";
 import { findStuckTurn, tellParent } from "./stuckChildrenActions";
 import {
+  caseKey,
   childrenToTell,
   isUnread,
   type Knowledge,
@@ -150,8 +151,8 @@ export function startStuckChildren(registry: AtomRegistry.AtomRegistry, input: I
     }
   };
   const running = new Set<string>();
-  /** Tries to end one sleep of a parent with a message. */
-  const tries = new Map<string, { sleep: string; count: number; nextAt: number }>();
+  /** By parent: how often it was tried to tell it about the same children in one sleep. */
+  const tries = new Map<string, { about: string; count: number; nextAt: number }>();
   /** Tells a parent about its stuck children when it is time. Returns when to look again. */
   const tellWhenDue = (known: Knowledge, parentKey: string, family: ThreadFamily): number => {
     const parent = family.parent!;
@@ -164,9 +165,9 @@ export function startStuckChildren(registry: AtomRegistry.AtomRegistry, input: I
     if (!known.isOn || open.length === 0 || !sleepsForChildren(parent) || running.has(parentKey))
       return Number.POSITIVE_INFINITY;
     const now = Date.now();
-    const sleep = parent.snoozedAt ?? "";
+    const about = [parent.snoozedAt, ...open.map(caseKey)].join();
     const last = tries.get(parentKey);
-    const { count, nextAt } = last?.sleep === sleep ? last : { count: 0, nextAt: 0 };
+    const { count, nextAt } = last?.about === about ? last : { count: 0, nextAt: 0 };
     if (count >= MAX_TRIES) {
       handOver(open);
       return Number.POSITIVE_INFINITY;
@@ -175,7 +176,7 @@ export function startStuckChildren(registry: AtomRegistry.AtomRegistry, input: I
     const due = Math.max(firstSeenAt + tellAfter, nextAt);
     if (due > now) return due;
     running.add(parentKey);
-    tries.set(parentKey, { sleep, count: count + 1, nextAt: now + RETRY_MS });
+    tries.set(parentKey, { about, count: count + 1, nextAt: now + RETRY_MS });
     void tellParent(tools, parentKey, () => {
       noteNewMachines();
       return childrenToTell(look(), parentKey, canAct);
