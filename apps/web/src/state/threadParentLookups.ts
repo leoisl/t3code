@@ -13,10 +13,10 @@ import type { OrchestrationV2ThreadShell } from "@t3tools/contracts/orchestratio
 import * as DateTime from "effect/DateTime";
 import type * as AtomRegistry from "effect/reactivity/AtomRegistry";
 
+import { liveSnapshot } from "./liveThreads";
 import {
   type createThreadFamiliesAtom,
   type Dependencies,
-  liveSnapshot,
   noteParents,
   type Since,
   threadKeyOf,

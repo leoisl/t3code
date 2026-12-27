@@ -11,6 +11,7 @@ import * as Atom from "effect/reactivity/Atom";
 import type * as AtomRegistry from "effect/reactivity/AtomRegistry";
 
 import { readLocalStorageValue, subscribeLocalStorageKey } from "../hooks/useLocalStorage";
+import { liveSnapshot } from "./liveThreads";
 import { BETWEEN_TURNS_MS, childHandoffAtom, type ParentCharge } from "./childHandoff";
 import type { AnswerReader } from "./plainQuestions";
 import { findStuckTurn, tellParent } from "./stuckChildrenActions";
@@ -36,7 +37,6 @@ import {
   type createThreadFamiliesAtom,
   type Dependencies,
   firstSights,
-  liveSnapshot,
   type ThreadFamily,
   threadParentsAtom,
 } from "./threadTree";

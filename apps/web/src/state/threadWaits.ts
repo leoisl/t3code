@@ -21,7 +21,7 @@ import {
 } from "./pullRequestWaits";
 import { settleWaitsAtom } from "./settleWaits";
 import type { environmentShell } from "./shell";
-import { isThreadChanging, liveSnapshot } from "./threadTree";
+import { isThreadChanging, liveSnapshot } from "./liveThreads";
 import type { threadEnvironment } from "./threads";
 
 const SHELL_CATCH_UP_MS = 100;

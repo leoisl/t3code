@@ -10,6 +10,7 @@ import * as Atom from "effect/reactivity/Atom";
 import { environmentCatalog } from "../connection/catalog";
 import { connectionAtomRuntime } from "../connection/runtime";
 import { appAtomRegistry } from "../rpc/atomRegistry";
+import { isThreadChanging } from "./liveThreads";
 import { createParentCharge } from "./childHandoff";
 import { answerReader } from "./plainQuestions";
 import { environmentSession, readEnvironmentScope, sessionHasScope } from "./session";
@@ -21,7 +22,6 @@ import {
   createAnsweredShellAtom,
   createThreadFamiliesAtom,
   forgetThreadTreeEnvironment,
-  isThreadChanging,
 } from "./threadTree";
 import { threadEnvironment } from "./threads";
 
