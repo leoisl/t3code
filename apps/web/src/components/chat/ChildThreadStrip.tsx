@@ -18,6 +18,7 @@ import {
   type ThreadPendingUserInput,
   userInputDraftKey,
 } from "@t3tools/client-runtime/state/thread-requests";
+import { hasUnseenPermissionDenial } from "@t3tools/client-runtime/state/thread-settled";
 import { resolveThreadListStatus } from "@t3tools/client-runtime/state/thread-status";
 import { sleepsForChildren } from "@t3tools/client-runtime/state/thread-tree";
 import { AuthOrchestrationOperateScope } from "@t3tools/contracts/auth";
@@ -80,7 +81,14 @@ function ChildEntry(props: { readonly thread: Thread; readonly onOpenThread: Ope
   const newsFor = handoff.newsFor(scopedThreadKey(refOf(thread)));
   const failed = status === "failed" || thread.latestRun?.status === "failed";
   const shown = resolveThreadStatusPresentation(gt, {
-    status: status === "ready" && failed ? "failed" : status,
+    status:
+      status !== "ready"
+        ? status
+        : failed
+          ? "failed"
+          : hasUnseenPermissionDenial(thread)
+            ? "action"
+            : status,
     goal: thread.goal?.status === "active",
     woke: false,
     asks: newsFor === "parent" || newsFor === "user",

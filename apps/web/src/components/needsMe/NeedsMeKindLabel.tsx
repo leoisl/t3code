@@ -11,6 +11,7 @@ const STATUS: Partial<Record<NeedsMeKind, ThreadListStatus>> = {
   action: "action",
   request: "request",
   failed: "failed",
+  denied: "action",
   limited: "limited",
 };
 

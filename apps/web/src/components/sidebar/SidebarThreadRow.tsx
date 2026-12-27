@@ -1227,9 +1227,11 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
       ? { ...resolved.topStatus, label: news.label }
       : resolved.topStatus;
   const childrenWait = useChildrenWait(waitsForChildren ? thread : null);
+  // What a parent needs from the user comes before what it sleeps for.
+  const needsUser = waitsForChildren && (asks || status === "action");
   const shouldRecede = shouldRecedeThreadListRow({
     status,
-    isUnread: isUnread && (!waitsForChildren || asks),
+    isUnread: isUnread && (!waitsForChildren || needsUser),
     isWoke,
     isActive: props.isActive,
     isSelected,
@@ -1471,7 +1473,7 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
     title: thread.title,
     statusLabel: pendingSync
       ? gt`Pending`
-      : ((asks ? undefined : childrenWait?.text) ?? topStatus?.label ?? null),
+      : ((needsUser ? undefined : childrenWait?.text) ?? topStatus?.label ?? null),
     projectDisplayName: props.projectDisplayName,
     isActive: props.isActive,
   });
@@ -1790,7 +1792,7 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
   // The status takes the time's place, wherever the layout puts the time.
   const statusNode = pendingSync ? (
     <PendingSyncLabel />
-  ) : waitsForChildren && !asks ? (
+  ) : waitsForChildren && !needsUser ? (
     <span className="inline-flex min-w-0 items-center gap-1 text-info-foreground">
       <AlarmClockIcon aria-hidden className="size-3 shrink-0" />
       <span className="truncate">{childrenWait?.text}</span>
@@ -2211,13 +2213,13 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
                     <span className="text-xs">
                       <PendingSyncLabel />
                     </span>
-                  ) : childrenWait && !asks && variantAction === "unsnooze" ? (
+                  ) : childrenWait && !needsUser && variantAction === "unsnooze" ? (
                     // The row's label and its hover card have the full text.
                     <span className="inline-flex items-center gap-1 text-xs text-info-foreground tabular-nums">
                       <AlarmClockIcon aria-hidden className="size-3 shrink-0" />
                       {childrenWait.count || null}
                     </span>
-                  ) : variantAction === "unsnooze" && props.snoozedUntil !== null && !asks ? (
+                  ) : variantAction === "unsnooze" && props.snoozedUntil !== null && !needsUser ? (
                     <span className="inline-flex min-w-0 items-center gap-1 whitespace-nowrap text-xs text-info-foreground tabular-nums">
                       {/* The clock tells a wake time from an age at a glance. */}
                       <AlarmClockIcon aria-hidden className="size-3 shrink-0" />

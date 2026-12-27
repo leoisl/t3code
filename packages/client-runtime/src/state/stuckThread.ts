@@ -61,6 +61,8 @@ export function stuckCase(
     if (request.blocking === false && thread.source.activeRunId !== null) return null;
     return { id: `card:${request.id}`, kind: "card", at: DateTime.formatIso(request.createdAt) };
   }
+  // Actions that the provider blocked are the user's to decide, like an approval.
+  if (thread.source.latestRunPermissionDenied === true) return null;
   const run = thread.latestRun;
   if (run === null || (status !== "failed" && status !== "ready")) return null;
   const at = run.completedAt ?? run.requestedAt ?? thread.updatedAt;

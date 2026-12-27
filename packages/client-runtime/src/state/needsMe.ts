@@ -3,6 +3,7 @@ import * as DateTime from "effect/DateTime";
 import type { EnvironmentThreadShell } from "./models.ts";
 import {
   effectiveSnoozed,
+  hasUnseenPermissionDenial,
   hasUnseenRunFailure,
   isThreadWokeUnseen,
   threadWokeAt,
@@ -22,6 +23,8 @@ export type NeedsMeKind =
   | "request"
   | "plan"
   | "failed"
+  /** Its turn ended on actions that the provider blocked. */
+  | "denied"
   | "limited"
   | "asks"
   | "done"
@@ -36,6 +39,7 @@ const RANK: Record<NeedsMeKind, number> = {
   request: 0,
   plan: 0,
   failed: 1,
+  denied: 1,
   limited: 1,
   asks: 2,
   done: 3,
@@ -70,12 +74,16 @@ function resolveKind(
 ): NeedsMeKind | null {
   if (thread.archivedAt !== null || thread.settledOverride === "settled") return null;
   // A parent that sleeps for its children can ask about one it could not help.
-  if (effectiveSnoozed(thread, { now }))
-    return asksInText && isChildrenSnooze(thread.snoozedUntil) ? "asks" : null;
+  if (effectiveSnoozed(thread, { now })) {
+    if (!isChildrenSnooze(thread.snoozedUntil)) return null;
+    if (hasUnseenPermissionDenial({ ...thread, lastVisitedAt })) return "denied";
+    return asksInText ? "asks" : null;
+  }
   const request = resolveThreadRequest(thread);
   if (request !== null) return request;
   const status = resolveThreadListRowStatus({ ...thread, lastVisitedAt });
   if (status === "failed") return "failed";
+  if (status === "action") return "denied";
   // It goes on by itself when the limit resets.
   if (status === "limited") return thread.limitRecovery?.autoResume === true ? null : "limited";
   if (status !== "ready" || thread.latestRun === null) return null;

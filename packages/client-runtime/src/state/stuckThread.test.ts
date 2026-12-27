@@ -27,6 +27,11 @@ describe("stuckCase", () => {
     ["an approval", null, { ...card, pendingRuntimeRequest: { ...request, kind: "command" } }],
     ["an answer that asks something", "run:run", { latestRunId: "run" }],
     ["an answer that asks nothing", null, { latestRunId: "other" }],
+    [
+      "a question about blocked actions",
+      null,
+      { latestRunId: "run", latestRunPermissionDenied: true },
+    ],
     ["an answer while it works again", null, { status: "running", activeRunId: "run" }],
   ])("%s: %s", (_, expected, changes) => {
     const shell = {

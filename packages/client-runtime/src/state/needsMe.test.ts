@@ -69,6 +69,15 @@ const kindOf = (...args: Parameters<typeof resolve>) => resolve(...args)?.kind ?
 const run = shell("any").latestRun!;
 const runtime = shell("any").runtime!;
 const seen = { lastVisitedAt: at(25) };
+const blocked = (snoozedUntil: string | null) =>
+  shell("a", {
+    snoozedUntil,
+    snoozedAt: snoozedUntil && at(21),
+    source: {
+      pendingRuntimeRequest: null,
+      latestRunPermissionDenied: true,
+    } as EnvironmentThreadShell["source"],
+  });
 
 describe("resolveNeedsMe", () => {
   it.each([
@@ -83,6 +92,14 @@ describe("resolveNeedsMe", () => {
       "woke",
     ],
     ["settled", shell("a", { settledOverride: "settled" }), { asksInText: true }, null],
+    ["blocked by the provider", blocked(null), {}, "denied"],
+    ["blocked by the provider, but read", blocked(null), seen, null],
+    [
+      "a parent asleep for its children that was blocked",
+      blocked(CHILDREN_SNOOZE_UNTIL),
+      {},
+      "denied",
+    ],
     ["asleep", shell("a", { snoozedUntil: at(50), snoozedAt: at(21) }), {}, null],
     [
       "a parent asleep for its children",
