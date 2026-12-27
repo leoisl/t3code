@@ -382,57 +382,37 @@ describe("Spec: Delegated Completion Delivery", () => {
     },
   );
 
-  it.effect("a rewind stops the removed turn's subagent and drops its result", () => {
+  it.effect("a rewind stops only the subagents that its removed turns started", () => {
     const parent = Thread.ref("rewind-parent");
     const kept = Thread.ref("rewind-kept-child");
     const removed = Thread.ref("rewind-removed-child");
     return story(
       Story.runningTurn(parent, "one"),
-      Story.when(Thread.delegate(parent, "kept work", { as: kept, completionWake: "always" })),
-      Story.turnStarts(kept, /kept work/),
+      Story.when(Thread.delegate(parent, "first job", { as: kept, completionWake: "always" })),
+      Story.turnStarts(kept, /first job/),
       Story.emit(Provider.turnCompleted(parent)),
-      Story.when(Thread.send(parent, "two")),
-      Story.turnStarts(parent, "two"),
-      Story.when(Thread.delegate(parent, "old work", { as: removed, completionWake: "always" })),
-      Story.turnStarts(removed, /old work/),
-      Story.emit(Provider.turnCompleted(parent)),
-
-      Story.when(Thread.rollback(parent, 1, { restoreFiles: false })),
-      Story.call(Provider.rollbackThread, { threadId: parent }),
-      Story.succeed(Provider.rollbackThread),
-      Story.turnInterrupts(removed),
-      Story.runs(parent, ["completed", "rolled_back"]),
-
-      Story.emit(Provider.assistantMessage(kept, "KEPT RESULT")),
+      Story.emit(Provider.assistantMessage(kept, "FIRST")),
       Story.emit(Provider.turnCompleted(kept)),
-      Story.turnStarts(parent, /KEPT RESULT/),
-    );
-  });
-
-  it.effect("a rewind leaves a kept turn's subagent and its later work alone", () => {
-    const parent = Thread.ref("rewind-followup-parent");
-    const child = Thread.ref("rewind-followup-child");
-    return story(
-      Story.runningTurn(parent, "one"),
-      Story.when(Thread.delegate(parent, "first job", { as: child, completionWake: "always" })),
-      Story.turnStarts(child, /first job/),
-      Story.emit(Provider.turnCompleted(parent)),
-      Story.emit(Provider.assistantMessage(child, "FIRST")),
-      Story.emit(Provider.turnCompleted(child)),
       Story.turnStarts(parent, /FIRST/),
       Story.emit(Provider.turnCompleted(parent)),
 
       Story.when(Thread.send(parent, "two")),
       Story.turnStarts(parent, "two"),
-      Story.when(Thread.send(child, "second job", { createdBy: "agent", creationSource: "mcp" })),
-      Story.turnStarts(child, /second job/),
+      Story.when(Thread.delegate(parent, "old work", { as: removed, completionWake: "always" })),
+      Story.turnStarts(removed, /old work/),
+      // Recorded on turn two, though turn one started the subagent.
+      Story.when(Thread.send(kept, "second job")),
+      Story.turnStarts(kept, /second job/),
       Story.emit(Provider.turnCompleted(parent)),
+
       Story.when(Thread.rollback(parent, 2, { restoreFiles: false })),
       Story.call(Provider.rollbackThread, { threadId: parent }),
       Story.succeed(Provider.rollbackThread),
+      Story.turnInterrupts(removed),
+      Story.runs(parent, ["completed", "completed", "rolled_back"]),
 
-      Story.emit(Provider.assistantMessage(child, "SECOND")),
-      Story.emit(Provider.turnCompleted(child)),
+      Story.emit(Provider.assistantMessage(kept, "SECOND")),
+      Story.emit(Provider.turnCompleted(kept)),
       Story.turnStarts(parent, /SECOND/),
     );
   });

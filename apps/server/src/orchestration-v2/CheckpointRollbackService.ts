@@ -1,15 +1,16 @@
 import {
   CheckpointId,
   CheckpointScopeId,
+  CommandId,
   ProviderThreadId,
   ThreadId,
-  type CommandId,
 } from "@t3tools/contracts/baseSchemas";
 import {
   isIntermediateCheckpointBaseline,
   latestProviderTurnForAttempt,
   repositoryRewindCheckpoint,
   type OrchestrationV2DomainEvent,
+  type OrchestrationV2Subagent,
 } from "@t3tools/contracts/orchestrationV2";
 import { VcsProcessExitError } from "@t3tools/contracts/vcs";
 import * as Context from "effect/Context";
@@ -105,7 +106,7 @@ export interface CheckpointRollbackServiceV2Shape {
     readonly checkpointId: CheckpointId;
     readonly scopeId: CheckpointScopeId;
     readonly restoreFiles?: boolean;
-    /** The rewind command. Names it in the report of unrestored repositories and in the stop of its subagents. */
+    /** The rewind command: names the request when repositories are reported as left unrestored. */
     readonly requestId?: CommandId;
   }) => Effect.Effect<void, CheckpointRollbackExecutionError>;
 }
@@ -695,33 +696,26 @@ export const layer: Layer.Layer<
               );
             }
           }
-          // Nothing shows these subagents once their runs are gone, so stop them as Stop does. One
-          // that a kept run started goes on, whatever a discarded run or the user sent it since.
+          // The agent forgets the subagents these runs started, so stop them as Stop does.
+          // A child's first task names the run that started it; its follow-ups name a later one.
           const { subagents } = yield* projections.getThreadRecords(input.threadId, ["subagents"]);
-          const discardedRunIds = new Set(freshContext.runsToRollback.map((run) => run.id));
-          const isDiscarded = (task: (typeof subagents)[number]) =>
-            task.runId !== null && discardedRunIds.has(task.runId);
-          const childOf = (task: (typeof subagents)[number]) =>
+          const childOf = (task: OrchestrationV2Subagent) =>
             task.childThreadId ?? task.remoteChild?.threadId;
-          const keptChildren = new Set(
-            subagents.filter((task) => !isDiscarded(task)).map((task) => childOf(task)),
+          const startedIn = new Map(
+            subagents.toReversed().map((task) => [childOf(task), task.runId]),
           );
           const discardedTasks = subagents.filter(
             (task) =>
-              task.origin === "app_owned" && isDiscarded(task) && !keptChildren.has(childOf(task)),
+              task.origin === "app_owned" &&
+              freshContext.runsToRollback.some((run) => run.id === startedIn.get(childOf(task))),
           );
           for (const task of discardedTasks) {
-            const delivery = task.completionDelivery?.state;
-            if (delivery === "acknowledged" || delivery === "delivered" || delivery === "disposed")
-              continue;
             events.push(
               yield* makeEvent({
                 type: "subagent.updated",
                 threadId: input.threadId,
-                ...(task.runId === null ? {} : { runId: task.runId }),
                 nodeId: task.id,
                 driver: task.driver,
-                providerInstanceId: task.providerInstanceId,
                 occurredAt: now,
                 payload: {
                   ...task,
@@ -731,21 +725,20 @@ export const layer: Layer.Layer<
               }),
             );
           }
-          const effects =
-            input.requestId === undefined || discardedTasks.length === 0
-              ? []
-              : [
-                  {
-                    id: `effect:${input.requestId}:delegated-tasks.stop`,
-                    commandId: input.requestId,
-                    threadId: input.threadId,
-                    request: {
-                      type: "delegated-tasks.stop" as const,
-                      taskIds: discardedTasks.map((task) => task.id),
-                    },
-                  },
-                ];
-          yield* eventSink.writeWithEffects({ events, effects });
+          const stop = {
+            id: `effect:${input.requestId}:delegated-tasks.stop`,
+            // Not the rewind's own id, which counts as pending until all its effects ended.
+            commandId: CommandId.make(`${input.requestId}:stop-subagents`),
+            threadId: input.threadId,
+            request: {
+              type: "delegated-tasks.stop" as const,
+              taskIds: discardedTasks.map((task) => task.id),
+            },
+          };
+          yield* eventSink.writeWithEffects({
+            events,
+            effects: input.requestId === undefined || discardedTasks.length === 0 ? [] : [stop],
+          });
           return freshContext;
         }),
       );
