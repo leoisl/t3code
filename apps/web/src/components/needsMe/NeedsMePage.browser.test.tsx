@@ -1,9 +1,11 @@
-import { RuntimeRequestId } from "@t3tools/contracts/baseSchemas";
+import { AuthOrchestrationReadScope } from "@t3tools/contracts/auth";
+import { RuntimeRequestId, ThreadId } from "@t3tools/contracts/baseSchemas";
 import type {
   OrchestrationV2RuntimeRequest,
   OrchestrationV2TurnItem,
 } from "@t3tools/contracts/orchestrationV2";
 import type * as Context from "effect/Context";
+import * as DateTime from "effect/DateTime";
 import { expect, it, vi } from "vite-plus/test";
 import { page, userEvent } from "vite-plus/test/browser";
 
@@ -13,10 +15,16 @@ import {
   type FakeDriver,
   type FakeThread,
   installFakeEnvironment,
+  rejectPendingCommand,
   threadWithHistory,
+  updateThread,
 } from "../../../test/fakeEnvironment";
 import { openApp } from "../../../test/openApp";
 import { useComposerDraftStore } from "../../composerDraftStore";
+import { useAttachmentUploadStore } from "../../lib/attachmentUploadQueue";
+import { questionAttachmentDraftId } from "../../questionAttachments";
+import { appAtomRegistry } from "../../rpc/atomRegistry";
+import { environmentSession } from "../../state/session";
 // Loaded with their routes otherwise, which could take longer than a test may.
 import "../ChatView";
 import "./NeedsMePage";
@@ -35,58 +43,113 @@ vi.mock(
 );
 
 const option = (label: string) => ({ label, description: label });
+const COLOR = {
+  id: "color",
+  header: "Color",
+  question: "Which color?",
+  options: [option("Red"), option("Blue")],
+};
+const SIZES = {
+  id: "sizes",
+  header: "Sizes",
+  question: "Which sizes?",
+  options: [option("Small"), option("Medium")],
+  multiSelect: true,
+};
 
-/** A thread that waits for the answer to two questions, neither of which is required. */
-function askingThread(name: string): FakeThread {
+/** A command to approve, or questions to answer. */
+type Ask = { readonly id: string } & (
+  | { readonly command: string }
+  | { readonly questions: ReadonlyArray<object> }
+);
+
+/** A thread that waits for what it asks. The list only knows of the first. */
+function waitingThread(name: string, ...asks: ReadonlyArray<Ask>): FakeThread {
   const thread = threadWithHistory(name, 1);
   const answer = thread.items[1]!;
-  const id = RuntimeRequestId.make(`${name}-request`);
   const createdAt = answer.startedAt!;
+  const requests = asks.map((ask) => {
+    const id = RuntimeRequestId.make(ask.id);
+    const kind = "command" in ask ? ("command" as const) : ("user_input" as const);
+    return { ask, id, kind };
+  });
+  const [first] = requests;
   return {
     ...thread,
     items: [
       ...thread.items,
-      {
-        ...answer,
-        id: `${name}-question`,
-        type: "user_input_request",
-        status: "waiting",
-        completedAt: null,
-        ordinal: 2,
-        requestId: id,
-        questions: [
-          {
-            id: "color",
-            header: "Color",
-            question: "Which color?",
-            options: [option("Red"), option("Blue")],
-          },
-          {
-            id: "sizes",
-            header: "Sizes",
-            question: "Which sizes?",
-            options: [option("Small"), option("Medium")],
-            multiSelect: true,
-          },
-        ],
-      } as unknown as OrchestrationV2TurnItem,
+      ...requests.map(
+        ({ ask, id }, index) =>
+          ({
+            ...answer,
+            id: `${id}-item`,
+            status: "waiting",
+            completedAt: null,
+            ordinal: 2 + index,
+            requestId: id,
+            ...("command" in ask
+              ? { type: "approval_request", requestKind: "command", prompt: ask.command }
+              : { type: "user_input_request", questions: ask.questions }),
+          }) as unknown as OrchestrationV2TurnItem,
+      ),
     ],
-    runtimeRequests: [
-      {
-        id,
-        nodeId: `${name}-node`,
-        providerTurnId: null,
-        nativeRequestRef: null,
-        kind: "user_input",
-        status: "pending",
-        responseCapability: { type: "live", providerSessionId: "session" },
-        createdAt,
-        resolvedAt: null,
-      } as unknown as OrchestrationV2RuntimeRequest,
-    ],
-    row: { status: "waiting", pendingRuntimeRequest: { id, kind: "user_input", createdAt } },
+    runtimeRequests: requests.map(
+      ({ id, kind }) =>
+        ({
+          id,
+          nodeId: `${id}-node`,
+          providerTurnId: null,
+          nativeRequestRef: null,
+          kind,
+          status: "pending",
+          responseCapability: { type: "live", providerSessionId: "session" },
+          createdAt,
+          resolvedAt: null,
+        }) as unknown as OrchestrationV2RuntimeRequest,
+    ),
+    ...(first
+      ? {
+          row: {
+            status: "waiting" as const,
+            pendingRuntimeRequest: { id: first.id, kind: first.kind, createdAt },
+          },
+        }
+      : {}),
   };
 }
+
+/** A thread that waits for the answer to two questions, neither of which is required. */
+const askingThread = (name: string) =>
+  waitingThread(name, { id: `${name}-request`, questions: [COLOR, SIZES] });
+
+/** Makes "manager" the thread that started these. */
+const startedByManager = (...names: ReadonlyArray<string>) =>
+  localStorage.setItem(
+    "t3code:thread-parents:v1",
+    JSON.stringify(
+      Object.fromEntries(
+        names.map((name) => [`${ENVIRONMENT_ID}:${name}`, `${ENVIRONMENT_ID}:manager`]),
+      ),
+    ),
+  );
+
+const inStrip = (name: string) =>
+  page.getByRole("region", { name: `Question from Thread ${name}` });
+
+/** Stops the clock that the pauses go by, so that a test says when one is over. */
+function pauseClock() {
+  let now = 1_000_000;
+  const clock = vi.spyOn(performance, "now").mockImplementation(() => now);
+  return {
+    pass: (ms = 1_000) => {
+      now += ms;
+    },
+    [Symbol.dispose]: () => clock.mockRestore(),
+  };
+}
+
+/** What the app sent, without the notes that a thread was opened. */
+const sent = () => dispatchedCommands().filter(({ type }) => type !== "thread.visit");
 
 /** Presses until it counts: a card ignores its first moment, which could be meant for the one before. */
 const pressUntil = (isDone: () => boolean, press: () => Promise<void>) =>
@@ -116,13 +179,13 @@ it("sends no answer to a question that nobody has read or answered", async () =>
   await vi.waitFor(() => expect(isMedium()).toBe(false));
 
   await userEvent.keyboard("{Enter}");
-  expect(dispatchedCommands()).toEqual([]);
+  expect(sent()).toEqual([]);
 
   await userEvent.keyboard("2");
   await vi.waitFor(() => expect(isMedium()).toBe(true));
   await userEvent.keyboard("{Enter}");
   await vi.waitFor(() =>
-    expect(dispatchedCommands()).toMatchObject([{ answers: { color: "Red", sizes: ["Medium"] } }]),
+    expect(sent()).toMatchObject([{ answers: { color: "Red", sizes: ["Medium"] } }]),
   );
 });
 
@@ -144,11 +207,11 @@ it("takes a thread out of plan mode before its agent carries the plan out", asyn
   await using _app = await openApp("/needs-me");
 
   await pressUntil(
-    () => dispatchedCommands().length > 1,
+    () => sent().length > 1,
     () => page.getByRole("button", { name: "Implement plan" }).click(),
   );
 
-  expect(dispatchedCommands()).toMatchObject([
+  expect(sent()).toMatchObject([
     { interactionMode: "default" },
     { text: expect.stringContaining("1. Do it.") },
   ]);
@@ -156,14 +219,11 @@ it("takes a thread out of plan mode before its agent carries the plan out", asyn
 
 it("keeps an answer typed above a manager's message box when an option is picked instead", async () => {
   const child = askingThread("child");
-  localStorage.setItem(
-    "t3code:thread-parents:v1",
-    JSON.stringify({ [`${ENVIRONMENT_ID}:child`]: `${ENVIRONMENT_ID}:manager` }),
-  );
+  startedByManager("child");
   using _environment = installFakeEnvironment([threadWithHistory("manager", 1), child]);
   await using _app = await openApp(`/${ENVIRONMENT_ID}/manager`);
-  const strip = page.getByRole("region", { name: "Question from Thread child" });
-  await strip.getByRole("textbox", { name: "Your answer" }).fill("Green, as before");
+  const strip = inStrip("child");
+  await strip.getByRole("textbox").fill("Green, as before");
 
   await pressUntil(
     () => strip.getByText("Which sizes?").query() !== null,
@@ -172,4 +232,270 @@ it("keeps an answer typed above a manager's message box when an option is picked
 
   const draft = { environmentId: ENVIRONMENT_ID, threadId: child.id };
   expect(useComposerDraftStore.getState().getComposerDraft(draft)?.prompt).toBe("Green, as before");
+  await expect.element(page.getByText("Your typed text was set aside")).toBeVisible();
+});
+
+it("sends an answer typed above a manager's message box to the child that asked, and keeps it on an error", async () => {
+  startedByManager("one", "two");
+  const asks = (name: string) => waitingThread(name, { id: `${name}-request`, questions: [COLOR] });
+  using _environment = installFakeEnvironment([
+    threadWithHistory("manager", 1),
+    asks("one"),
+    asks("two"),
+  ]);
+  await using _app = await openApp(`/${ENVIRONMENT_ID}/manager`);
+  using clock = pauseClock();
+  const box = inStrip("two").getByRole("textbox");
+  await expect.element(inStrip("one")).toBeVisible();
+  await box.click();
+  clock.pass();
+  // Nothing is typed or chosen yet.
+  await userEvent.keyboard("{Enter}");
+  await userEvent.keyboard("Dawn{Enter}{Enter}");
+
+  const answer = { threadId: "two", requestId: "two-request", answers: { color: "Dawn" } };
+  await vi.waitFor(() => expect(sent()).toMatchObject([answer]));
+  await rejectPendingCommand("The machine is busy.");
+  await expect.element(inStrip("two").getByRole("alert")).toHaveTextContent("The machine is busy.");
+  await expect.element(box).toHaveValue("Dawn");
+
+  await box.click();
+  await userEvent.keyboard("{Enter}");
+  await vi.waitFor(() => expect(sent()).toMatchObject([answer, answer]));
+});
+
+it("can send an answer from above a manager's message box when the child's chat has a file on it", async () => {
+  startedByManager("filer");
+  const request = { id: "filer-request", questions: [COLOR] };
+  using _environment = installFakeEnvironment([
+    threadWithHistory("manager", 1),
+    waitingThread("filer", request),
+  ]);
+  const upload = { attachmentId: "uploaded", environmentId: ENVIRONMENT_ID };
+  useAttachmentUploadStore.setState({ uploadsByImageId: { file: { status: "ready", ...upload } } });
+  const threadId = ThreadId.make("filer");
+  const answer = questionAttachmentDraftId(ENVIRONMENT_ID, threadId, request.id, COLOR.id);
+  useComposerDraftStore.getState().addFiles(answer, [
+    {
+      type: "file",
+      id: "file",
+      name: "names.txt",
+      mimeType: "text/plain",
+      sizeBytes: 4,
+      file: null,
+    },
+  ]);
+  await using _app = await openApp(`/${ENVIRONMENT_ID}/manager`);
+
+  await inStrip("filer").getByRole("textbox").fill("See the file");
+
+  await expect.element(inStrip("filer").getByRole("button", { name: "Send answer" })).toBeEnabled();
+});
+
+it("does not take a double click on one child's answer for the answer to the next child", async () => {
+  startedByManager("upper", "lower");
+  const asks = (name: string) => waitingThread(name, { id: `${name}-request`, command: name });
+  using _environment = installFakeEnvironment(
+    [threadWithHistory("manager", 1), asks("upper"), asks("lower")],
+    { acceptCommands: true },
+  );
+  await using _app = await openApp(`/${ENVIRONMENT_ID}/manager`);
+  using clock = pauseClock();
+  const approve = page.getByRole("button", { name: "Approve", exact: true });
+  await expect.element(approve.nth(1)).toBeVisible();
+  clock.pass();
+  // The strip shrinks from above, so the upper one takes the place of the lower one.
+  await approve.last().click();
+  const first = { threadId: "lower", requestId: "lower-request", decision: "accept" };
+  await vi.waitFor(() => expect(sent()).toMatchObject([first]));
+  updateThread(threadWithHistory("lower", 1));
+  await expect.element(approve).toHaveLength(1);
+
+  await approve.click();
+  // The command would have disabled its button.
+  await expect.element(approve).toBeEnabled();
+  expect(sent()).toHaveLength(1);
+
+  clock.pass();
+  await approve.click();
+  await vi.waitFor(() =>
+    expect(sent()).toMatchObject([
+      first,
+      { threadId: "upper", requestId: "upper-request", decision: "accept" },
+    ]),
+  );
+});
+
+it("does not take a click on one approval of a card for another that comes or goes", async () => {
+  const command = (id: string) => ({ id, command: id });
+  const waiting = (...ids: ReadonlyArray<string>) => waitingThread("runner", ...ids.map(command));
+  using _environment = installFakeEnvironment([waiting("one", "two")], { acceptCommands: true });
+  await using _app = await openApp("/needs-me");
+  using clock = pauseClock();
+  const approve = page.getByRole("button", { name: "Approve", exact: true });
+  await expect.element(approve.nth(1)).toBeVisible();
+  clock.pass();
+  await approve.last().click();
+  const second = { requestId: "two", decision: "accept" };
+  await vi.waitFor(() => expect(sent()).toMatchObject([second]));
+
+  updateThread(waiting("one"));
+  await expect.element(approve).toHaveLength(1);
+  await approve.click();
+  await expect.element(approve).toBeEnabled();
+
+  clock.pass();
+  updateThread(waiting("one", "three"));
+  await expect.element(approve).toHaveLength(2);
+  await approve.last().click();
+  await expect.element(approve.last()).toBeEnabled();
+  expect(sent()).toMatchObject([second]);
+});
+
+it("does not press another button with a key that is still down", async () => {
+  startedByManager("first", "next");
+  const asks = (name: string) => waitingThread(name, { id: `${name}-request`, command: name });
+  using _environment = installFakeEnvironment([
+    threadWithHistory("manager", 1),
+    asks("first"),
+    asks("next"),
+  ]);
+  await using _app = await openApp(`/${ENVIRONMENT_ID}/manager`);
+  using clock = pauseClock();
+  const approve = page.getByRole("button", { name: "Approve", exact: true });
+  await expect.element(approve.nth(1)).toBeVisible();
+  clock.pass();
+  /** Whether the browser may go on to press the button. */
+  const press = (button: Element, repeat: boolean) =>
+    button.dispatchEvent(
+      new KeyboardEvent("keydown", { key: "Enter", repeat, bubbles: true, cancelable: true }),
+    );
+  expect(press(approve.last().element(), false)).toBe(true);
+  // The focus goes there by itself once the first one is gone, see workspaceFocus.ts.
+  expect(press(approve.first().element(), true)).toBe(false);
+  // Pressed somewhere else in the chat.
+  press(document.body, false);
+  expect(press(approve.first().element(), true)).toBe(false);
+  expect(press(approve.first().element(), false)).toBe(true);
+});
+
+it("does not take the rest of a typed answer for keys, when its question is gone", async () => {
+  const question = { id: "question", questions: [COLOR] };
+  using _environment = installFakeEnvironment([waitingThread("asker", question)], {
+    acceptCommands: true,
+  });
+  await using _app = await openApp("/needs-me");
+  using clock = pauseClock();
+  const box = page.getByRole("textbox", { name: "Your own answer" });
+  await box.click();
+  await userEvent.keyboard("Dawn, ");
+  // Answered on the phone, while a command waits behind it.
+  updateThread(waitingThread("asker", { id: "approval", command: "rm -rf build" }));
+  await expect.element(page.getByText(/^This thread moved on/)).toBeVisible();
+
+  // A look at the keyboard can take that long.
+  clock.pass(1_500);
+  for (const key of "and so on") {
+    clock.pass(300);
+    await userEvent.keyboard(key);
+  }
+  clock.pass(1_100);
+  await expect.element(box).toHaveValue("Dawn,");
+  expect(sent()).toEqual([]);
+
+  await userEvent.keyboard("j");
+  await expect.element(page.getByText("rm -rf build")).toBeVisible();
+  clock.pass();
+  await userEvent.keyboard("a");
+  await vi.waitFor(() =>
+    expect(sent()).toMatchObject([{ requestId: "approval", decision: "accept" }]),
+  );
+});
+
+it("does not take the rest of an answer to a child for the manager or another child", async () => {
+  startedByManager("child", "other");
+  const asks = (name: string) => waitingThread(name, { id: `${name}-request`, questions: [COLOR] });
+  using _environment = installFakeEnvironment(
+    [threadWithHistory("manager", 1), asks("child"), asks("other")],
+    { acceptCommands: true },
+  );
+  await using _app = await openApp(`/${ENVIRONMENT_ID}/manager`);
+  using clock = pauseClock();
+  const other = inStrip("other").getByRole("textbox");
+  await inStrip("child").getByRole("textbox").click();
+  await userEvent.keyboard("Dawn, ");
+  updateThread(threadWithHistory("child", 1), true);
+  await expect.element(inStrip("child")).not.toBeInTheDocument();
+  const typeOn = async () => {
+    for (const key of ["a", "n", "d", "{Enter}"]) {
+      clock.pass(300);
+      await userEvent.keyboard(key);
+    }
+  };
+
+  // A look at the keyboard can take that long.
+  clock.pass(1_500);
+  await typeOn();
+  // Where the focus goes by itself in a window that has it, see workspaceFocus.ts.
+  (other.element() as HTMLElement).focus();
+  await typeOn();
+  // A click says where the next keys are meant to go, at once.
+  await other.click();
+  await userEvent.keyboard("Dusk");
+  clock.pass();
+  await userEvent.keyboard("{Enter}");
+
+  // Nothing of the rest was sent before, to the manager or to the other child.
+  const answer = { requestId: "other-request", answers: { color: "Dusk" } };
+  await vi.waitFor(() => expect(sent()).toMatchObject([answer]));
+});
+
+it("does not show an older answer as the last one while the thread loads", async () => {
+  /** A thread whose last turn finished after the user's last look. */
+  const worker = (turns: number): FakeThread => ({
+    ...threadWithHistory("worker", turns),
+    row: { latestRunCompletedAt: DateTime.makeUnsafe("2026-03-18T08:00:00.000Z") },
+  });
+  using _environment = installFakeEnvironment([worker(1)]);
+  await using _app = await openApp("/needs-me");
+  const older = page.getByText("Answer 0 for worker.");
+  await expect.element(older).toBeVisible();
+
+  updateThread(worker(2), true);
+  await expect
+    .element(page.getByRole("status", { name: "Loading the thread" }))
+    .toBeInTheDocument();
+  await expect.element(older).not.toBeInTheDocument();
+
+  updateThread(worker(2));
+  await expect.element(page.getByText("Answer 1 for worker.")).toBeVisible();
+});
+
+it("keeps what the user typed for every question when the thread moves on", async () => {
+  using _environment = installFakeEnvironment([askingThread("writer")]);
+  await using _app = await openApp("/needs-me");
+  const box = page.getByRole("textbox", { name: "Your own answer" });
+  await box.fill("Teal");
+  await pressUntil(
+    () => page.getByText("Which sizes?").query() !== null,
+    () => page.getByRole("button", { name: "Next question" }).click(),
+  );
+  await box.fill("Huge");
+
+  updateThread(threadWithHistory("writer", 1));
+
+  await expect.element(page.getByText(/^This thread moved on/)).toBeVisible();
+  await expect.element(box).toHaveValue("Teal\n\nHuge");
+});
+
+// Last, because the app remembers for a while what this device may do.
+it("says why a question can't be answered from a device that may not", async () => {
+  using _environment = installFakeEnvironment([askingThread("reader")], {
+    scopes: [AuthOrchestrationReadScope],
+  });
+  await using _app = await openApp("/needs-me");
+  appAtomRegistry.refresh(environmentSession.sessionStateAtom(ENVIRONMENT_ID));
+
+  await expect.element(page.getByText("This connection cannot change threads.")).toBeVisible();
+  await expect.element(page.getByRole("button", { name: "Next question" })).toBeDisabled();
 });
