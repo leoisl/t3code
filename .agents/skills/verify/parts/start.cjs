@@ -37,8 +37,18 @@ exports.run = async (app, [asking, waiting, blocker, reviewed]) => {
   );
   await until("two sleeping threads", () => [waiting, reviewed].every(app.isAsleep));
 
-  const knownParents = () => app.page.evaluate(() => localStorage["t3code:thread-parents:v1"]);
-  const parents = await knownParents();
+  const knownParents = () =>
+    app.page.evaluate(() => localStorage["t3code:thread-parents:v1"] ?? "");
+  // A new browser first looks up who started each thread. It would go on with that after the start.
+  const families = [before, during, family];
+  const own = [...families, ...families.flatMap((id) => Object.values(app.children(id)))];
+  let parents = "";
+  let since = Date.now();
+  await until("a window that has looked up all threads", async () => {
+    const known = await knownParents();
+    if (known !== parents) [parents, since] = [known, Date.now()];
+    return own.every((id) => parents.includes(id)) && Date.now() - since > 1000;
+  });
   // The page of an open thread would tell the server at the start that the thread was read.
   await app.showNeedsMe();
   await app.setStuckWait(STUCK_WAIT_MS);
