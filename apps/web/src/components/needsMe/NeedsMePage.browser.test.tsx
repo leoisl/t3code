@@ -455,6 +455,36 @@ it.each(["Your own answer", "Search threads"])(
   },
 );
 
+it("sends a reply under the same id after a lost answer and a reload, and another text under its own", async () => {
+  const row = { latestRunCompletedAt: DateTime.makeUnsafe("2026-03-18T08:00:00.000Z") };
+  using _environment = installFakeEnvironment([{ ...threadWithHistory("replier", 1), row }]);
+  const box = page.getByRole("textbox", { name: "Reply" });
+  /** Sends what is in the box, and loses the answer. */
+  const send = async (count: number) => {
+    await pressUntil(
+      () => sent().length === count,
+      () => page.getByRole("button", { name: "Send" }).click(),
+    );
+    await rejectPendingCommand("The connection was lost.");
+    await expect.element(page.getByRole("alert")).toHaveTextContent("The connection was lost.");
+  };
+  {
+    await using _app = await openApp("/needs-me");
+    await box.fill("Go on");
+    await send(1);
+  }
+
+  await using _app = await openApp("/needs-me");
+  await expect.element(box).toHaveValue("Go on");
+  await send(2);
+  await box.fill("Go on, but slowly");
+  await send(3);
+
+  const [first, again, other] = sent().map(({ commandId }) => commandId);
+  expect(again).toBe(first);
+  expect(other).not.toBe(first);
+});
+
 it("does not take the rest of an answer to a child for the manager or another child", async () => {
   startedByManager("child", "other");
   const asks = (name: string) => waitingThread(name, { id: `${name}-request`, questions: [COLOR] });
