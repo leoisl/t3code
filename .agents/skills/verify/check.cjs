@@ -2,6 +2,7 @@
 // case. Needs the dev server on FOLDER/home with the data of seed.sh or, with "desktop", the app from desktop.sh.
 const { spawnSync } = require("node:child_process");
 const path = require("node:path");
+const { DatabaseSync } = require("node:sqlite");
 const { chromium } = require("playwright");
 
 const folder = path.resolve(process.argv[2]);
@@ -27,6 +28,29 @@ function thread(title, account, model = "todo-list", prompt = "go") {
   const options = ["--base-dir", data, "--provider", account, "--model", model];
   const output = t3("thread", "start", ...options, "--title", title + run, project, prompt);
   return output.trim().split("\n").pop();
+}
+
+/** Gives a thread an open pull request with these checks, as if the server had read it from GitHub. */
+function setPullRequest(threadId, checksState) {
+  const key = { host: "github.com", repository: "test/storefront", number: 123 };
+  const url = "https://github.com/test/storefront/pull/123";
+  const now = new Date().toISOString();
+  const branches = { headBranch: "feature", baseBranch: "main" };
+  const state = { state: "open", isDraft: false, checksState, updatedAt: now, syncedAt: now };
+  const snapshot = { ...state, ...branches, title: "Round prices" };
+  const link = { ...key, url, source: "manual", linkedAt: now, snapshot, stack: null };
+  const database = new DatabaseSync(path.join(data, "userdata/statev2.sqlite"), { timeout: 5000 });
+  database
+    .prepare(
+      `UPDATE orchestration_v2_projection_threads
+       SET payload_json = json_set(payload_json, '$.pullRequests', json(?)) WHERE thread_id = ?`,
+    )
+    .run(JSON.stringify([link]), threadId);
+  database.close();
+  // The server tells its windows about the thread again once something else in it changes.
+  const model = checksState === "pending" ? "multi-turn" : "todo-list";
+  const account = ["--provider", "claude_work", "--model", model];
+  t3("thread", "configure", "--base-dir", data, ...account, threadId);
 }
 
 function report(name, ok, seen = "") {
@@ -202,6 +226,17 @@ async function main() {
   report("the command palette acts on the right thread", settledRight);
   await beside.getByRole("button", { name: "Close", exact: true }).click();
   await pause(500);
+
+  const waiting = "Pull request task";
+  const waitingId = thread(waiting, "claude_work");
+  setPullRequest(waitingId, "pending");
+  await pause(1000);
+  await select(waiting);
+  await palette("snooze until the pull", /Until the pull request changes/);
+  report("a thread waits for its pull request", await isAsleep(waiting), await label(waiting));
+  setPullRequest(waitingId, "failing");
+  await pause(2000);
+  report("it wakes with the reason", /#123: checks failed/.test(await label(waiting)));
 
   const search = page.getByRole("combobox", { name: "Search threads" }).first();
   const find = page.getByPlaceholder("Find in thread");

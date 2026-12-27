@@ -257,7 +257,8 @@ import {
 import { SidebarPointerSensor } from "./Sidebar.pointer";
 import { createSidebarListMotion } from "./Sidebar.motion";
 import { createSidebarShiftGuard } from "./Sidebar.shiftGuard";
-import { pickSnoozePreset, resolveSnoozePresets, type SnoozePreset } from "./Sidebar.snooze";
+import { pickSnoozePreset, resolveSnoozePresets } from "./Sidebar.snooze";
+import { pullRequestSnoozePresets } from "./pullRequestSnooze";
 import { deriveProviderEntriesByEnvironment } from "../providerInstances";
 import { useStableCallback } from "../hooks/useStableCallback";
 import {
@@ -3368,7 +3369,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
 
   const snoozeThreads = async (
     selectedThreads: readonly EnvironmentThreadShell[],
-    preset: Pick<SnoozePreset, "snoozedUntil">,
+    preset: SnoozeChoice,
   ) => {
     if (!checkThreadOperations(selectedThreads, true, messages)) return;
     const coSnoozingKeys = new Set(selectedThreads.map(threadShellKey));
@@ -3461,12 +3462,15 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
       );
       // Presets sync across environments, so the first selected thread's stand for all.
       const menuOpenedAt = new Date();
-      const snoozePresets = resolveSnoozePresets(
-        menuOpenedAt,
-        timestampFormat,
-        selectedThreads[0]!.environmentId,
-        messages,
-      );
+      const snoozePresets = [
+        ...resolveSnoozePresets(
+          menuOpenedAt,
+          timestampFormat,
+          selectedThreads[0]!.environmentId,
+          messages,
+        ),
+        ...pullRequestSnoozePresets(selectedThreads, messages),
+      ];
       const groups = joinableGroups(selectedThreads);
       const clicked = await settlePromise(() =>
         api.contextMenu.show(

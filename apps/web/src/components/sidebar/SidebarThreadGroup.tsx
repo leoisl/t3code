@@ -11,6 +11,7 @@ import {
   hasQueuedTurnStart,
   QUEUED_TURN_START_GRACE_MS,
 } from "@t3tools/client-runtime/state/thread-settled";
+import type { PullRequestWaits } from "@t3tools/client-runtime/state/thread-pull-request-waits";
 import type { SettleWaits } from "@t3tools/client-runtime/state/thread-settle-waits";
 import {
   hasUnseenCompletion,
@@ -26,6 +27,7 @@ import { useLayoutEffect, useState } from "react";
 import { useLocalStorage } from "../../hooks/useLocalStorage";
 import { useDeadlinePassed } from "../../hooks/useDeadline";
 import { observeResize } from "~/lib/observeResize";
+import { pullRequestWaitsAtom } from "../../state/pullRequestWaits";
 import { settleWaitsAtom } from "../../state/settleWaits";
 import { useUiStateStore } from "../../uiStateStore";
 import { pickSnoozePreset, resolveSnoozePresets, type SnoozePreset } from "../Sidebar.snooze";
@@ -153,6 +155,7 @@ function sidebarOutlines(
   settledThreads: readonly Thread[],
   loadedThreads: readonly Thread[],
   settleWaits: SettleWaits,
+  pullRequestWaits: PullRequestWaits,
 ) {
   const result = new Map<string, Outline>();
   const settledGroups = threadGroups(settledThreads);
@@ -180,7 +183,13 @@ function sidebarOutlines(
         sharedWakeAt:
           section === "snoozed" &&
           members.every((t) => t.snoozedUntil === members[0]!.snoozedUntil) &&
-          new Set(keys.map((key) => settleWaits[key]?.blocker.threadId)).size === 1
+          new Set(
+            keys.map(
+              (key) =>
+                settleWaits[key]?.blocker.threadId ??
+                Object.keys(pullRequestWaits[key]?.pullRequests ?? {}).join(" "),
+            ),
+          ).size === 1
             ? (members[0]!.snoozedUntil ?? null)
             : null,
       };
@@ -214,6 +223,7 @@ export function useSidebarOutlines(input: {
 }) {
   const { routeKey, routeRowKeys, threadKeys } = input;
   const settleWaits = useAtomValue(settleWaitsAtom);
+  const pullRequestWaits = useAtomValue(pullRequestWaitsAtom);
   const [stored, setStored] = useLocalStorage(
     COLLAPSED_GROUPS_KEY,
     NO_COLLAPSED_GROUPS,
@@ -235,6 +245,7 @@ export function useSidebarOutlines(input: {
     input.settledThreads,
     input.loadedThreads,
     settleWaits,
+    pullRequestWaits,
   );
   return {
     /** By thread key. */
