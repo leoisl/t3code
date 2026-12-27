@@ -99,8 +99,10 @@ exports.run = async (app, muted) => {
     "a failure that the parent solves alerts nobody",
     app.told(solver).length === 1 &&
       app.isDone(app.children(solver).Jan, 2) &&
-      (await count("Jan")) === 0,
-    await alerts("Jan"),
+      (await count("Jan")) === 0 &&
+      // For the turn before the message. The one about it is quiet.
+      (await alerts("Solver")).filter((alert) => /^Thread completed/.test(alert)).length === 1,
+    [...(await alerts("Jan")), ...(await alerts("Solver"))].join(),
   );
   const asking = [
     ["Approver", app.children(approver).Deb],
