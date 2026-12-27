@@ -1,7 +1,6 @@
-// Finds what belongs to a feature of features.md, by its files, by its names and commits in upstream's files.
-// features.cjs                     says which of our changes belong to no feature yet
-// features.cjs FEATURE...          shows where a feature is, or several that go together
-// features.cjs FEATURE... remove   takes out what is theirs alone, and shows what to do by hand
+// Finds a feature of features.md in its own files and in upstream's. Without a feature, it says what
+// belongs to none yet. With `remove`, it takes out what is the feature's alone. It compares with the
+// nightly that was merged last, or with --nightly=COMMIT.
 const { execFileSync } = require("node:child_process");
 const fs = require("node:fs");
 const path = require("node:path");
@@ -9,10 +8,16 @@ const path = require("node:path");
 const git = (...args) => execFileSync("git", args, { encoding: "utf8", maxBuffer: 2 ** 28 });
 process.chdir(git("rev-parse", "--show-toplevel").trim());
 const lines = (text) => text.split("\n").filter(Boolean);
+const options = process.argv.slice(2);
+const isOption = (arg) => arg.startsWith("--");
+const mergeOfNightly = ["log", "-1", "--grep=^Merge tag 'v.*-nightly", "--format=%P"];
 /** The version of T3 Code that this branch builds on. */
-const nightly = git("log", "-1", "--grep=^Merge tag 'v.*-nightly", "--format=%P")
-  .trim()
-  .split(" ")[1];
+const nightly =
+  options.find((arg) => arg.startsWith("--nightly="))?.slice("--nightly=".length) ??
+  git(...mergeOfNightly)
+    .trim()
+    .split(" ")[1];
+if (!nightly) throw new Error("No merge of a nightly found. Name its commit with --nightly=.");
 // What several features need. In a test, the feature that is tested counts more.
 const SHARED = ["shared", "waits", "answers"];
 
@@ -20,14 +25,14 @@ const features = fs
   .readFileSync(path.join(__dirname, "features.md"), "utf8")
   .split(/^## /m)
   .flatMap((section) => {
-    const [, title, key] = /^(.*?) \(`([\w-]+)`\)$/m.exec(section) ?? [];
+    const [, key] = /^.*? \(`([\w-]+)`\)$/m.exec(section) ?? [];
     const list = (label) => {
       const [, text = ""] =
         new RegExp(`^- ${label}: ([^]*?)(?=\n- |\n\n|$(?![^]))`, "m").exec(section) ?? [];
       return [...text.matchAll(/`([^`]+)`/g)].map(([, item]) => item);
     };
     if (!key) return [];
-    return [{ key, title, files: list("Files"), names: list("Names"), commits: list("Commits") }];
+    return [{ key, files: list("Files"), names: list("Names"), commits: list("Commits") }];
   });
 
 // Our files, and upstream's that we changed.
@@ -98,9 +103,11 @@ function splitAdded(text, start) {
   return parts;
 }
 
-const tidying = lines(git("log", "--format=%H %s", `${nightly}..HEAD`)).flatMap((line) =>
-  /^\w+ (refactor|style)\b/.test(line) ? ["--ignore-rev", line.split(" ")[0]] : [],
-);
+const commits = lines(
+  git("log", "--no-merges", "--format=%H %s", `${nightly}..HEAD`, "--", ...upstreamFiles),
+).map((line) => ({ id: line.split(" ")[0], title: line.slice(line.indexOf(" ") + 1) }));
+const isTidying = ({ title }) => /^(refactor|style)\b/.test(title);
+const tidying = commits.filter(isTidying).flatMap(({ id }) => ["--ignore-rev", id]);
 
 /** Our changes in one of upstream's files, each with the features it belongs to. */
 function changesIn(file) {
@@ -137,23 +144,24 @@ function changesIn(file) {
     const own = ownFileOf(specifier, file);
     if (own) learn(specifier, featureOf.get(own));
   }
-  const byName = ({ text, old }) => {
-    const [ours, theirs] = [text.join("\n"), old.join("\n")];
-    const found = [...names].filter(([name]) => mentions(ours, name) !== mentions(theirs, name));
-    return new Set(found.flatMap(([, keys]) => [...keys]));
-  };
+  const isAbout = ({ text, old }, name) =>
+    mentions(text.join("\n"), name) !== mentions(old.join("\n"), name);
+  const byName = (change) =>
+    new Set([...names].flatMap(([name, keys]) => (isAbout(change, name) ? [...keys] : [])));
+  const byListedName = (change) =>
+    features.flatMap(({ key, names }) => (names.some((name) => isAbout(change, name)) ? key : []));
   const byCommit = ({ start, text }) => {
-    const commits = blame.slice(start, start + text.length).map((line) => line.split(" ")[0]);
-    const isIn = (commit) =>
-      commits.some((each) => !each.startsWith("^") && each.startsWith(commit));
-    return new Set(features.flatMap(({ key, commits: own }) => (own.some(isIn) ? key : [])));
+    const written = blame.slice(start, start + text.length).map((line) => line.split(" ")[0]);
+    const wrote = (commit) =>
+      written.some((each) => !each.startsWith("^") && each.startsWith(commit));
+    return new Set(features.flatMap((feature) => (feature.commits.some(wrote) ? feature.key : [])));
   };
   const tagged = changes.map((change) => {
     // A test can use several features, and it goes with the one it was written for.
     const isTold = (isDoc || isTest) && byCommit(change).size > 0;
-    let keys = isTold ? new Set() : byName(change);
+    let keys = isTold ? new Set(isTest ? byListedName(change) : []) : byName(change);
     // Where ours stands in place of upstream's, taking out one feature must not take another along.
-    if (keys.size === 0 || keys.has("shared") || change.old.length > 0)
+    if (isTold || keys.size === 0 || keys.has("shared") || change.old.length > 0)
       keys = new Set([...keys, ...byCommit(change)]);
     if (isTest && [...keys].some((key) => !SHARED.includes(key)))
       SHARED.forEach((key) => keys.delete(key));
@@ -188,14 +196,18 @@ const show = ({ file, start, text, old }) =>
 function overview() {
   const lost = ownFiles.filter((file) => !featureOf.get(file));
   const loose = all.filter(({ keys }) => keys.length === 0);
-  if (lost.length + loose.length === 0) return console.log("Every change belongs to a feature.");
-  console.log(
-    [
-      "These belong to no feature yet:",
-      ...lost.map((file) => `  ${file}`),
-      ...loose.map(show),
-    ].join("\n"),
+  const listed = features.flatMap((feature) => feature.commits);
+  const unlisted = commits.filter(
+    (commit) =>
+      /^(feat|fix)\b/.test(commit.title) && !listed.some((start) => commit.id.startsWith(start)),
   );
+  const found = [
+    ...lost.map((file) => `  ${file}`),
+    ...loose.map(show),
+    ...unlisted.map(({ id, title }) => `  ${id.slice(0, 10)} ${title}`),
+  ];
+  if (found.length === 0) return console.log("Every change belongs to a feature.");
+  console.log(["These belong to no feature yet:", ...found].join("\n"));
   process.exitCode = 1;
 }
 
@@ -259,7 +271,7 @@ const usersOf = (wanted) =>
   });
 
 function main(args) {
-  const wanted = args.filter((arg) => arg !== "remove");
+  const wanted = args.filter((arg) => arg !== "remove" && !isOption(arg));
   if (wanted.length === 0) return overview();
   const unknown = wanted.find((key) => !features.some((feature) => feature.key === key));
   if (unknown) throw new Error(`features.md has no feature "${unknown}".`);
@@ -284,4 +296,4 @@ function main(args) {
   );
 }
 
-main(process.argv.slice(2));
+main(options);
