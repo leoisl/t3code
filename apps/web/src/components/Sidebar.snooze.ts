@@ -17,6 +17,7 @@ import { readVisibleThreadShells } from "../state/entities";
 import { serverEnvironment } from "../state/server";
 import { readSettleWaits } from "../state/settleWaits";
 import { liveShellEnvironmentIdsAtom } from "../state/shell";
+import { threadParentsAtom } from "../state/threadTree";
 import { formatShortTimestamp } from "../timestampFormat";
 import { pullRequestSnoozePresets } from "./pullRequestSnooze";
 import { toastManager } from "./ui/toast";
@@ -39,7 +40,13 @@ export function resolveSnoozePresets(
   return [
     ...times,
     ...pullRequestSnoozePresets([thread], resolve),
-    ...settleWaitPresets(thread, readVisibleThreadShells(), readSettleWaits(), live),
+    ...settleWaitPresets(
+      thread,
+      readVisibleThreadShells(),
+      readSettleWaits(),
+      appAtomRegistry.get(threadParentsAtom),
+      live,
+    ),
   ];
 }
 

@@ -4,11 +4,14 @@ import { create } from "zustand";
 import { isInsidePortalledPopup } from "../components/chat/useChatShortcuts";
 import { useThreadRouteRef } from "../hooks/useThreadRouteTarget";
 import { isElementOfAnyWindow } from "./ownerWindow";
+import { sideChatPaneOf } from "./sideChatPane";
 
 /** The thread on the right while the keyboard belongs to it; null while the open thread has it. */
 const useBesideFocusStore = create<{ readonly focused: ScopedThreadRef | null }>(() => ({
   focused: null,
 }));
+
+export const readFocusedBesideRef = () => useBesideFocusStore.getState().focused;
 
 /** Null also behind Settings and other pages, which hide both threads. */
 export function useFocusedBesideRef(): ScopedThreadRef | null {
@@ -18,16 +21,13 @@ export function useFocusedBesideRef(): ScopedThreadRef | null {
 
 /** Whether an event started in an ordinary thread on the right, which has a checkout of its own. */
 export function isInBesidePane(target: EventTarget | null): boolean {
-  return (
-    isElementOfAnyWindow(target) &&
-    target.closest("[data-side-chat-pane]")?.querySelector(":scope > [data-beside-header]") != null
-  );
+  return sideChatPaneOf(target)?.querySelector(":scope > [data-beside-header]") != null;
 }
 
 /** The message input of the right thread that `opener` is in, where focus returns from a dialog. */
 export function besideComposerOf(opener: unknown): HTMLElement | null {
   if (!(opener instanceof HTMLElement) || !isInBesidePane(opener)) return null;
-  const threadId = opener.closest<HTMLElement>("[data-side-chat-pane]")?.dataset.sideChatPane;
+  const threadId = sideChatPaneOf(opener)?.dataset.sideChatPane;
   return document.querySelector<HTMLElement>(besideComposerSelector(threadId ?? ""));
 }
 

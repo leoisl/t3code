@@ -3,12 +3,14 @@ import {
   scopedThreadKey,
   scopeThreadRef,
 } from "@t3tools/client-runtime/environment";
-import type {
-  EnvironmentThreadShell,
-  ThreadRunSummary,
+import {
+  type EnvironmentThreadShell,
+  presentThreadShell,
+  type ThreadRunSummary,
 } from "@t3tools/client-runtime/state/models";
+import { effectiveSnoozed } from "@t3tools/client-runtime/state/thread-settled";
 import { resolveThreadListStatus } from "@t3tools/client-runtime/state/thread-status";
-import { mayHaveParent } from "@t3tools/client-runtime/state/thread-tree";
+import { isChildrenSnooze, mayHaveParent } from "@t3tools/client-runtime/state/thread-tree";
 import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import type { OrchestrationV2ThreadShell } from "@t3tools/contracts/orchestrationV2";
 import * as DateTime from "effect/DateTime";
@@ -57,6 +59,15 @@ const CHECK_DELAY_MS = 250;
 const Finished = Schema.Record(Schema.String, Schema.String);
 const NONE_FINISHED: typeof Finished.Type = {};
 const finishedAtom = storedAtom(FINISHED_KEY, NONE_FINISHED, Finished);
+
+/** Whether the user snoozed it as it is. A new question or failure ends that. */
+const isPutAside = (environmentId: EnvironmentId, thread: OrchestrationV2ThreadShell): boolean => {
+  if (!thread.snoozedUntil || isChildrenSnooze(DateTime.formatIso(thread.snoozedUntil)))
+    return false;
+  return effectiveSnoozed(presentThreadShell(environmentId, thread), {
+    now: new Date().toISOString(),
+  });
+};
 
 /** The user's rules for alerts, on top of upstream's settings. */
 export function createThreadAlerts(registry: AtomRegistry.AtomRegistry) {
@@ -109,9 +120,11 @@ export function createThreadAlerts(registry: AtomRegistry.AtomRegistry) {
     prior: ThreadAlert | undefined,
   ): ThreadAlert => {
     if (!get(quietChildrenAtom)) return "normal";
-    // What was on hold is dealt with now, so it never alerts.
-    if (thread.settledOverride === "settled")
-      return prior === "hold" || prior === "asks" ? prior : "normal";
+    const isSettled = thread.settledOverride === "settled";
+    // What was on hold is dealt with now, so it does not alert.
+    if ((prior === "hold" || prior === "asks") && (isSettled || isPutAside(environmentId, thread)))
+      return prior;
+    if (isSettled) return "normal";
     const threadKey = keyOf(environmentId, thread);
     const parentKey = get(threadParentsAtom)[threadKey];
     if (parentKey === undefined && prior !== undefined && mayHaveParent(thread)) {

@@ -342,10 +342,7 @@ export function useSidebarDrafts(
         ) {
           continue;
         }
-        const composer =
-          (draftKey === routeDraftId ? routeDraftComposer : null) ??
-          store.draftsByThreadKey[draftKey];
-        if (isDraftInProfile?.(session, composer) === false) continue;
+        if (isDraftInProfile?.(session, store.draftsByThreadKey[draftKey]) === false) continue;
         // Composer edits stay frozen while open; terminals and pending keys come and go live.
         const isListed =
           pendingOwners.has(draftKey) ||

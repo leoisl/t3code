@@ -1,5 +1,5 @@
 import { EMPTY_SHELL_STATE, type EnvironmentShellState } from "@t3tools/client-runtime/state/shell";
-import { stuckMessageId } from "@t3tools/client-runtime/state/stuck-thread";
+import { doneMessageId } from "@t3tools/client-runtime/state/stuck-thread";
 import { CHILDREN_SNOOZE_UNTIL } from "@t3tools/client-runtime/state/thread-tree";
 import type { createThreadTreeCommands } from "@t3tools/client-runtime/state/thread-tree-commands";
 import * as ThreadUndo from "@t3tools/client-runtime/state/thread-undo";
@@ -165,7 +165,9 @@ describe("startThreadTree", () => {
     await vi.advanceTimersByTimeAsync(60_000);
     expect(window.sent).toEqual([]);
     const undo = ThreadUndo.begin("settle", "local:child");
-    window.show(parent(), row("child", settled));
+    // By the slow clock of its machine, that was before the parent's turn.
+    const slow = time("09:00:00");
+    window.show(parent(), row("child", { ...settled, settledAt: slow, updatedAt: slow }));
     await vi.advanceTimersByTimeAsync(20_000);
     expect(window.sent).toEqual([]);
     undo.finish();
@@ -206,28 +208,34 @@ describe("startThreadTree", () => {
     expect(window.sent[0]).toMatch(/^wake/);
   });
 
-  it("tells of a child that settled before a turn about a stuck one", async () => {
-    // It slept from 10:21, had a scheduled turn, and then the one about the stuck child.
-    const stuckTurn = { latestRunId: "3" as never, latestRunRequestedAt: time("10:40:00") };
-    const sleep = { ...asleep, snoozedAt: time("10:41:00") };
-    using server = openWindow(
-      [
-        parent({ ...sleep, ...stuckTurn }),
-        row("child", { ...settled, updatedAt: time("10:30:00") }),
-      ],
-      [],
-      [
-        { ordinal: 1, userMessageId: "first", requestedAt: time("10:10:00") },
-        { ordinal: 2, userMessageId: "scheduled", requestedAt: time("10:35:00") },
-        {
-          ordinal: 3,
-          userMessageId: stuckMessageId("parent", DateTime.formatIso(snoozedAt), []),
-          requestedAt: time("10:40:00"),
-        },
-      ],
-    );
+  it("tells of a child that settled before another turn, for a stuck child or the user", async () => {
+    using window = openWindow([parent()]);
+    await vi.advanceTimersByTimeAsync(1_000);
+    const born = { createdAt: time("10:16:00") };
+    window.show(parent(), row("child", born));
+    await vi.advanceTimersByTimeAsync(1_000);
+    const child = row("child", { ...settled, ...born, updatedAt: time("10:30:00") });
+    const turn: Row = { latestRunId: "two" as never, latestRunRequestedAt: time("10:30:03") };
+    window.show(parent({ ...turn, status: "running", latestRunCompletedAt: null }), child);
+    await vi.advanceTimersByTimeAsync(5_000);
+    window.show(parent(turn), child);
+    await vi.advanceTimersByTimeAsync(2_000);
+    expect(window.sent).toEqual(["sleep"]);
+    window.show(parent({ ...asleep, ...turn, snoozedAt: time("10:41:00") }), child);
     await vi.advanceTimersByTimeAsync(7_000);
-    expect(server.sent[0]).toMatch(/^continue/);
+    expect(window.sent[1]).toMatch(/^continue/);
+  });
+
+  it("does not repeat what another browser told the parent", async () => {
+    const work = { childKey: "local:child", caseId: DateTime.formatIso(time("10:16:00")) };
+    const told = doneMessageId("parent", DateTime.formatIso(snoozedAt), [work]);
+    using window = openWindow([parent({})], [], [{ userMessageId: told }]);
+    await vi.advanceTimersByTimeAsync(1_000);
+    // By the fast clock of its machine, the child settled during the turn that told of it.
+    const child = { createdAt: time("10:16:00"), settledAt: time("10:19:00") };
+    window.show(parent({}), row("child", { ...child, settledOverride: "settled" }));
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(window.sent).toEqual([]);
   });
 
   it("finds the settled children of a parent that sleeps at the first start", async () => {

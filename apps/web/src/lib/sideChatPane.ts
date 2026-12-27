@@ -19,7 +19,33 @@ import { isThreadPoppedOut } from "../threadPopoutStore";
 
 /** Whether an event started in the side chat pane (`data-side-chat-pane`), which the main chat ignores. */
 export function isInSideChatPane(target: EventTarget | null): boolean {
-  return isElementOfAnyWindow(target) && target.closest("[data-side-chat-pane]") !== null;
+  return sideChatPaneOf(target) !== null;
+}
+
+/**
+ * The pane on the right that an event belongs to, or null for the open thread. When what had the
+ * focus is gone, such as an approval's button, keys start at the page and stay with their thread.
+ */
+export function sideChatPaneOf(target: EventTarget | null): HTMLElement | null {
+  if (!isElementOfAnyWindow(target)) return null;
+  const page = target.ownerDocument;
+  return target === page.body ? paneWithKeyboard(page) : target.closest("[data-side-chat-pane]");
+}
+
+/** The pane of an ordinary thread on the right while `trackBesideFocus` marks it, and in sight. */
+const paneWithKeyboard = (page: Document) =>
+  page.querySelector<HTMLElement>(
+    '[data-beside-focus="beside"] [data-side-chat-pane]:not([inert] *):has(> [data-beside-header])',
+  );
+
+/**
+ * Whether a paste belongs to the pane on the right. It starts at the selected text, which can be on
+ * the other side, so next to an ordinary thread the keyboard decides.
+ */
+export function isPasteInSideChatPane(event: ClipboardEvent, page: Document): boolean {
+  return page.documentElement.dataset.besideFocus === undefined
+    ? isInSideChatPane(event.target)
+    : paneWithKeyboard(page) !== null;
 }
 
 /**

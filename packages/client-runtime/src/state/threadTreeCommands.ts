@@ -12,6 +12,7 @@ import type { EnvironmentRegistry } from "../connection/registry.ts";
 import { snoozeThread, startThreadTurn, unsnoozeThread } from "../operations/commands.ts";
 import { request } from "../rpc/client.ts";
 import { createEnvironmentCommand } from "./runtime.ts";
+import { isStuckMessageId } from "./stuckThread.ts";
 import { CHILDREN_SNOOZE_UNTIL } from "./threadTree.ts";
 
 type Thread = Pick<OrchestrationV2AppThread, "id" | "runtimeMode" | "interactionMode">;
@@ -36,8 +37,8 @@ const readThread = Effect.fn("ThreadTree.readThread")(function* (threadId: Threa
 
 /**
  * The server answers a repeated command id from its receipt. So each id names the one time its
- * command may happen: a sleep once for each turn and wake, and a continuation or a wake once for
- * each sleep.
+ * command may happen: a sleep once for each state of the parent, and a continuation or a wake once
+ * for each sleep.
  */
 export function createThreadTreeCommands<R, E>(
   runtime: Atom.AtomRuntime<EnvironmentRegistry | SecureRandom.SecureRandom | R, E>,
@@ -59,12 +60,12 @@ export function createThreadTreeCommands<R, E>(
       execute: (input: {
         readonly threadId: ThreadId;
         readonly runId: string;
-        readonly lastSnoozeWakeAt: string | null;
+        readonly updatedAt: string;
       }) =>
         snoozeThread({
           threadId: input.threadId,
           commandId: CommandId.make(
-            `thread-tree:sleep:${input.threadId}:${input.runId}:${input.lastSnoozeWakeAt ?? ""}`,
+            `thread-tree:sleep:${input.threadId}:${input.runId}:${input.updatedAt}`,
           ),
           snoozedUntil: CHILDREN_SNOOZE_UNTIL,
         }),
@@ -79,14 +80,13 @@ export function createThreadTreeCommands<R, E>(
         readonly thread: Thread;
         readonly snoozedAt: string;
         readonly text: string;
-        readonly messageId?: string;
+        readonly messageId: string;
       }) => {
-        const id = `thread-tree:continue:${input.thread.id}:${input.snoozedAt}`;
         return startThreadTurn({
           threadId: input.thread.id,
-          commandId: CommandId.make(id),
+          commandId: CommandId.make(`thread-tree:continue:${input.thread.id}:${input.snoozedAt}`),
           message: {
-            messageId: MessageId.make(input.messageId ?? id),
+            messageId: MessageId.make(input.messageId),
             role: "user",
             text: input.text,
             attachments: [],
@@ -95,7 +95,7 @@ export function createThreadTreeCommands<R, E>(
           interactionMode: input.thread.interactionMode,
           dispatchMode: "start",
           // After a lost connection the child can be fine again, so that is checked first.
-          ...(input.messageId === undefined ? {} : { resendAfterSocketLoss: false }),
+          ...(isStuckMessageId(input.messageId) ? { resendAfterSocketLoss: false } : {}),
         });
       },
     }),

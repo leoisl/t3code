@@ -1,4 +1,4 @@
-import { parseScopedThreadKey, scopedThreadKey } from "@t3tools/client-runtime/environment";
+import { scopedThreadKey } from "@t3tools/client-runtime/environment";
 import { runAtomCommand } from "@t3tools/client-runtime/state/runtime";
 import {
   type PullRequestNews,
@@ -79,19 +79,6 @@ export function saveThreadWait(thread: ScopedThreadRef, wait: ThreadWait | undef
   saveSettleWait(thread, wait && "blocker" in wait ? wait : undefined);
   if (pullRequestWait) updateWaits((waits) => ({ ...waits, [key]: pullRequestWait }));
   else if (readPullRequestWaits()[key]) updateWaits((waits) => omit(waits, [key]));
-}
-
-/** Only for a machine the user removes. The app itself also drops machines that come back later. */
-export function clearPullRequestWaitsEnvironment(environmentId: EnvironmentId): void {
-  const keep = <T>(record: Readonly<Record<string, T>>) =>
-    omit(
-      record,
-      Object.keys(record).filter(
-        (key) => parseScopedThreadKey(key)?.environmentId === environmentId,
-      ),
-    );
-  updateWaits(keep);
-  updateNews(keep);
 }
 
 /** Wakes each waiting thread once its pull request changed, also while the app was closed. */

@@ -154,18 +154,21 @@ describe("startSettleWaits", () => {
     expect(readSettleWaits()).toEqual(kept);
   });
 
-  it("wakes a thread whose blocker was on a removed machine and drops that machine's waits", async () => {
+  it("wakes a thread whose blocker was on a removed machine and keeps that machine's waits", async () => {
     const away = EnvironmentId.make("away");
     saveSettleWait(thread, { ...wait, blocker: scopeThreadRef(away, blocker.threadId) });
-    saveSettleWait(scopeThreadRef(away, thread.threadId), wait);
+    // Its server keeps it asleep, and the machine can be added again.
+    const sleeper = scopeThreadRef(away, thread.threadId);
+    saveSettleWait(sleeper, wait);
+    const keptBoth = { ...kept, [scopedThreadKey(sleeper)]: wait };
     using watcher = watch(shell(null));
     await vi.advanceTimersByTimeAsync(1_000);
     expect(watcher.wakes).toEqual([]);
 
     clearSettleWaitsEnvironment(away);
     await vi.advanceTimersByTimeAsync(60_000);
-    expect(watcher.wakes).toEqual([{ threadId: thread.threadId, stored: kept }]);
-    expect(readSettleWaits()).toEqual(kept);
+    expect(watcher.wakes).toEqual([{ threadId: thread.threadId, stored: keptBoth }]);
+    expect(readSettleWaits()).toEqual(keptBoth);
   });
 
   it("tries a failed wake again later instead of at once, also after a restart", async () => {

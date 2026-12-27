@@ -13,7 +13,7 @@ import {
   useState,
   useSyncExternalStore,
 } from "react";
-import { BackgroundThreadContext } from "./backgroundThread";
+import { BackgroundThreadContext, HiddenThreadContext } from "./backgroundThread";
 import { useStableCallback } from "~/hooks/useStableCallback";
 import { type PendingUserInput } from "../../session-logic";
 import type { PendingUserInputDraftAnswer } from "@t3tools/client-runtime/state/pending-user-input";
@@ -203,14 +203,16 @@ const ComposerPendingUserInputCard = memo(function ComposerPendingUserInputCard(
   };
 
   const selectOptionFromShortcut = useEffectEvent(handleOptionSelection);
-  const backgroundThread = use(BackgroundThreadContext);
+  // A thread in sight that stands down is the one on the right: it takes the keys of its pane.
+  const inPane = use(BackgroundThreadContext);
+  const hiddenThread = use(HiddenThreadContext);
   const shortcutOptionCount =
-    activeQuestion && !responseDisabled && !isCollapsed && !backgroundThread
+    activeQuestion && !responseDisabled && !isCollapsed && !hiddenThread
       ? Math.min(activeQuestion.options.length, 9)
       : 0;
   const answerBoxFocused = useSyncExternalStore(
     (onChange) => subscribeToDocumentFocus(ownerDocument, onChange),
-    () => isComposerEditorElement(ownerDocument.activeElement),
+    () => isComposerEditorElement(ownerDocument.activeElement, inPane),
   );
   const shortcutBadgePrefix =
     shortcutOptionCount > 0 && answerBoxFocused
@@ -225,10 +227,10 @@ const ComposerPendingUserInputCard = memo(function ComposerPendingUserInputCard(
     const handler = (event: globalThis.KeyboardEvent) => {
       if (event.defaultPrevented) return;
       const target = event.target;
-      if (isInSideChatPane(target)) return;
+      if (isInSideChatPane(target) !== inPane) return;
       // Focus starts in the answer box, where a bare digit types, so a modifier selects there.
       let digit: number;
-      if (isComposerEditorElement(target)) {
+      if (isComposerEditorElement(target, inPane)) {
         digit = answerBoxShortcutDigit(event);
       } else {
         if (event.metaKey || event.ctrlKey || event.altKey) return;
@@ -254,7 +256,7 @@ const ComposerPendingUserInputCard = memo(function ComposerPendingUserInputCard(
     };
     ownerDocument.addEventListener("keydown", handler);
     return () => ownerDocument.removeEventListener("keydown", handler);
-  }, [activeQuestion, shortcutOptionCount, ownerDocument]);
+  }, [activeQuestion, inPane, shortcutOptionCount, ownerDocument]);
 
   if (!activeQuestion) {
     return null;
@@ -477,10 +479,10 @@ function OptionRadio({ checked }: { checked: boolean }) {
   );
 }
 
-function isComposerEditorElement(target: EventTarget | null): boolean {
+function isComposerEditorElement(target: EventTarget | null, inPane: boolean): boolean {
   return (
     target instanceof Element &&
-    !isInSideChatPane(target) &&
+    isInSideChatPane(target) === inPane &&
     target.closest('[data-testid="composer-editor"]') !== null
   );
 }

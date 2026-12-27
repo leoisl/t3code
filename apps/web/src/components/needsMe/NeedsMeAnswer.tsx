@@ -22,7 +22,11 @@ import {
   useChildThreadInputs,
   useQuietThreadProjection,
 } from "../../state/entities";
-import { environmentThreadDetails, startComposerTurn } from "../../state/threads";
+import {
+  environmentThreadDetails,
+  startComposerTurn,
+  threadEnvironment,
+} from "../../state/threads";
 import { useOrchestrationCommand } from "../../state/use-orchestration-command";
 import { ChildApproval } from "../chat/ChildThreadApprovals";
 import { ComposerPendingUserInputPanel } from "../chat/ComposerPendingUserInputPanel";
@@ -319,6 +323,9 @@ function MessageReply({
   const m = useMessages();
   const { thread, kind } = entry;
   const startTurn = useOrchestrationCommand(startComposerTurn, { reportFailure: false });
+  const setMode = useOrchestrationCommand(threadEnvironment.setInteractionMode, {
+    reportFailure: false,
+  });
   const [isSending, setSending] = useState(false);
   const [error, setError] = useState<string | null>(null);
   // The server answers a repeated command from its receipt, so trying the same text again after a
@@ -338,19 +345,34 @@ function MessageReply({
     setSending(true);
     setError(null);
     onAnswer("sending");
-    const result = await startTurn({
-      environmentId: thread.environmentId,
-      input: {
-        threadId: thread.id,
-        commandId: CommandId.make(`needs-me:reply:${messageId}`),
-        message: { messageId, role: "user", text, attachments: [] },
-        runtimeMode: thread.runtimeMode,
-        interactionMode: implemented === null ? thread.interactionMode : "default",
-        ...(implemented === null
-          ? {}
-          : { sourceProposedPlan: { threadId: thread.id, planId: implemented.planId } }),
-      },
-    });
+    // A message doesn't change the mode of its thread, so an agent would only plan on.
+    const mode =
+      implemented !== null && thread.interactionMode !== "default"
+        ? await setMode({
+            environmentId: thread.environmentId,
+            input: {
+              threadId: thread.id,
+              interactionMode: "default",
+              createdAt: new Date().toISOString(),
+            },
+          })
+        : null;
+    const result =
+      mode?._tag === "Failure"
+        ? mode
+        : await startTurn({
+            environmentId: thread.environmentId,
+            input: {
+              threadId: thread.id,
+              commandId: CommandId.make(`needs-me:reply:${messageId}`),
+              message: { messageId, role: "user", text, attachments: [] },
+              runtimeMode: thread.runtimeMode,
+              interactionMode: implemented === null ? thread.interactionMode : "default",
+              ...(implemented === null
+                ? {}
+                : { sourceProposedPlan: { threadId: thread.id, planId: implemented.planId } }),
+            },
+          });
     setSending(false);
     if (result._tag === "Success") {
       if (implemented === null) setReplyDraft(replyKey(entry.key), "");
