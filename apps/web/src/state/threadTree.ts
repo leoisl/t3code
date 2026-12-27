@@ -16,7 +16,7 @@ import {
   type ChildHistory,
   isChildrenSnooze,
   ReportedChildren,
-  ThreadParents,
+  type ThreadParents,
 } from "@t3tools/client-runtime/state/thread-tree";
 import { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import type { ScopedThreadRef } from "@t3tools/contracts/environment";
@@ -35,8 +35,8 @@ import {
   subscribeLocalStorageKey,
   writeLocalStorageValue,
 } from "../hooks/useLocalStorage";
+import { rememberedList } from "./rememberedList";
 
-const PARENTS_KEY = "t3code:thread-parents:v1";
 const SINCE_KEY = "t3code:thread-tree-since:v1";
 const REPORTED_KEY = "t3code:thread-tree-reported:v1";
 const REMOVED_KEY = "t3code:thread-tree-removed-machines:v1";
@@ -44,7 +44,6 @@ const SLEEPS_KEY = "t3code:thread-tree-sleeps:v1";
 // The parents this browser put to sleep. It has seen what they wait for.
 const OwnSleeps = Schema.Record(Schema.String, Schema.Boolean);
 const NO_SLEEPS: typeof OwnSleeps.Type = {};
-const NO_PARENTS: ThreadParents = {};
 const NO_REPORTS: ReportedChildren = {};
 const RemovedMachines = Schema.Array(Schema.String);
 const NONE_REMOVED: typeof RemovedMachines.Type = [];
@@ -64,17 +63,14 @@ const update = <T, E>(
   schema: Schema.Codec<T, E>,
 ) => writeLocalStorageValue(key, change, initial, schema, { keepRejected: true });
 
-const readParents = () => readLocalStorageValue(PARENTS_KEY, NO_PARENTS, ThreadParents);
+const parentsList = rememberedList("t3code:thread-parents:v1", Schema.NullOr(Schema.String));
+export const threadParentsAtom = parentsList.atom;
 
-export const threadParentsAtom = Atom.make((get) => {
-  get.addFinalizer(subscribeLocalStorageKey(PARENTS_KEY, () => get.setSelf(readParents())));
-  return readParents();
-});
-
-export const noteParents = (added: ThreadParents) => {
-  if (Object.keys(added).length === 0) return;
-  update(PARENTS_KEY, (parents) => keepNewest({ ...parents, ...added }), NO_PARENTS, ThreadParents);
-};
+export const noteParents = (
+  registry: AtomRegistry.AtomRegistry,
+  input: Dependencies,
+  added: ThreadParents,
+) => parentsList.add(registry, added, () => worthOfParent(registry, input), input.maxStored);
 
 /** What was reported, and since when this feature knows each machine. */
 export const childHistoryAtom = Atom.make((get) => {
@@ -177,6 +173,8 @@ export function noteReturnedMachines(
 export interface Dependencies {
   readonly catalogAtom: Atom.Atom<EnvironmentCatalogState>;
   readonly shellStateAtom: (environmentId: EnvironmentId) => Atom.Atom<EnvironmentShellState>;
+  /** How many answers the browser stores. Only tests set it. */
+  readonly maxStored?: number;
 }
 
 export const liveSnapshot = (shell: EnvironmentShellState): OrchestrationV2ShellSnapshot | null =>
@@ -222,6 +220,31 @@ const isOpen = (thread: EnvironmentThreadShell) =>
   thread.archivedAt === null &&
   thread.settledOverride !== "settled" &&
   thread.handoff?.state !== "departed";
+
+/**
+ * How much it is worth to know a child's parent at the next start: most while the child is open or
+ * the parent sleeps for it, and least when the child is gone.
+ */
+function worthOfParent(
+  registry: AtomRegistry.AtomRegistry,
+  { catalogAtom, shellStateAtom }: Dependencies,
+) {
+  const rows = new Map<string, OrchestrationV2ThreadShell>();
+  const live = new Set<string>();
+  for (const environmentId of enabledEnvironmentIds(registry.get(catalogAtom))) {
+    const shell = liveSnapshot(registry.get(shellStateAtom(environmentId)));
+    if (shell === null) continue;
+    live.add(environmentId);
+    for (const thread of shell.threads) rows.set(threadKeyOf(environmentId, thread), thread);
+  }
+  return (childKey: string, parentKey: string | null): number => {
+    const child = rows.get(childKey);
+    const { snoozedUntil } = (parentKey === null ? undefined : rows.get(parentKey)) ?? {};
+    if (snoozedUntil && isChildrenSnooze(DateTime.formatIso(snoozedUntil))) return 2;
+    if (child) return child.settledOverride === "settled" ? 1 : 2;
+    return live.has(parseScopedThreadKey(childKey)?.environmentId ?? "") ? 0 : 1;
+  };
+}
 
 // The shells keep the object of a thread that did not change, so most updates present one thread.
 const presented = new WeakMap<OrchestrationV2ThreadShell, EnvironmentThreadShell>();

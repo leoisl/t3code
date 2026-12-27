@@ -100,6 +100,8 @@ export function startThreadTree(
     const catalog = registry.get(catalogAtom);
     noteReturnedMachines(registry, catalog);
     noteParents(
+      registry,
+      input,
       parentsOfMoved(
         registry.get(familiesAtom),
         registry.get(threadParentsAtom),
