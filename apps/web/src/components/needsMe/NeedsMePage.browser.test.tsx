@@ -21,6 +21,8 @@ import {
 } from "../../../test/fakeEnvironment";
 import { openApp } from "../../../test/openApp";
 import { useComposerDraftStore } from "../../composerDraftStore";
+import { useAttachmentUploadStore } from "../../lib/attachmentUploadQueue";
+import { questionAttachmentDraftId } from "../../questionAttachments";
 import { appAtomRegistry } from "../../rpc/atomRegistry";
 import { environmentSession } from "../../state/session";
 // Loaded with their routes otherwise, which could take longer than a test may.
@@ -260,6 +262,34 @@ it("sends an answer typed above a manager's message box to the child that asked,
   await box.click();
   await userEvent.keyboard("{Enter}");
   await vi.waitFor(() => expect(sent()).toMatchObject([answer, answer]));
+});
+
+it("can send an answer from above a manager's message box when the child's chat has a file on it", async () => {
+  startedByManager("filer");
+  const request = { id: "filer-request", questions: [COLOR] };
+  using _environment = installFakeEnvironment([
+    threadWithHistory("manager", 1),
+    waitingThread("filer", request),
+  ]);
+  const upload = { attachmentId: "uploaded", environmentId: ENVIRONMENT_ID };
+  useAttachmentUploadStore.setState({ uploadsByImageId: { file: { status: "ready", ...upload } } });
+  const threadId = ThreadId.make("filer");
+  const answer = questionAttachmentDraftId(ENVIRONMENT_ID, threadId, request.id, COLOR.id);
+  useComposerDraftStore.getState().addFiles(answer, [
+    {
+      type: "file",
+      id: "file",
+      name: "names.txt",
+      mimeType: "text/plain",
+      sizeBytes: 4,
+      file: null,
+    },
+  ]);
+  await using _app = await openApp(`/${ENVIRONMENT_ID}/manager`);
+
+  await inStrip("filer").getByRole("textbox").fill("See the file");
+
+  await expect.element(inStrip("filer").getByRole("button", { name: "Send answer" })).toBeEnabled();
 });
 
 it("does not take a double click on one child's answer for the answer to the next child", async () => {

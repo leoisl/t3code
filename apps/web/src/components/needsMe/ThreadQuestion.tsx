@@ -56,7 +56,7 @@ export function ThreadQuestion({
     activeThreadId: thread.id,
     serverProjection: useThreadOutline(threadRef)?.projection ?? null,
     pendingRequests: { approvals: [], userInputs: [request] },
-    supportsQuestionAttachments: false,
+    supportsQuestionAttachments: true,
     composerDraftTarget: threadRef,
     setComposerDraftPrompt: useComposerDraftStore((store) => store.setPrompt),
     promptRef: useRef(""),
@@ -72,7 +72,7 @@ export function ThreadQuestion({
     environmentId: thread.environmentId,
     activeThreadId: thread.id,
     activePendingUserInput: requests.activePendingUserInput,
-    supportsQuestionAttachments: false,
+    supportsQuestionAttachments: true,
   });
   const { activePendingProgress: progress } = draft;
   const question = progress?.activeQuestion ?? null;
