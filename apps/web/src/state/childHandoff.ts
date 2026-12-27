@@ -66,7 +66,7 @@ export type NewsFor = "parent" | "user" | "reading" | null;
 
 /**
  * What the helper of stuck children tells the alerts. A new value means that an answer may have
- * changed. Without a helper every stuck child is the user's.
+ * changed. Without a helper a failure or a card is the user's, and a plain question counts as done.
  */
 export const childHandoffAtom = Atom.make<{ readonly newsFor: (threadKey: string) => NewsFor }>({
   newsFor: () => null,
