@@ -7,11 +7,18 @@ import {
 import { formatThreadLink } from "@t3tools/shared/threadLinks";
 import * as DateTime from "effect/DateTime";
 
+import {
+  type CaseRef,
+  isAutomaticMessageId,
+  isCaseIn,
+  isChildIn,
+  isStuckMessageId,
+} from "./automaticMessage.ts";
 import type { EnvironmentThreadShell } from "./models.ts";
 import type { ThreadPendingUserInput } from "./threadRequests.ts";
 import { effectiveSnoozed } from "./threadSettled.ts";
 import { resolveThreadListStatus } from "./threadStatus.ts";
-import { CHILDREN_SNOOZE_UNTIL, isChildrenSnooze } from "./threadTree.ts";
+import { isChildrenSnooze } from "./threadTree.ts";
 
 /** One time a thread got stuck: a failed run, a question card, or a question in plain text. */
 export interface StuckCase {
@@ -78,63 +85,9 @@ export function stuckCase(
     : null;
 }
 
-/** All messages the thread tree sends start with this, so they never count as the user's. */
-const AUTOMATIC_ID = "thread-tree:";
-const STUCK_ID = `${AUTOMATIC_ID}stuck:`;
-const DONE_ID = `${AUTOMATIC_ID}done:`;
-export const isAutomaticMessageId = (id: string) => id.startsWith(AUTOMATIC_ID);
 /** Agents that can't help each other stop here, until the user writes to one of them. */
 const MAX_MESSAGES_PER_CHILD = 3;
 export const MAX_CHILDREN_PER_MESSAGE = 20;
-
-// FNV-1a. Stored with the messages, so it must never change.
-const hash = (text: string): string => {
-  let value = 0x811c9dc5;
-  for (let index = 0; index < text.length; index += 1) {
-    value = Math.imul(value ^ text.charCodeAt(index), 0x01000193) >>> 0;
-  }
-  return value.toString(36);
-};
-
-interface CaseRef {
-  readonly childKey: string;
-  readonly caseId: string;
-}
-
-/**
- * The id of the message about these cases. The parent's own server keeps it, so every window and
- * every device can read there what the parent was told.
- */
-const messageIdOf =
-  (kind: string) =>
-  (parentId: string, snoozedAt: string, cases: ReadonlyArray<CaseRef>): string =>
-    `${kind}${parentId}:${snoozedAt}:${cases
-      .map(({ childKey, caseId }) => `${hash(childKey)}.${hash(caseId)}`)
-      .join(",")}`;
-export const stuckMessageId = messageIdOf(STUCK_ID);
-/** The id of the message that these children are done. A case is when the work on one had started. */
-export const doneMessageId = messageIdOf(DONE_ID);
-
-export const isStuckMessageId = (id: string) => id.startsWith(STUCK_ID);
-const casesIn = (messageId: string) => messageId.slice(messageId.lastIndexOf(":") + 1).split(",");
-export const isCaseIn = (messageId: string, { childKey, caseId }: CaseRef): boolean =>
-  casesIn(messageId).includes(`${hash(childKey)}.${hash(caseId)}`);
-
-/**
- * Whether the parent was told, from any browser, that this work on a child is done. One that is owed
- * news counts only messages since then: a child can be reopened and get its old start back.
- */
-export function wasToldDone(
-  parentRuns: ReadonlyArray<Pick<OrchestrationV2Run, "userMessageId">>,
-  about: CaseRef,
-  owedSince: string | null,
-): boolean {
-  return parentRuns.some(({ userMessageId: id }) => {
-    if (!id.startsWith(DONE_ID) || !isCaseIn(id, about)) return false;
-    const end = id.lastIndexOf(":");
-    return owedSince === null || id.slice(end - CHILDREN_SNOOZE_UNTIL.length, end) >= owedSince;
-  });
-}
 
 type Message = Pick<
   OrchestrationV2ConversationMessage,
@@ -168,16 +121,11 @@ export function judgeStuckCase(
   /** When the user last wrote to the parent or the child. */
   since: number,
 ): "told" | "exhausted" | "untold" {
-  const child = hash(childKey);
   let count = 0;
   for (const { userMessageId: id, requestedAt } of parentRuns) {
     if (!isStuckMessageId(id)) continue;
     if (isCaseIn(id, { childKey, caseId })) return "told";
-    if (
-      DateTime.toEpochMillis(requestedAt) > since &&
-      casesIn(id).some((candidate) => candidate.startsWith(`${child}.`))
-    )
-      count += 1;
+    if (DateTime.toEpochMillis(requestedAt) > since && isChildIn(id, childKey)) count += 1;
   }
   return count >= MAX_MESSAGES_PER_CHILD ? "exhausted" : "untold";
 }

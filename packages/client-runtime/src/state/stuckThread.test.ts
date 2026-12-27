@@ -3,8 +3,9 @@ import type { OrchestrationV2ThreadShell } from "@t3tools/contracts/orchestratio
 import * as DateTime from "effect/DateTime";
 import { describe, expect, it } from "vite-plus/test";
 
+import { stuckMessageId } from "./automaticMessage.ts";
 import { presentThreadShell } from "./models.ts";
-import { judgeStuckCase, stuckCase, stuckMessageId, userWroteAt } from "./stuckThread.ts";
+import { judgeStuckCase, stuckCase, userWroteAt } from "./stuckThread.ts";
 
 const at = (minute: number) => DateTime.makeUnsafe(`2026-12-27T10:${minute}:00Z`);
 

@@ -1,7 +1,7 @@
 import { scopedThreadKey, scopeThreadRef } from "@t3tools/client-runtime/environment";
+import { doneMessageId, wasToldDone } from "@t3tools/client-runtime/state/automatic-message";
 import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/models";
 import { isAtomCommandOutcomeUnknown, runAtomCommand } from "@t3tools/client-runtime/state/runtime";
-import { doneMessageId, wasToldDone } from "@t3tools/client-runtime/state/stuck-thread";
 import {
   type ChildRecord,
   childWorkStartedAt,

@@ -1,7 +1,7 @@
 import { scopedThreadKey, scopeThreadRef } from "@t3tools/client-runtime/environment";
 import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/models";
+import { isCaseIn } from "@t3tools/client-runtime/state/automatic-message";
 import {
-  isCaseIn,
   runCaseId,
   type StuckCase,
   stuckCase,

@@ -1,6 +1,6 @@
 import { scopeThreadRef } from "@t3tools/client-runtime/environment";
 import type { NeedsMeEntry } from "@t3tools/client-runtime/state/needs-me";
-import { isAutomaticMessageId } from "@t3tools/client-runtime/state/stuck-thread";
+import { isAutomaticMessageId } from "@t3tools/client-runtime/state/automatic-message";
 import { T, useGT } from "gt-react";
 import { useEffect, useRef, useState } from "react";
 

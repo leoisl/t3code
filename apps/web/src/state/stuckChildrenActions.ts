@@ -1,13 +1,12 @@
 import { scopeThreadRef } from "@t3tools/client-runtime/environment";
+import { isStuckMessageId, stuckMessageId } from "@t3tools/client-runtime/state/automatic-message";
 import { lastAnswerIn } from "@t3tools/client-runtime/state/last-answer";
 import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/models";
 import { isAtomCommandOutcomeUnknown, runAtomCommand } from "@t3tools/client-runtime/state/runtime";
 import {
   cardDetail,
-  isStuckMessageId,
   judgeStuckCase,
   MAX_CHILDREN_PER_MESSAGE,
-  stuckMessageId,
   stuckMessageText,
   type StuckReport,
   userWroteAt,
