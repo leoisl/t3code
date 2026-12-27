@@ -5,12 +5,13 @@ const FENCE = /^ {0,3}(`{3,}|~{3,})/;
 const QUOTE = /^\s*>/;
 const HEADING = /^ {0,3}#{1,6}\s/;
 const ORDERED_ITEM = /^\s*(?:\d{1,2}|\p{L})[.)]\s/u;
+const RULE = /^ {0,3}([-*_])(?:\s*\1){2,}\s*$/;
 const LIST_ITEM = /^\s*(?:[-*+]|(?:\d{1,2}|\p{L})[.)])\s/u;
 
 const QUOTED = /"[^"]*"|“[^”]*”|„[^“”]*[“”]|«[^»]*»|»[^«]*«|「[^」]*」|『[^』]*』/gu;
-const NOT_PROSE = /<!--[\s\S]*?-->|(`+)[^`][\s\S]*?\1|https?:\/\/\S+/g;
-// Emphasis, a closing bracket or an emoji may follow the question mark. A quote mark may not.
-const AFTER_SENTENCE = /[\s*_~)\]）\p{Extended_Pictographic}\u{fe0f}]+$/u;
+const NOT_PROSE = /\[[^\]]*\]\([^)\s]*\)|<!--[\s\S]*?-->|(`+)[^`][\s\S]*?\1|https?:\/\/\S+/g;
+// Emphasis or an emoji may follow the question mark. A quote mark or a bracket may not.
+const AFTER_SENTENCE = /[\s*_~\p{Extended_Pictographic}\u{fe0f}]+$/u;
 // The question marks of Latin, Chinese and Japanese, Arabic, Greek, Armenian and Ethiopic, and the
 // polite Japanese question, which often ends in a full stop.
 const QUESTION_END =
@@ -19,7 +20,6 @@ const QUESTION_END =
 function isQuestion(block: string): boolean {
   const prose = block
     .slice(-MAX_BLOCK_LENGTH)
-    .replace(/\]\([^)\s]*\)/g, "]")
     .replace(NOT_PROSE, "x")
     .replace(QUOTED, "x")
     .replace(AFTER_SENTENCE, "");
@@ -42,7 +42,7 @@ function proseBlocks(text: string): ReadonlyArray<string> {
     } else if (mark) {
       end();
       fence = mark;
-    } else if (line.trim() === "" || QUOTE.test(line)) end();
+    } else if (line.trim() === "" || QUOTE.test(line) || RULE.test(line)) end();
     else {
       if (LIST_ITEM.test(line) || HEADING.test(line)) end();
       lines.push(line);
@@ -63,7 +63,9 @@ export function endsWithPlainQuestion(text: string | null | undefined): boolean 
   const blocks = proseBlocks(text);
   let last = blocks.length - 1;
   if (last < 0 || HEADING.test(blocks[last]!)) return false;
-  if (isQuestion(blocks[last]!)) return true;
+  // Several questions in a list are more often what the agent looked into than what it asks.
+  const isListed = LIST_ITEM.test(blocks[last]!) && LIST_ITEM.test(blocks[last - 1] ?? "");
+  if (!isListed && isQuestion(blocks[last]!)) return true;
   if (!ORDERED_ITEM.test(blocks[last]!)) return false;
   while (last >= 0 && ORDERED_ITEM.test(blocks[last]!)) last -= 1;
   const lead = blocks[last];

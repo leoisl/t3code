@@ -109,6 +109,8 @@ On web and desktop, set **Settings → General → Project order** to **Manual**
 
 ## Settle, snooze, and archive
 
+**Asks you**: When an agent ends its turn with a question in its text, its row shows **Asks you** in place of **Done**, until you reply or settle the thread. T3 Code only looks at the end of the answer, so it can miss a question that is followed by more text.
+
 | Action      | When to use          | Effect                                                                                                                                         |
 | ----------- | -------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------- |
 | **Settle**  | Task is done for now | Moves to **Settled**; stays searchable; any new message reactivates it. Closes idle terminals (and stops actions with `stopOnSettle: true`).   |

@@ -87,6 +87,7 @@ import { useNowMinute } from "../../hooks/useNowMinute";
 import { vcsEnvironment, vcsBranchRevalidation } from "../../state/vcs";
 import { useQuietThreadShellSelector } from "../../state/entities";
 import { useEnvironmentQuery } from "../../state/query";
+import { asksInText, readAnswersAtom } from "../../state/plainQuestions";
 import { settleWaitsAtom } from "../../state/settleWaits";
 import { threadEnvironment } from "../../state/threads";
 import {
@@ -792,6 +793,8 @@ export function resolveThreadStatusPresentation(
     /** The thread works on an active goal. */
     readonly goal: boolean;
     readonly woke: boolean;
+    /** Its last answer ends with a question in plain text. */
+    readonly asks?: boolean;
     readonly unread: boolean;
   },
 ) {
@@ -857,13 +860,21 @@ export function resolveThreadStatusPresentation(
                         icon: "woke" as const,
                         className: "text-info-foreground",
                       }
-                    : input.unread
+                    : input.asks
                       ? {
-                          label: gt({ context: "thread status" })`Done`,
-                          icon: "done" as const,
-                          className: "text-success-foreground",
+                          label: gt({
+                            context: "thread status: the agent's last answer ends with a question",
+                          })`Asks you`,
+                          icon: "input" as const,
+                          className: "text-indigo-600 dark:text-indigo-300",
                         }
-                      : null;
+                      : input.unread
+                        ? {
+                            label: gt({ context: "thread status" })`Done`,
+                            icon: "done" as const,
+                            className: "text-success-foreground",
+                          }
+                        : null;
 }
 
 /** Resolves a thread row's status and top-right badge; null `topStatus` leaves the slot to time. */
@@ -872,8 +883,9 @@ export function resolveSidebarThreadStatus(
   lastVisitedAt: string | undefined,
   wokeAt: string | null,
   gt: ReturnType<typeof useGT>,
+  asks = false,
 ) {
-  const isUnread = hasUnseenCompletion({ ...thread, lastVisitedAt });
+  const isUnread = asks || hasUnseenCompletion({ ...thread, lastVisitedAt });
   const status = resolveThreadListRowStatus({ ...thread, lastVisitedAt });
   const wokeAtDate = wokeAt === null ? null : parseTimestampDate(wokeAt);
   const lastVisitedDate = lastVisitedAt === undefined ? null : parseTimestampDate(lastVisitedAt);
@@ -897,6 +909,7 @@ export function resolveSidebarThreadStatus(
           status,
           goal: thread.goal?.status === "active",
           woke: isWoke,
+          asks,
           unread: isUnread,
         });
   return { status, topStatus, isWoke, isUnread };
@@ -1184,13 +1197,15 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
     ? resolveThreadCurrentPullRequestLink(thread.pullRequests)
     : null;
 
+  const waitsForChildren = isChildrenSnooze(props.snoozedUntil);
+  const lastAnswer = useAtomValue(readAnswersAtom, (answers) => answers[threadKey]);
   const { isUnread, status, isWoke, topStatus } = resolveSidebarThreadStatus(
     thread,
     lastVisitedAt,
     props.wokeAt,
     gt,
+    props.snoozedUntil === null && asksInText(thread, lastAnswer),
   );
-  const waitsForChildren = isChildrenSnooze(props.snoozedUntil);
   const childrenWait = useChildrenWait(waitsForChildren ? thread : null);
   const shouldRecede = shouldRecedeThreadListRow({
     status,

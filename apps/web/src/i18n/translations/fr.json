@@ -11972,6 +11972,7 @@
   "4e2cda7e59c8b279": "Limité",
   "f2c2d92538d121a6": "Échec",
   "615d2fdc0a93bb24": "Réveillé",
+  "0e7c1ddb4315d9da": "Vous demande",
   "3289313a9cc92802": "Terminé",
   "915c92ecde05b381": "En attente",
   "231c9f85d96ddef0": ["Ticket ", ["key"], " : ", ["title"], ", ", ["state"]],

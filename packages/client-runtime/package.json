@@ -169,6 +169,7 @@
     "./state/environmentHttpAuth": "./src/state/environmentHttpAuth.ts",
     "./state/connectMcpApproval": "./src/state/connectMcpApproval.ts",
     "./state/peerPairingCode": "./src/state/peerPairingCode.ts",
+    "./state/last-answer": "./src/state/lastAnswer.ts",
     "./state/plain-question": "./src/state/plainQuestion.ts",
     "./state/preview": "./src/state/preview.ts",
     "./state/projects": "./src/state/projects.ts",

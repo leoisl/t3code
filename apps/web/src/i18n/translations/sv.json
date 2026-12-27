@@ -11653,6 +11653,7 @@
   "4e2cda7e59c8b279": "Begränsad",
   "f2c2d92538d121a6": "Misslyckades",
   "615d2fdc0a93bb24": "Väckt",
+  "0e7c1ddb4315d9da": "Frågar dig",
   "3289313a9cc92802": "Klar",
   "915c92ecde05b381": "Väntar",
   "231c9f85d96ddef0": ["Ärende ", ["key"], ": ", ["title"], ", ", ["state"]],

@@ -68,6 +68,7 @@ import { useThreadPopoutStore } from "./threadPopoutStore";
 import { appAtomRegistry } from "./rpc/atomRegistry";
 import { environmentProjects } from "./state/projects";
 import { primaryRelayTracingAllowedAtom, primaryServerConfigAtom } from "./state/server";
+import { startPlainQuestions } from "./state/plainQuestions";
 import { startSettleWaits } from "./state/settleWaits";
 import { environmentShell } from "./state/shell";
 import { startThreadTreeService } from "./state/threadTreeService";
@@ -361,6 +362,7 @@ export function startAppServices(): AppRouter {
   startThreadVisitedMigration(appAtomRegistry);
   startSettleWaits(appAtomRegistry, environmentShell.stateValueAtom, threadEnvironment);
   startThreadTreeService();
+  startPlainQuestions();
   startSshPasswordPromptQueue();
 
   return router;
