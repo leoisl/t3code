@@ -3,7 +3,6 @@ import { composerRequiresModifier } from "@t3tools/client-runtime/composer-short
 import { voiceMessageDuration } from "@t3tools/shared/speech";
 import { recordingFile } from "../files/voiceWaveform";
 import { readVoiceRecording, saveVoiceRecording } from "../../lib/voiceRecordingStore";
-import { openPanelFile } from "./ChatMarkdownMedia";
 import { VoiceInputSetup } from "./VoiceInputSetup";
 import { useComposerTypingGuard } from "./useComposerTypingGuard";
 import { insertAttachmentReferencesForDraft } from "./composerAttachmentReferences";
@@ -22,6 +21,7 @@ import {
 } from "./runtimeModeConfig";
 import { isLocalEnvironmentDisabled } from "../../localEnvironment";
 import { usePrimaryEnvironmentId } from "../../state/environments";
+
 import {
   importPastedComposerText,
   type PastedComposerClipboard,
@@ -103,7 +103,7 @@ import {
   folderDropTarget,
   resolveLocalFilePath,
 } from "./folderDrop";
-import { pendingUserInputOptionsHaveFocus, wslImagePasteReader } from "./composerFocusRedirect";
+import { wslImagePasteReader } from "./composerFocusRedirect";
 import { splitTransferredFiles } from "./workspaceFileDrop";
 import { createModelSelection, normalizeModelSlug } from "@t3tools/shared/model";
 import { USAGE_LIMITS_COMMAND } from "@t3tools/shared/usageLimits";
@@ -418,6 +418,8 @@ import { ComposerControlsBar } from "./ComposerControlsBar";
 import { composerCommandKeyHandler } from "./composerCommandKey";
 import { promptSuggestionToAccept, usePromptSuggestion } from "./usePromptSuggestion";
 import { useFreshSessionArmed } from "./freshSessionArms";
+import { openPanelFile } from "~/lib/openPanelFile";
+import { pendingUserInputOptionsHaveFocus } from "./composerFocusRedirect";
 
 function consumePasteAsTextShortcut(deadline: { current: number }): boolean {
   const armed = Date.now() <= deadline.current;

@@ -14,8 +14,8 @@ import { SKILL_CHIP_ICON_SVG } from "../composerInlineChip";
 import { ContextChipPopover } from "../contextChipParts";
 import { Button } from "../ui/button";
 import { PopoverClose } from "../ui/popover";
-import { openPanelFile } from "./ChatMarkdownMedia";
 import { ModelMentionChip } from "./ModelMentionChip";
+import { openPanelFile } from "~/lib/openPanelFile";
 
 function SkillInlineText(props: {
   text: string;
