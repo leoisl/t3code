@@ -1,5 +1,11 @@
-// What no single case looks for, in everything that this run left in the database.
+// What no single case looks for, in everything that this run left in the database and in the server's log.
+const fs = require("node:fs");
+const path = require("node:path");
+const { STAND_INS } = require("./app.cjs");
+
 const AUTOMATIC = /^thread-tree:(?:continue|stuck):(.+?):(\d{4}-\d\d-\d\dT[\d:.]+Z)(?::(.*))?$/;
+const REAL_CALL =
+  /"name":"(runClaude|runCodex|probeClaude|withCodexAppServerClient|ManagedServerProvider\.applyUsage|(Claude|Codex|Cursor|Copilot|OpenCode2?|Antigravity|Kiro|Muse|Pi|Fx)TextGeneration\.)/;
 
 function lastLook(app) {
   const messages = app.rows(
@@ -57,6 +63,32 @@ function lastLook(app) {
     repeated.length === 0 && answered.length === 0,
     [...repeated, ...answered].join(),
   );
+
+  const strangers = app
+    .rows(
+      `SELECT DISTINCT provider_instance_id AS id FROM orchestration_v2_projection_runs WHERE requested_at >= ?`,
+      app.startedAt,
+    )
+    .filter(({ id }) => !STAND_INS.includes(id));
+  const calls = realCalls(path.join(app.data, "userdata/logs"), Date.parse(app.startedAt));
+  app.report(
+    "no real account was used",
+    strangers.length === 0 && calls.length === 0,
+    [...strangers.map(({ id }) => id), ...calls].join(),
+  );
 }
 
-module.exports = { lastLook };
+/** What the server's log says about real providers: a prompt, a title, a version or usage check. */
+function realCalls(logs, since) {
+  const names = fs
+    .readdirSync(logs)
+    .filter((file) => file.startsWith("server.trace.ndjson"))
+    .flatMap((file) => fs.readFileSync(path.join(logs, file), "utf8").split("\n"))
+    .filter((line) => REAL_CALL.test(line))
+    .map((line) => JSON.parse(line))
+    .filter((span) => Number(span.startTimeUnixNano) / 1e6 >= since)
+    .map((span) => span.name);
+  return [...new Set(names)];
+}
+
+module.exports = { lastLook, realCalls };

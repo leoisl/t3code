@@ -1,14 +1,23 @@
 // What the parts of check.cjs share: T3 Code's command line, its database, and one fresh window for each part.
 const { execFile } = require("node:child_process");
+const fs = require("node:fs");
 const path = require("node:path");
 const { DatabaseSync } = require("node:sqlite");
 const { promisify } = require("node:util");
 const { chromium } = require("playwright");
 
 const root = path.resolve(__dirname, "../../..");
+/** Only these accounts may work here. They run scripts of this repository and cost nothing. */
+const STAND_INS = ["devReplay", "claude_work", "claude_personal", "tree_work", "tree_personal"];
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 /** How long T3 Code waits before it tells a parent about a stuck child. Read when a window loads. */
 const STUCK_WAIT = "t3code:stuck-children-wait:v1";
+/** What a part that stopped halfway could leave switched off for the next one. */
+const SWITCHES = [
+  "t3code:alerts-follow-profile:v1",
+  "t3code:quiet-child-threads:v1",
+  "t3code:tell-parents-about-stuck-children:v1",
+];
 /** The wake time of a parent that sleeps for its children. */
 const CHILDREN_SNOOZE = "9999-12-31T23:59:59.500Z";
 const AUTOMATIC = "thread-tree:";
@@ -29,18 +38,40 @@ async function until(what, check, ms = 15_000) {
   return value;
 }
 
-/** Whether `check` holds the whole time. Only for things that must not happen. */
+/** Whether `check` holds the whole time, also at its end. Only for things that must not happen. */
 async function stays(check, ms) {
-  for (const end = Date.now() + ms; Date.now() < end; await sleep(200))
+  for (const end = Date.now() + ms; ; await sleep(200)) {
     if (!(await check())) return false;
-  return true;
+    if (Date.now() >= end) return true;
+  }
 }
 
 function createApp(folder, isDesktop) {
   const data = path.join(folder, isDesktop ? "desktop" : "home");
   const run = `-${Date.now() % 100_000}`;
   const startedAt = new Date().toISOString();
-  const app = { run, isDesktop, startedAt, changedAt: [], sleep, becomes, until, stays, failed: 0 };
+  const settings = JSON.parse(fs.readFileSync(path.join(data, "userdata/settings.json"), "utf8"));
+  const { codex, claudeAgent, ...others } = settings.providerInstances;
+  const isOff = (provider) => provider?.enabled === false;
+  if (
+    ![codex, claudeAgent].every(isOff) ||
+    Object.entries(others).some(([id, provider]) => !STAND_INS.includes(id) && !isOff(provider))
+  )
+    throw new Error(
+      "This server can use real accounts. Start one with settings.json, as in SKILL.md.",
+    );
+  const app = {
+    data,
+    run,
+    isDesktop,
+    startedAt,
+    changedAt: [],
+    sleep,
+    becomes,
+    until,
+    stays,
+    failed: 0,
+  };
 
   app.report = (name, ok, seen = "") => {
     if (!ok) app.failed += 1;
@@ -74,6 +105,19 @@ function createApp(folder, isDesktop) {
     const id = output.trim().split("\n").pop();
     made.push(id);
     return id;
+  };
+  /** The accounts that ran the message `text`, sent in the window. Counts their threads as this part's. */
+  app.accountsOf = (text) => {
+    const found = rows(
+      `SELECT run.thread_id AS id, run.provider_instance_id AS account
+       FROM orchestration_v2_projection_messages AS message
+       JOIN orchestration_v2_projection_runs AS run
+         ON json_extract(run.payload_json, '$.userMessageId') = message.message_id
+       WHERE json_extract(message.payload_json, '$.text') = ?`,
+      text,
+    );
+    for (const { id } of found) if (!made.includes(id)) made.push(id);
+    return found.map(({ account }) => account);
   };
   app.send = (id, text) => inThread("send", id, text);
   app.settle = (id) => inThread("settle", id);
@@ -113,6 +157,13 @@ function createApp(folder, isDesktop) {
         ? [message.text]
         : [],
     );
+  /** How many answers and approvals the server passed on to a thread's agent. */
+  app.responses = (id) =>
+    rows(
+      `SELECT effect_id FROM orchestration_v2_effect_outbox
+       WHERE effect_type = 'runtime-request.respond' AND thread_id = ?`,
+      id,
+    ).length;
   /** How often a thread got exactly this message. */
   app.got = (id, text) => texts(id, "user").filter((message) => message.text === text).length;
   app.answers = (id) => texts(id, "assistant").map(({ text }) => text);
@@ -198,23 +249,40 @@ function createApp(folder, isDesktop) {
     app.page.on("websocket", (socket) =>
       socket.on("framereceived", ({ payload }) => {
         const text = String(payload);
-        if (text.includes('"kind":"synchronized"')) app.changedAt = [];
-        else if (text.includes('"kind":"thread.')) app.changedAt.push(Date.now());
+        if (app.inStepAt === null && text.includes('"kind":"synchronized"')) {
+          app.inStepAt = Date.now();
+          app.changedAt = [];
+        } else if (text.includes('"kind":"thread.')) app.changedAt.push(Date.now());
+      }),
+    );
+    // How often it read all messages of a thread since the last start.
+    app.page.on("websocket", (socket) =>
+      socket.on("framesent", ({ payload }) => {
+        const [, id] =
+          /"orchestration\.getThreadProjection","payload":{"threadId":"([^"]+)","fields":\["messages"\]/.exec(
+            String(payload),
+          ) ?? [];
+        if (id) app.reads.set(id, (app.reads.get(id) ?? 0) + 1);
       }),
     );
     if (isDesktop) await app.leave();
     left = address;
     await app.page.addInitScript(
-      ([key, wait]) => {
-        if (wait) localStorage.setItem(key, wait);
-        else localStorage.removeItem(key);
+      ([part, keys]) => {
+        if (sessionStorage.checkedPart === part) return;
+        sessionStorage.checkedPart = part;
+        for (const key of keys) localStorage.removeItem(key);
       },
-      [STUCK_WAIT, stuckWait],
+      [String(Date.now()), [STUCK_WAIT, ...SWITCHES]],
     );
+    if (stuckWait) await app.setStuckWait(stuckWait);
     await prepare?.(app.page);
     await app.comeBack();
     await app.profile("All projects");
   };
+  /** From the next start on. */
+  app.setStuckWait = (ms) =>
+    app.page.addInitScript(([key, wait]) => localStorage.setItem(key, wait), [STUCK_WAIT, ms]);
   /** The window is gone, as after quitting the app. */
   app.leave = async () => {
     if (app.page.url() !== "about:blank") left = app.page.url();
@@ -222,6 +290,8 @@ function createApp(folder, isDesktop) {
   };
   /** Back to the page that was open. With a thread on it, the window tells the server that it was read. */
   app.comeBack = async () => {
+    app.reads = new Map();
+    app.inStepAt = null;
     await app.page.goto(left);
     await app.profiles().waitFor({ timeout: 60_000 });
     await app.list().locator("[data-thread-item]").first().waitFor();
@@ -240,13 +310,6 @@ function createApp(folder, isDesktop) {
     await browser?.close();
     database.close();
   };
-  /** Changes what the window remembers from one start to the next. */
-  app.remember = (key, value) =>
-    app.page.evaluate(
-      ([key, value]) => localStorage.setItem(key, value),
-      [key, JSON.stringify(value)],
-    );
-
   /** Loads a page of the app, such as "/settings/general". */
   app.visit = async (page) => {
     await app.page.goto(isDesktop ? `${address}#${page}` : new URL(page, address).href);
@@ -327,7 +390,7 @@ function createApp(folder, isDesktop) {
     if ((await card.getAttribute("aria-label")) !== title + run)
       throw new Error(`no card for "${title}"`);
     // Keys that act are held back for half a second on a new card.
-    await sleep(800);
+    await sleep(650);
   };
   app.undo = () => app.page.getByRole("button", { name: /undo$/i }).first().click();
   app.showSleeping = async () => {
@@ -404,4 +467,4 @@ function createRelay() {
   };
 }
 
-module.exports = { createApp, createRelay, AUTOMATIC };
+module.exports = { createApp, createRelay, STAND_INS };

@@ -1,6 +1,7 @@
 #!/bin/bash
 # seed.sh FOLDER: gives the dev server in FOLDER/home a work account, a personal account, two projects
-# and some threads, in Supervised mode. The accounts replay recorded runs, so they cost nothing.
+# and some threads. The accounts replay recorded runs, so they cost nothing. The server has to be started with
+# settings.json from this folder, which switches off every provider that could reach a real account.
 set -euo pipefail
 cd "$(git rev-parse --show-toplevel)"
 home=$1/home
@@ -14,13 +15,14 @@ node -e '
   const file = `${process.argv[1]}/userdata/settings.json`;
   const settings = JSON.parse(fs.readFileSync(file, "utf8"));
   const accounts = settings.providerInstances;
+  if (accounts.claudeAgent?.enabled !== false || accounts.codex?.enabled !== false)
+    throw new Error("This server can use real accounts. Start one with settings.json, as in SKILL.md.");
   accounts.claude_work = { ...accounts.devReplay, displayName: "Claude" };
   accounts.claude_personal = { ...accounts.devReplay, displayName: "Personal Claude" };
   const commandArgs = [`${process.cwd()}/.claude/skills/verify/tree-agent.cjs`];
   const treeAgent = { ...accounts.devReplay, config: { ...accounts.devReplay.config, commandArgs } };
   accounts.tree_work = { ...treeAgent, displayName: "Tree" };
   accounts.tree_personal = { ...treeAgent, displayName: "Personal Tree" };
-  settings.defaultRuntimeMode = "approval-required";
   fs.writeFileSync(file, JSON.stringify(settings, null, 2));
 ' "$home"
 

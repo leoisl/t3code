@@ -1,16 +1,17 @@
 // Managers hear about stuck children, ask when they can't help, and show what their children ask.
-exports.stuckWait = 3000;
+exports.stuckWait = 4000;
 
 exports.run = async (app) => {
   const { answers, becomes, page, report, start, stays, told } = app;
   const name = (title) => title + app.run;
-  const [helpless, offered, stubborn] = await Promise.all([
+  const [helpless, offered, careful, stubborn] = await Promise.all([
     start(
       "Helpless",
       "tree_work",
       `launch ${name("Fix")} [ask], ${name("Write")}, ${name("Load")} [fail]\nthen ask me`,
     ),
     start("Offered", "tree_work", `launch ${name("Offer")} [question]`),
+    start("Careful", "tree_work", `launch ${name("Loose")} [ask loose]`),
     // Its help is another failure, again and again.
     start("Stubborn", "tree_work", `launch ${name("Never")} [fail]\nthen fail`),
   ]);
@@ -51,9 +52,17 @@ exports.run = async (app) => {
     (await entries.allInnerTexts()).join(),
   );
   const question = page.getByRole("region", { name: `Question from ${name("Fix")}` });
+  /** Waits for a question of a card, which ignores clicks in its first half second. */
+  const step = async (region, text) => {
+    await region.getByText(text).first().waitFor();
+    await app.sleep(700);
+  };
+  await step(question, "Which color?");
   await question.getByText("Red", { exact: true }).click();
+  await step(question, "Which sizes?");
   await question.getByText("Small", { exact: true }).click();
   await question.getByRole("button", { name: "Next question" }).click();
+  await step(question, "What should it be called?");
   await question.getByLabel("Your answer").fill("Dawn");
   await question.getByRole("button", { name: "Submit answer" }).dblclick();
   const fix = app.children(helpless).Fix;
@@ -65,13 +74,34 @@ exports.run = async (app) => {
     given().join(),
   );
 
+  const settled = Promise.all(Object.values(app.children(helpless)).map(app.settle));
+  await app.select("Careful");
+  const looseCard = page.getByRole("region", { name: `Question from ${name("Loose")}` });
+  const loose = app.children(careful).Loose;
+  await step(looseCard, "Which color?");
+  await looseCard.getByText("Red", { exact: true }).click();
+  // By now it shows the second question, and the button there sends. `click` would wait until it is ready.
+  await app.sleep(300);
+  await looseCard.locator("button[type=submit]").evaluate((button) => button.click());
+  const isUnsent = await stays(() => answers(loose).length === 0, 1000);
+  if (isUnsent) {
+    await looseCard.getByText("Small", { exact: true }).click();
+    await looseCard.getByRole("button", { name: "Submit answer" }).dblclick();
+  }
+  await becomes(() => answers(loose).length > 0, 5000);
+  report(
+    "a click meant for a child's first question does not send the second one",
+    isUnsent && answers(loose).length === 1 && /Red.*Small/.test(answers(loose)[0]),
+    `unsent ${isUnsent}, ${answers(loose).join()}`,
+  );
+
   report(
     "a manager hears three times about a child it can't help",
     await becomes(() => told(stubborn).length === 3, 30_000),
     `${told(stubborn).length} messages`,
   );
   const thirdAt = Date.now();
-  await Promise.all(Object.values(app.children(helpless)).map(app.settle));
+  await settled;
   await becomes(() => told(helpless).length > 1, 12_000);
   const [, last = ""] = told(helpless);
   report(
@@ -81,10 +111,10 @@ exports.run = async (app) => {
       told(helpless).length === 2,
     told(helpless).join(),
   );
-  // A fourth message would come about eight seconds after the third.
+  // A fourth message would come about nine seconds after the third.
   report(
     "and not a fourth time",
-    await stays(() => told(stubborn).length === 3, thirdAt + 11_000 - Date.now()),
+    await stays(() => told(stubborn).length === 3, thirdAt + 12_000 - Date.now()),
     `${told(stubborn).length} messages`,
   );
 };

@@ -4,7 +4,8 @@
 // start of its own, and this checks that it was quiet.
 const QUIET_MS = 12_500;
 /** Longer than the ten seconds after which a parent that is not back counts as absent. */
-exports.stuckWait = 13_000;
+const STUCK_WAIT_MS = 13_000;
+exports.needsQuiet = true;
 
 exports.before = async (app) => {
   const { start } = app;
@@ -37,6 +38,7 @@ exports.run = async (app, [asking, waiting, blocker, reviewed]) => {
   const parents = await knownParents();
   // The page of an open thread would tell the server at the start that the thread was read.
   await app.showNeedsMe();
+  await app.setStuckWait(STUCK_WAIT_MS);
   await app.leave();
   const late = app.children(during).Late;
   await Promise.all([
@@ -45,6 +47,7 @@ exports.run = async (app, [asking, waiting, blocker, reviewed]) => {
   ]);
   await until("the question and the failure", () => app.isDone(asking, 2) && app.isDone(late, 2));
   await app.sleep(QUIET_MS);
+  if (app.told(before).length > 0) throw new Error("The manager was told before the window left.");
   const startedAt = Date.now();
   await app.comeBack();
   report(
@@ -53,23 +56,26 @@ exports.run = async (app, [asking, waiting, blocker, reviewed]) => {
     await app.label("Asks meanwhile"),
   );
   const isTold = (id) => app.told(id).length === 1 && /stuck:/.test(app.told(id)[0]);
-  await becomes(() => isTold(before) && isTold(during), exports.stuckWait + 5000);
+  await becomes(() => isTold(before) && isTold(during), STUCK_WAIT_MS + 5000);
   // Its own messages are the first change. Any other one makes these two cases worthless.
-  const [firstChange] = app.changedAt;
+  const early = app.changedAt.filter((at) => at < startedAt + 10_500);
   report(
     "nothing else changed in the first ten seconds after that start",
-    !(firstChange - startedAt < 10_500) && (await knownParents()) === parents,
-    `a change after ${firstChange - startedAt} ms, or a new thread`,
+    app.inStepAt !== null && early.length === 0 && (await knownParents()) === parents,
+    `${early.length} changes, or a new thread`,
   );
   report("a manager is told about a child that was stuck before", isTold(before));
   report("a manager is told about a child that got stuck meanwhile", isTold(during));
 
   await becomes(() => app.isDone(before, 2) && app.isDone(during, 2), 5000);
+  // A second message about the same child would now come soon.
+  await app.setStuckWait(3000);
   await app.leave();
   const [parent] = await Promise.all([
     start("Finishes meanwhile", "tree_work", `launch Open kid${app.run}`),
     ...Object.values(app.children(family)).map(settle),
     settle(blocker),
+    settle(before),
     app.setPullRequest(reviewed, "failing"),
   ]);
   await until("the end of its turn", () => app.isDone(parent));
@@ -95,6 +101,13 @@ exports.run = async (app, [asking, waiting, blocker, reviewed]) => {
     "a manager continues whose children were all settled meanwhile",
     await becomes(() => /are done:/.test(app.told(family)[0]), 12_000),
   );
+  // For ten seconds it was read again and again, with all its messages.
+  const reads = app.reads.get(before) ?? 0;
+  report(
+    "a start reads the messages of a settled manager once or twice",
+    reads >= 1 && reads <= 2,
+    `${reads} times`,
+  );
   const counts = () => [before, during, family, parent].map((id) => app.told(id).length).join();
-  report("and nothing happens twice", await stays(() => counts() === "1,1,1,0", 4000), counts());
+  report("and nothing happens twice", await stays(() => counts() === "1,1,1,0", 2000), counts());
 };

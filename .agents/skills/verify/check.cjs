@@ -25,10 +25,11 @@ async function main() {
     const since = Date.now();
     console.log(`-- ${name}`);
     // `before` starts threads that need no window, whose rows are then there at once. `prepare` changes the window
-    // before it loads, and `stuckWait` replaces the two minutes until a parent is told about a stuck child.
+    // before it loads, and `stuckWait` replaces the two minutes until a parent is told about a stuck child. With
+    // `needsQuiet`, the part before is tidied up first, and not meanwhile.
     const part = require(`./parts/${name}.cjs`);
     try {
-      if (name === "start") await tidied;
+      if (part.needsQuiet) await tidied;
       const threads = await part.before?.(app);
       await app.open(part);
       await part.run(app, threads);

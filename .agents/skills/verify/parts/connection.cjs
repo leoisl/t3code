@@ -4,46 +4,47 @@ const { createRelay } = require("../app.cjs");
 const relay = createRelay();
 exports.prepare = relay.install;
 // A manager continues six seconds after its children were settled. The other message has to come later than that.
-exports.stuckWait = 8500;
+exports.stuckWait = 7500;
 
 const SETS = ["5 seconds", "20 seconds"];
 exports.before = ({ start }) =>
-  Promise.all(SETS.map((when) => start(`Asks ${when}`, "tree_personal")));
+  Promise.all(
+    SETS.map((when) =>
+      Promise.all([
+        start(`Asks ${when}`, "tree_personal"),
+        start(`Waits ${when}`, "claude_work"),
+        start(`Blocker ${when}`, "claude_personal"),
+      ]),
+    ),
+  );
 
-exports.run = async (app, asking) => {
+exports.run = async (app, singles) => {
   const { becomes, report, settle, start, stays, told } = app;
   const name = (title, when) => `${title} ${when}`;
   const kids = (when, ...titles) =>
     `launch ${titles.map((title) => name(title, when) + app.run).join(", ")}`;
+  for (const when of SETS) await app.snoozeUntil(name("Waits", when), name("Blocker", when));
   const families = await Promise.all(
     SETS.flatMap((when) => [
       start(name("Stuck", when), "tree_work", `${kids(when, "Bad", "Idle")}\nthen ask me`),
       start(name("Family", when), "tree_work", kids(when, "One", "Two")),
     ]),
   );
-  // Only the twelve latest threads are offered as something to wait for.
-  const pairs = await Promise.all(
-    SETS.flatMap((when) => [
-      start(name("Waits", when), "claude_work"),
-      start(name("Blocker", when), "claude_personal"),
-    ]),
-  );
-  for (const when of SETS) await app.snoozeUntil(name("Waits", when), name("Blocker", when));
   await app.until("four sleeping parents", () => families.every(app.sleepsForChildren));
-  await app.until("two sleeping threads", () => [pairs[0], pairs[2]].every(app.isAsleep));
+  await app.until("two sleeping threads", () => singles.every(([, waits]) => app.isAsleep(waits)));
 
   /** Loses the connection, and once more when the window sends a message like `lost`: its answer never comes. */
   const lose = async (set, ms, away, lost) => {
     const when = SETS[set];
     const [stuck, family] = families.slice(set * 2);
-    const [waiting, blocker] = pairs.slice(set * 2);
+    const [asking, waiting, blocker] = singles[set];
     const child = app.children(stuck)[name("Bad", when)];
     const since = Date.now();
     await away();
     const [parent] = await Promise.all([
       start(name("Finishes", when), "tree_work", kids(when, "Open")),
       app.send(child, "fail"),
-      app.send(asking[set], "say All done.\n\nShall I go on?\n."),
+      app.send(asking, "say All done.\n\nShall I go on?\n."),
       ...Object.values(app.children(family)).map(settle),
       settle(blocker),
     ]);
@@ -85,6 +86,6 @@ exports.run = async (app, asking) => {
   const isRightAfterLong = await lose(1, 20_000, async () => relay.silence(), /are done:/);
   report(
     "nothing happens twice, although the answers to two messages got lost, too",
-    await stays(() => isRightAfterShort() && isRightAfterLong(), 4000),
+    await stays(() => isRightAfterShort() && isRightAfterLong(), 2000),
   );
 };

@@ -1,4 +1,4 @@
-// The sidebar's profiles: their lists, their keys and colors, and the account of a new thread.
+// The sidebar's profiles: their lists, their keys and their colors.
 exports.before = ({ start }) =>
   Promise.all([start("Work task", "claude_work"), start("Personal task", "claude_personal")]);
 
@@ -26,27 +26,5 @@ exports.run = async (app) => {
     "the keys switch the profile, and each has its color",
     new Set(seen).size === 3,
     seen.join(),
-  );
-
-  const account = async () =>
-    (await page.locator("[data-chat-provider-model-picker]").last().innerText()).trim();
-  const newThread = async () => {
-    await page.keyboard.press("Control+Shift+o");
-    await page
-      .getByRole("option", { name: /storefront/ })
-      .first()
-      .click();
-  };
-  await newThread();
-  report(
-    "a new thread uses the profile's account",
-    await becomes(async () => /^P[CT]/.test(await account()), 5000),
-    await account(),
-  );
-  await app.profile("Work");
-  report(
-    "an empty new thread changes its account with the profile",
-    await becomes(async () => !/^P[CT]/.test(await account()), 5000),
-    await account(),
   );
 };

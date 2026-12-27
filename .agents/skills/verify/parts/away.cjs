@@ -13,8 +13,6 @@ exports.before = async (app) => {
 
 exports.run = async (app) => {
   const { page, report } = app;
-  await app.remember("t3code:last-activity:v1", { activeAt: Date.now() - 3 * 36e5, leftAt: null });
-  await app.reload();
   await page.mouse.move(200, 200);
   await page.mouse.move(300, 300);
   await app.profile("Personal");
@@ -39,3 +37,9 @@ exports.run = async (app) => {
   await section("Failed").getByText(`Failed away${app.run}`).click();
   report("a click opens the thread", await app.becomes(() => app.isOpen("Failed away"), 5000));
 };
+
+exports.prepare = (page) =>
+  page.addInitScript(() => {
+    const activeAt = Date.now() - 3 * 36e5;
+    localStorage.setItem("t3code:last-activity:v1", JSON.stringify({ activeAt, leftAt: null }));
+  });
