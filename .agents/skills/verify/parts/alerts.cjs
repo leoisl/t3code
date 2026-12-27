@@ -117,10 +117,11 @@ exports.run = async (app, muted) => {
   await app.visit("/");
 
   // A fourth message would come about nine seconds after the third.
-  const until = (await third) + 11_000;
+  const thirdAt = await third;
   report(
     "a manager hears three times about a child it can't help, and not a fourth time",
-    await stays(() => app.told(stubborn).length === 3, until - Date.now()),
+    thirdAt !== undefined &&
+      (await stays(() => app.told(stubborn).length === 3, thirdAt + 11_000 - Date.now())),
     `${app.told(stubborn).length} messages`,
   );
 };
