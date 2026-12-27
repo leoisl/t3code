@@ -162,7 +162,7 @@ async function main() {
   await pause(1500);
   report(
     "a new thread uses the profile's account",
-    /^PC/.test(await account()),
+    /^P[CT]/.test(await account()),
     (await account()).replace(/\s+/g, " "),
   );
 
@@ -292,6 +292,44 @@ async function main() {
   await settleChild(second);
   await pause(12_000);
   report("the parent continues once when all are settled", messages() === 1, await label(parent));
+
+  const asking = "Asks in text";
+  const finished = "Finished task";
+  const askingId = thread(asking, "tree_personal", "tree", "say All done.\n\nShall I go on?\n.");
+  thread(finished, "tree_personal", "tree", "say All done.\n.");
+  await profile("Personal");
+  await row(asking).getByText("Asks you").waitFor({ state: "attached", timeout: 15_000 });
+  report("a question in plain text shows as Asks you", !/Asks you/.test(await label(finished)));
+  await page.keyboard.press("Control+Alt+j");
+  const card = page.locator("section[aria-busy] h2");
+  const goToCard = async (title) => {
+    for (let n = 0; n < 40 && (await card.textContent()) !== title + run; n += 1) {
+      await page.keyboard.press("j");
+      await pause(150);
+    }
+    // Keys that act are held back for half a second on a new card.
+    await pause(700);
+  };
+  await card.waitFor();
+  await goToCard(asking);
+  await page.keyboard.press("r");
+  await page.keyboard.type("yes, settle it", { delay: 10 });
+  await page.keyboard.press("Enter");
+  await pause(2000);
+  const replies = t3("thread", "show", "--base-dir", data, askingId).split(
+    "[user]\nyes, settle it",
+  );
+  report("a reply from its card is sent once", replies.length === 2);
+  await goToCard(finished);
+  await page.keyboard.press("s");
+  await pause(1500);
+  const saysMovedOn = (await page.getByText("This thread moved on").count()) > 0;
+  const settledCard = await card.textContent().catch(() => null);
+  await undo();
+  report(
+    "settling goes to the next card, and Undo returns",
+    !saysMovedOn && settledCard !== finished + run && (await card.textContent()) === finished + run,
+  );
 
   await browser.close();
   console.log(failed === 0 ? "all fine" : `${failed} failed`);

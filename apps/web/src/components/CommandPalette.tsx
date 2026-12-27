@@ -66,6 +66,7 @@ import {
   BugIcon,
   ChartNoAxesColumnIcon,
   GiftIcon,
+  InboxIcon,
   CheckIcon,
   ChevronRightIcon,
   CornerLeftUpIcon,
@@ -2061,6 +2062,17 @@ function OpenCommandPaletteDialog(props: {
       },
     });
   }
+
+  actionItems.push({
+    kind: "action",
+    value: "action:needs-me",
+    searchTerms: ["needs me", "inbox", "waiting", "approval", "question", "away", "triage"],
+    title: gt`Needs me`,
+    icon: <InboxIcon className={ITEM_ICON_CLASS} />,
+    run: async () => {
+      await navigate({ to: "/needs-me" });
+    },
+  });
 
   actionItems.push({
     kind: "action",

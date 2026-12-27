@@ -1,3 +1,5 @@
+import { scopedThreadKey } from "@t3tools/client-runtime/environment";
+import { sleepsForChildren } from "@t3tools/client-runtime/state/thread-tree";
 import { createThreadTreeCommands } from "@t3tools/client-runtime/state/thread-tree-commands";
 import { AuthOrchestrationOperateScope } from "@t3tools/contracts/auth";
 import * as Atom from "effect/reactivity/Atom";
@@ -26,6 +28,18 @@ export const openChildCountAtom = Atom.family((threadKey: string) =>
     const children = get(familiesAtom).get(threadKey)?.children ?? [];
     return children.length === 0 ? null : children.filter((child) => child.isOpen).length;
   }),
+);
+
+/** The open threads whose parent sleeps until they are settled. */
+export const awaitedChildKeysAtom = Atom.make(
+  (get): ReadonlySet<string> =>
+    new Set(
+      [...get(familiesAtom).values()].flatMap(({ parent, children }) =>
+        parent !== null && sleepsForChildren(parent)
+          ? children.flatMap(({ ref, isOpen }) => (isOpen ? [scopedThreadKey(ref)] : []))
+          : [],
+      ),
+    ),
 );
 
 export function startThreadTreeService(): void {
