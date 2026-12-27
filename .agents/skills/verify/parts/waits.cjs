@@ -1,8 +1,8 @@
 // "Until thread settles", "Reschedule" and "Until the pull request changes".
 exports.before = ({ start }) =>
   Promise.all([
-    start("Waiting task", "claude_work"),
-    start("Blocking task", "claude_personal"),
+    start("Waiting task", "tree_work"),
+    start("Blocking task", "tree_personal"),
     start("Reviewed task", "claude_work"),
   ]);
 

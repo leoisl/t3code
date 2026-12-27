@@ -3,7 +3,7 @@ const fs = require("node:fs");
 const path = require("node:path");
 const { STAND_INS } = require("./app.cjs");
 
-const AUTOMATIC = /^thread-tree:(?:continue|stuck):(.+?):(\d{4}-\d\d-\d\dT[\d:.]+Z)(?::(.*))?$/;
+const AUTOMATIC = /^thread-tree:(continue|done|stuck):(.+?):(\d{4}-\d\d-\d\dT[\d:.]+Z)(?::(.*))?$/;
 const REAL_CALL =
   /"name":"(runClaude|runCodex|probeClaude|withCodexAppServerClient|ManagedServerProvider\.applyUsage|(Claude|Codex|Cursor|Copilot|OpenCode2?|Antigravity|Kiro|Muse|Pi|Fx)TextGeneration\.)/;
 
@@ -16,8 +16,8 @@ function lastLook(app) {
   );
   const twice = (keys) => [...new Set(keys.filter((key, index) => keys.indexOf(key) !== index))];
   const automatic = messages.flatMap((message) => {
-    const [, , sleep, cases] = AUTOMATIC.exec(message.id) ?? [];
-    return sleep ? [{ ...message, sleep, cases: cases?.split(",") ?? [] }] : [];
+    const [, kind, , sleep, cases] = AUTOMATIC.exec(message.id) ?? [];
+    return sleep ? [{ ...message, kind, sleep, cases: cases?.split(",") ?? [] }] : [];
   });
 
   const unknown = messages.filter(
@@ -30,19 +30,20 @@ function lastLook(app) {
     [...ended, ...unknown.map(({ id }) => id)].join(),
   );
 
-  // A case is "<child>.<what happened to it>".
-  const cases = automatic.flatMap((message) =>
-    message.cases.map((one) => ({ thread: message.thread, child: one.split(".")[0], one })),
+  // A case is "<child>.<what happened to it>": a failure, a question, or work on it that is done.
+  const cases = automatic.flatMap(({ kind, thread, cases }) =>
+    cases.map((one) => ({ kind, thread, child: one.split(".")[0], one })),
   );
   const again = twice(cases.map(({ thread, one }) => `${thread} ${one}`));
   const perChild = new Map();
-  for (const { thread, child } of cases) {
+  for (const { kind, thread, child } of cases) {
+    if (kind !== "stuck") continue;
     const key = `${thread} ${child}`;
     perChild.set(key, (perChild.get(key) ?? 0) + 1);
   }
   const most = Math.max(0, ...perChild.values());
   app.report(
-    `no failure or question was reported twice, and no child more than three times (${cases.length} reports)`,
+    `nothing about a child was reported twice, and no trouble more than three times (${cases.length} reports)`,
     again.length === 0 && most <= 3,
     `${again.join()} at most ${most}`,
   );

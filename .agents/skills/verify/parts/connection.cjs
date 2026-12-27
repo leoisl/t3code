@@ -13,8 +13,8 @@ exports.before = ({ start }) =>
     SETS.map((when) =>
       Promise.all([
         start(`Asks ${when}`, "tree_personal"),
-        start(`Waits ${when}`, "claude_work"),
-        start(`Blocker ${when}`, "claude_personal"),
+        start(`Waits ${when}`, "tree_work"),
+        start(`Blocker ${when}`, "tree_personal"),
       ]),
     ),
   );

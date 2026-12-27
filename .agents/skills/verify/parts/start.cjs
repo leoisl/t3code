@@ -11,8 +11,8 @@ exports.before = async (app) => {
   const { start } = app;
   const threads = await Promise.all([
     start("Asks meanwhile", "tree_personal"),
-    start("Waits for a thread", "claude_work"),
-    start("Blocker", "claude_personal"),
+    start("Waits for a thread", "tree_work"),
+    start("Blocker", "tree_personal"),
     start("Waits for a review", "claude_work"),
   ]);
   return threads;

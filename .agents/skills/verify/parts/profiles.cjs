@@ -1,6 +1,6 @@
 // The sidebar's profiles: their lists, their keys and their colors.
 exports.before = ({ start }) =>
-  Promise.all([start("Work task", "claude_work"), start("Personal task", "claude_personal")]);
+  Promise.all([start("Work task", "tree_work"), start("Personal task", "tree_personal")]);
 
 exports.run = async (app) => {
   const { becomes, page, report } = app;

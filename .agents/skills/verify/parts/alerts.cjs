@@ -29,14 +29,14 @@ exports.run = async (app, muted) => {
     ]);
     await app.until("both turns", () => ids.every((id) => app.isDone(id)));
     await becomes(async () => (await count(titles[0])) + (await count(titles[1])) > 0, 4000);
-    await app.sleep(1200);
+    await app.sleep(800);
     heard.push(`${await count(titles[0])}${await count(titles[1])}`);
   }
   report("each profile alerts for its own threads", heard.join() === "10,01,11", heard.join());
 
   const name = (title) => title + app.run;
   const [, approver, failing, solver] = await Promise.all([
-    start("Trio", "tree_work", `launch ${name("Ann")}, ${name("Ben")}, ${name("Cid")} [wait 7]`),
+    start("Trio", "tree_work", `launch ${name("Ann")}, ${name("Ben")}, ${name("Cid")} [wait 6]`),
     start("Approver", "tree_work", `launch ${name("Deb")} [approve], ${name("Eve")}`),
     start("Fixer", "tree_work", `launch ${name("Flo")} [fail], ${name("Gus")}\nthen ask me`),
     start("Solver", "tree_work", `launch ${name("Jan")} [fail]\nthen go`),
