@@ -1,5 +1,6 @@
 import { surfaceShortcutKey } from "~/lib/surfaceShortcutKey";
 import { eventDocument, isElementOfAnyWindow } from "~/lib/ownerWindow";
+import { isInSideChatPane, sideChatPaneOf } from "~/lib/sideChatPane";
 import { splitTransferredFiles } from "./workspaceFileDrop";
 
 export const TYPE_TO_FOCUS_EDITABLE_SELECTOR = [
@@ -93,8 +94,11 @@ function isSurfaceLauncherKey(event: KeyboardEvent): boolean {
 // shortcuts, so leave active option digits alone instead of typing into the composer.
 function isPendingUserInputOptionKey(event: KeyboardEvent): boolean {
   if (!/^[1-9]$/.test(event.key)) return false;
-  const rawCount = eventDocument(event)
-    .querySelector(`[${PENDING_USER_INPUT_OPTIONS_ATTRIBUTE}]`)
+  const pane = sideChatPaneOf(event.target);
+  const rawCount = Array.from(
+    eventDocument(event).querySelectorAll(`[${PENDING_USER_INPUT_OPTIONS_ATTRIBUTE}]`),
+  )
+    .find((options) => sideChatPaneOf(options) === pane)
     ?.getAttribute(PENDING_USER_INPUT_OPTIONS_ATTRIBUTE);
   if (!rawCount) return false;
   const optionCount = Number.parseInt(rawCount, 10);
@@ -121,8 +125,8 @@ export function shouldRedirectInputToComposer(event: Event): boolean {
   if (eventPathContainsSelector(event, TYPE_TO_FOCUS_INTERACTIVE_SELECTOR)) return false;
   const doc = eventDocument(event);
   if (doc.querySelector(TYPE_TO_FOCUS_FLOATING_LAYER_SELECTOR)) return false;
-  if (doc.querySelector('[data-chat-column-maximized-away="true"]')) return false;
-  return true;
+  if (isInSideChatPane(event.target)) return true;
+  return doc.querySelector('[data-chat-column-maximized-away="true"]') === null;
 }
 
 export function shouldTypeToFocusComposer(event: KeyboardEvent): boolean {

@@ -56,9 +56,10 @@ const working = (id: string) => row(id, { status: "running", latestRunCompletedA
 /** A server that takes one message for each sleep of the parent, and windows that watch it. */
 function openServer(start: ReadonlyArray<OrchestrationV2ThreadShell>) {
   let threads = start;
+  let status: EnvironmentShellState["status"] = "live";
   const shellOf = (): EnvironmentShellState => ({
     ...EMPTY_SHELL_STATE,
-    status: "live",
+    status,
     snapshot: Option.some({
       schemaVersion: 1,
       snapshotSequence: 1,
@@ -70,6 +71,7 @@ function openServer(start: ReadonlyArray<OrchestrationV2ThreadShell>) {
   const messages: Array<{ id: string; text: string }> = [];
   const sleeps = new Set<string>();
   const failures: Array<Failure> = [];
+  const unreadable = new Set<string>();
   const windows: Array<() => void> = [];
   const stops: Array<() => void> = [];
   const commands = {
@@ -86,7 +88,9 @@ function openServer(start: ReadonlyArray<OrchestrationV2ThreadShell>) {
                   userMessageId: id,
                   requestedAt: now(),
                 }))
-              : [{ id: threads.find(({ id }) => id === target.input.threadId)?.latestRunId }],
+              : threads.flatMap(({ id, latestRunId }) =>
+                  id === target.input.threadId && !unreadable.has(id) ? [{ id: latestRunId }] : [],
+                ),
           messages: [],
         })),
     },
@@ -113,6 +117,12 @@ function openServer(start: ReadonlyArray<OrchestrationV2ThreadShell>) {
   return {
     messages,
     failNext: (failure: Failure) => failures.push(failure),
+    /** Its records don't say what its row says. */
+    loseRecordsOf: (id: string) => unreadable.add(id),
+    connect: (isConnected: boolean) => {
+      status = isConnected ? "live" : "cached";
+      for (const update of windows) update();
+    },
     show: (...rows: Array<OrchestrationV2ThreadShell>) => {
       threads = rows;
       for (const update of windows) update();
@@ -140,6 +150,7 @@ function openServer(start: ReadonlyArray<OrchestrationV2ThreadShell>) {
         ...input,
         commands,
         charge: createParentCharge(input),
+        answers: { asks: () => false, read: () => true, subscribe: () => () => {} },
         isChanging: () => false,
       });
       windows.push(() => registry.set(shellAtom, shellOf()));
@@ -227,6 +238,35 @@ describe("startStuckChildren", () => {
     await minutes(5);
     expect(server.messages).toEqual([]);
     expect(only.newsFor("a")).toBe("user");
+  });
+
+  it("tells about a child although the connection drops every minute", async () => {
+    using server = openServer([row("parent", asleep()), working("a"), working("b")]);
+    server.openWindow();
+    await minutes(1);
+    server.show(row("parent", asleep()), failed("a"), working("b"));
+    for (let drop = 0; drop < 4; drop += 1) {
+      await minutes(0.9);
+      server.connect(false);
+      await minutes(0.1);
+      server.connect(true);
+    }
+    expect(server.messages).toHaveLength(1);
+  });
+
+  it("still tells about the next child after one it could not tell about", async () => {
+    using server = openServer([row("parent", asleep()), working("a"), working("b")]);
+    const only = server.openWindow();
+    await minutes(1);
+    const parent = row("parent", asleep());
+    server.loseRecordsOf("a");
+    server.show(parent, failed("a"), working("b"));
+    await minutes(4);
+    expect(server.messages).toEqual([]);
+    expect(only.newsFor("a")).toBe("user");
+    server.show(parent, failed("a"), failed("b"));
+    await minutes(3);
+    expect(server.messages).toHaveLength(1);
   });
 
   it("repeats a lost answer without a second message, and gives a refusal to the user", async () => {

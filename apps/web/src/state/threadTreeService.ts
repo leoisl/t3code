@@ -11,10 +11,17 @@ import { environmentCatalog } from "../connection/catalog";
 import { connectionAtomRuntime } from "../connection/runtime";
 import { appAtomRegistry } from "../rpc/atomRegistry";
 import { createParentCharge } from "./childHandoff";
+import { answerReader } from "./plainQuestions";
 import { environmentSession, readEnvironmentScope, sessionHasScope } from "./session";
+import { clearSettleWaitsEnvironment } from "./settleWaits";
 import { environmentShell } from "./shell";
 import { startStuckChildren } from "./stuckChildren";
-import { createAnsweredShellAtom, createThreadFamiliesAtom, startThreadTree } from "./threadTree";
+import { startThreadTree } from "./startThreadTree";
+import {
+  createAnsweredShellAtom,
+  createThreadFamiliesAtom,
+  forgetThreadTreeEnvironment,
+} from "./threadTree";
 import { threadEnvironment } from "./threads";
 
 const isPermissionKnownAtom = Atom.family((environmentId: EnvironmentId) =>
@@ -61,6 +68,12 @@ export const awaitedChildKeysAtom = Atom.make(
     ),
 );
 
+/** Only for a machine the user removes. The app itself also drops machines that come back later. */
+export function forgetRemovedMachine(environmentId: EnvironmentId): void {
+  clearSettleWaitsEnvironment(environmentId);
+  forgetThreadTreeEnvironment(environmentId);
+}
+
 export function startThreadTreeService(): void {
   const input = {
     ...dependencies,
@@ -72,5 +85,5 @@ export function startThreadTreeService(): void {
     canOperate,
   };
   startThreadTree(appAtomRegistry, input);
-  startStuckChildren(appAtomRegistry, { ...input, charge: parentCharge });
+  startStuckChildren(appAtomRegistry, { ...input, charge: parentCharge, answers: answerReader });
 }

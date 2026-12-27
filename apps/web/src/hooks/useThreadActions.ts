@@ -94,6 +94,7 @@ import {
 import { pullRequestEnvironment } from "../state/pullRequests";
 import { readSettleWaits, readSettleWaitsFor } from "../state/settleWaits";
 import { liveShellEnvironmentIdsAtom } from "../state/shell";
+import { wakeUnderWay } from "../state/threadWaits";
 import { useAtomCommand } from "../state/use-atom-command";
 import { threadTriagePermitted, useOrchestrationCommand } from "../state/use-orchestration-command";
 import { useAtomQueryRunner } from "../state/use-atom-query-runner";
@@ -1304,6 +1305,7 @@ export function useThreadActions() {
       if (undone._tag !== "Success") return undone;
       for (const [key, wait] of sleepers) {
         const sleeper = parseScopedThreadKey(key);
+        await wakeUnderWay(key);
         // Still stored: Undo was faster than the wake.
         if (!sleeper || readSettleWaits()[key]) continue;
         const result = await snoozeThreadMutation({

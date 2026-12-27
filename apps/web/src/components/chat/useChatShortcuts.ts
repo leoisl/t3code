@@ -11,6 +11,7 @@ import {
 } from "../../keybindings";
 import { isEditableFocused } from "../../lib/editableFocus";
 import { eventDocument, isElementOfAnyWindow, useOwnerWindow } from "../../lib/ownerWindow";
+import { isInSideChatPane, sideChatPaneOf } from "../../lib/sideChatPane";
 import { isTerminalCloseConfirmPending } from "../../lib/terminalCloseConfirm";
 import {
   preventRepeatedTerminalCloseShortcut,
@@ -100,13 +101,13 @@ export function isSideChatShortcutTarget(target: EventTarget | null): boolean {
 export function isSideChatCommandTarget(target: EventTarget | null): boolean {
   return (
     isElementOfAnyWindow(target) &&
-    (target.closest("[data-side-chat-pane]") !== null || isInsideComposerFloatingLayer(target))
+    (isInSideChatPane(target) || isInsideComposerFloatingLayer(target))
   );
 }
 
 function sideChatOwnerFor(target: EventTarget | null): Element | null {
   if (!isElementOfAnyWindow(target)) return null;
-  const pane = target.closest("[data-side-chat-pane]");
+  const pane = sideChatPaneOf(target);
   if (pane) return pane;
   const popupOwner = popupOwners.get(target.ownerDocument);
   return popupOwner?.isConnected &&

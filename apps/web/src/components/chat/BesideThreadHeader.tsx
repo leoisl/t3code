@@ -51,11 +51,12 @@ export function BesideThreadHeader(props: {
   const { poppedOut } = props;
   const { environmentId, threadId } = props.threadRef;
   const project = useProject(scopeProjectRef(environmentId, props.projectId));
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- follows DOM focus between the two threads
+  const isListed = props.shell !== null;
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- follows DOM focus between the two threads, until this one is archived or deleted
   useEffect(() => {
-    const pane = headerRef.current?.closest("[data-side-chat-pane]");
+    const pane = isListed ? headerRef.current?.closest("[data-side-chat-pane]") : null;
     return pane ? trackBesideFocus(pane, { environmentId, threadId }) : undefined;
-  }, [environmentId, threadId]);
+  }, [environmentId, isListed, threadId]);
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- registers the thread's page with the panel store, and closes its find with the pane
   useEffect(() => {
     if (poppedOut) return;

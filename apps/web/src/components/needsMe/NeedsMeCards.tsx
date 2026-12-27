@@ -131,7 +131,9 @@ export function NeedsMeCards({
   const following = entryOf(entries, moveInNeedsMe(queue, 1).current);
   return (
     <>
-      {following === null ? null : <ThreadDetailHold key={following.key} entry={following} />}
+      {following === null || following.key === shown.key ? null : (
+        <ThreadDetailHold key={following.key} entry={following} />
+      )}
       <NeedsMeCard
         key={shown.key}
         entry={shown}

@@ -1,5 +1,8 @@
 import type { ThreadId } from "@t3tools/contracts/baseSchemas";
-import { ORCHESTRATION_V2_WS_METHODS } from "@t3tools/contracts/orchestrationV2";
+import {
+  ORCHESTRATION_V2_WS_METHODS,
+  type OrchestrationV2ConversationMessage,
+} from "@t3tools/contracts/orchestrationV2";
 import * as Effect from "effect/Effect";
 import type * as Atom from "effect/reactivity/Atom";
 
@@ -14,16 +17,23 @@ interface LastAnswerInput {
 }
 
 /** What the agent wrote last in a run, or null when the run ended without text. */
+export function lastAnswerIn(
+  messages: ReadonlyArray<Pick<OrchestrationV2ConversationMessage, "role" | "text" | "runId">>,
+  runId: string,
+): string | null {
+  const answer = messages.findLast(
+    (message) => message.role === "assistant" && message.text.trim() !== "",
+  );
+  return answer?.runId === runId ? answer.text : null;
+}
+
 const readLastAnswer = Effect.fn("LastAnswer.read")(function* (input: LastAnswerInput) {
   const { messages } = yield* request(ORCHESTRATION_V2_WS_METHODS.getThreadProjection, {
     threadId: input.threadId,
     fields: ["messages"],
     acceptPrunedOffWindowMessages: true,
   });
-  const answer = messages.findLast(
-    (message) => message.role === "assistant" && message.text.trim() !== "",
-  );
-  return answer?.runId === input.runId ? answer.text : null;
+  return lastAnswerIn(messages, input.runId);
 });
 
 export function createLastAnswerAtoms<R, E>(runtime: Atom.AtomRuntime<EnvironmentRegistry | R, E>) {

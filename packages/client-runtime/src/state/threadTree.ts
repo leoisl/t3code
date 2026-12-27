@@ -164,7 +164,9 @@ export function shouldSleepForChildren(
       ms(child.createdAt) > ms(child.since) &&
       (askedSince || ms(child.createdAt) > releasedAt) &&
       // A child reopened after the turn is the user looking at it, not work the parent waits for.
-      ms(child.unsettledAt) <= ms(run.completedAt) &&
+      // One seen open during the turn is work, whatever its machine's clock says.
+      (owedSince(child.reported) === run.requestedAt ||
+        ms(child.unsettledAt) <= ms(run.completedAt)) &&
       (child.settledOverride !== "settled" || isUnheard(child)),
   );
 }

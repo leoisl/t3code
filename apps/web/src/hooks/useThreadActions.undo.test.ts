@@ -1,12 +1,20 @@
 import { EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
 import { INDEFINITE_SNOOZE_UNTIL } from "@t3tools/contracts/settings";
 import { scopedThreadKey } from "@t3tools/client-runtime/environment";
+import { EMPTY_SHELL_STATE, type EnvironmentShellState } from "@t3tools/client-runtime/state/shell";
+import type { OrchestrationV2ShellSnapshot } from "@t3tools/contracts/orchestrationV2";
 import * as Cause from "effect/Cause";
+import * as DateTime from "effect/DateTime";
+import * as Effect from "effect/Effect";
+import * as Option from "effect/Option";
 import * as AsyncResult from "effect/reactivity/AsyncResult";
+import * as Atom from "effect/reactivity/Atom";
+import * as AtomRegistry from "effect/reactivity/AtomRegistry";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
 
 import { useThreadActions } from "./useThreadActions";
 import { readSettleWaits, saveSettleWait } from "../state/settleWaits";
+import { startThreadWaits } from "../state/threadWaits";
 import { threadEnvironment } from "../state/threads";
 import { toastManager } from "../components/ui/toast";
 import { useThreadUndoNotice } from "./showThreadUndoNotice";
@@ -485,6 +493,54 @@ describe("Undo with a wait for another thread to settle", () => {
       });
     },
   );
+
+  it("puts a thread back to sleep whose wake is still on its way", async () => {
+    saveSettleWait(sleeper, { ...waitFor("thread"), sequence: 1 });
+    threadShell.snoozedUntil = null;
+    const rows = [
+      { id: target.threadId, archivedAt: null, settledOverride: "settled" },
+      {
+        id: sleeper.threadId,
+        archivedAt: null,
+        settledOverride: null,
+        snoozedUntil: DateTime.makeUnsafe(INDEFINITE_SNOOZE_UNTIL),
+      },
+    ] as unknown as OrchestrationV2ShellSnapshot["threads"];
+    const snapshot = {
+      schemaVersion: 1 as const,
+      snapshotSequence: 1,
+      projects: [],
+      threads: rows,
+      archivedThreads: [],
+    };
+    const shellAtom = Atom.make<EnvironmentShellState>({
+      ...EMPTY_SHELL_STATE,
+      status: "live",
+      snapshot: Option.some(snapshot),
+    });
+    const noThreadsAtom = Atom.make<ReadonlySet<ThreadId>>(new Set<ThreadId>());
+    const wakes: Array<(reply: { sequence: number }) => void> = [];
+    const stop = startThreadWaits(AtomRegistry.make(), () => shellAtom, {
+      pendingSyncAtom: () => noThreadsAtom,
+      pendingThreadIdsAtom: () => noThreadsAtom,
+      unsnooze: {
+        label: "unsnooze",
+        run: () => Effect.promise(() => new Promise((resolve) => wakes.push(resolve))),
+      },
+    });
+    await useThreadActions().settleThread(target);
+    await vi.advanceTimersByTimeAsync(1_000);
+    expect(wakes).toHaveLength(1);
+    const undone = currentUndo()();
+    await vi.advanceTimersByTimeAsync(1_000);
+    wakes[0]!({ sequence: 5 });
+    await undone;
+    stop();
+    expect(commands.snooze).toHaveBeenCalledOnce();
+    expect(readSettleWaits()).toEqual({
+      [scopedThreadKey(sleeper)]: { ...waitFor("thread"), sequence: 7 },
+    });
+  });
 
   it("waits again when settling the snoozed thread is undone", async () => {
     saveSettleWait(target, { ...waitFor("earlier"), sequence: 1 });

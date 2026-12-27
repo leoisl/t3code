@@ -16,8 +16,8 @@ import {
   pullRequestNewsAtom,
   readThreadWait,
   saveThreadWait,
-  startPullRequestWaits,
 } from "./pullRequestWaits";
+import { startThreadWaits } from "./threadWaits";
 
 type Row = Partial<OrchestrationV2ThreadShell>;
 
@@ -53,7 +53,7 @@ function watch(isReplyLost = false) {
   const shellAtom = Atom.make(shell({ ...asleep, pullRequests: pending }, 1));
   const noThreadsAtom = Atom.make(noThreads);
   const wakes: ThreadId[] = [];
-  startPullRequestWaits(registry, () => shellAtom, {
+  startThreadWaits(registry, () => shellAtom, {
     pendingSyncAtom: () => noThreadsAtom,
     pendingThreadIdsAtom: () => noThreadsAtom,
     unsnooze: {

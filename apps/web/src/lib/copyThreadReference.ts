@@ -1,6 +1,7 @@
 import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
 import { scopeThreadRef } from "@t3tools/client-runtime/environment";
 import { formatFilePathForClipboard } from "@t3tools/client-runtime/media-actions";
+import { sideThreadKindOf } from "@t3tools/client-runtime/side-thread";
 import { sourceControlClients } from "@t3tools/client-runtime/source-control-clients";
 import {
   resolveThreadReferenceCopyTarget,
@@ -25,6 +26,7 @@ import { type ClipboardTarget, writeTextToClipboard } from "../hooks/useCopyToCl
 import type { MessageResolver } from "../i18n/messages";
 import { linkedThreadTitle } from "../linkedThreadSurface";
 import type { RightPanelSurface } from "../rightPanelStore";
+import { readThreadShell } from "../state/entities";
 
 const COPY_FEEDBACK_TOAST_TIMEOUT_MS = 2_500;
 let activeCopyFeedbackToastId: ReturnType<typeof toastManager.add> | null = null;
@@ -306,6 +308,9 @@ export function resolveActiveReferenceCopyTarget(
       case "thread": {
         if (input.panelEnvironmentId) {
           const ref = scopeThreadRef(input.panelEnvironmentId, activeSurface.threadId);
+          const shell = readThreadShell(ref);
+          // An ordinary thread there copies its own link, while it has the keyboard.
+          if (shell !== null && sideThreadKindOf(shell.source) === null) break;
           return threadCopyTarget(
             threadChipCopyTarget(ref, input.sideThreadTitle ?? "", input.hostedAppUrl, resolve),
             resolve,

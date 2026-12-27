@@ -1,5 +1,7 @@
 import { scopeProjectRef, scopeThreadRef } from "@t3tools/client-runtime/environment";
 import { EnvironmentId, MessageId, ProjectId, ThreadId } from "@t3tools/contracts/baseSchemas";
+import { ProviderInstanceId } from "@t3tools/contracts/providerInstance";
+import { createModelSelection } from "@t3tools/shared/model";
 import { Profiler, type DragEvent as ReactDragEvent } from "react";
 import { expect, it, vi } from "vite-plus/test";
 
@@ -16,10 +18,17 @@ function DraftBlock(props: {
   terminalLabels?: ReadonlyMap<string, string>;
   projectDisplayNameByKey?: ReadonlyMap<string, string>;
   onFileDropDraft?: (draftId: DraftId, files: File[]) => void;
+  isDraftInProfile?: Parameters<typeof useSidebarDrafts>[4];
 }) {
   const routeDraftId = props.routeDraftId ?? null;
   const terminalLabels = props.terminalLabels ?? NO_TERMINAL_LABELS;
-  const { draftIds, routeDraftComposer } = useSidebarDrafts(null, routeDraftId, terminalLabels);
+  const { draftIds, routeDraftComposer } = useSidebarDrafts(
+    null,
+    routeDraftId,
+    terminalLabels,
+    undefined,
+    props.isDraftInProfile,
+  );
   return (
     <SidebarDraftBlock
       draftIds={draftIds}
@@ -170,6 +179,45 @@ it("does not re-render while typing in the open draft", async () => {
   await act(() => initial.setPrompt(draftId, "Frozen preview, now edited"));
   expect(onRender).toHaveBeenCalledTimes(rendersBeforeTyping);
   await expect.element(row).toHaveAccessibleName("Frozen preview, Unsent draft");
+});
+
+it("lists the open draft by the account it has now, not the one it had on arrival", async () => {
+  const initial = useComposerDraftStore.getState();
+  using _store = {
+    [Symbol.dispose]: () => useComposerDraftStore.setState(initial, true),
+  };
+  useComposerDraftStore.setState({
+    draftsByThreadKey: {},
+    draftThreadsByThreadKey: {},
+    logicalProjectDraftThreadKeyByLogicalProjectKey: {},
+  });
+  const draftId = DraftId.make("moved-draft");
+  initial.setProjectDraftThreadId(
+    scopeProjectRef(EnvironmentId.make("moved-draft-environment"), ProjectId.make("project")),
+    draftId,
+    { threadId: ThreadId.make("moved-draft-thread") },
+  );
+  const pick = (account: string) =>
+    initial.setModelSelection(
+      draftId,
+      createModelSelection(ProviderInstanceId.make(account), "model"),
+    );
+  initial.setPrompt(draftId, "Plan the trip");
+  pick("work");
+  await using screen = await render(
+    <ul>
+      <DraftBlock
+        routeDraftId={draftId}
+        isDraftInProfile={(_session, composer) => composer?.activeProvider === "work"}
+      />
+    </ul>,
+  );
+  const row = screen.getByTestId("sidebar-draft-row");
+  await expect.element(row).toBeInTheDocument();
+
+  await act(() => pick("personal"));
+
+  await expect.element(row).not.toBeInTheDocument();
 });
 
 it("claims file drags so the sidebar folder drop zone leaves them alone", async () => {
