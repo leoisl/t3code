@@ -44,7 +44,9 @@ function createApp(folder, isDesktop) {
 
   app.report = (name, ok, seen = "") => {
     if (!ok) app.failed += 1;
-    const detail = String(seen ?? "").replace(/\s+/g, " ");
+    const detail = String(seen ?? "")
+      .replace(/\s+/g, " ")
+      .slice(0, 400);
     console.log(`${ok ? "ok  " : "FAIL"} ${name}${!ok && detail ? `  [${detail}]` : ""}`);
   };
 

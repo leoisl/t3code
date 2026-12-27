@@ -1,6 +1,6 @@
 #!/bin/bash
 # seed.sh FOLDER: gives the dev server in FOLDER/home a work account, a personal account, two projects
-# and some threads. The accounts replay recorded runs, so they cost nothing.
+# and some threads, in Supervised mode. The accounts replay recorded runs, so they cost nothing.
 set -euo pipefail
 cd "$(git rev-parse --show-toplevel)"
 home=$1/home
@@ -20,6 +20,7 @@ node -e '
   const treeAgent = { ...accounts.devReplay, config: { ...accounts.devReplay.config, commandArgs } };
   accounts.tree_work = { ...treeAgent, displayName: "Tree" };
   accounts.tree_personal = { ...treeAgent, displayName: "Personal Tree" };
+  settings.defaultRuntimeMode = "approval-required";
   fs.writeFileSync(file, JSON.stringify(settings, null, 2));
 ' "$home"
 

@@ -15,7 +15,8 @@ phone apps, use `test-t3-mobile` instead.
    vp i
    vp run dev --home-dir $T/home > $T/dev.log 2>&1      # in the background; ready at "pairingUrl"
    .claude/skills/verify/seed.sh $T                     # free stand-in accounts, projects, threads
-   node .claude/skills/verify/check.cjs $T              # the custom frontend's own features, two minutes
+   node .claude/skills/verify/check.cjs $T              # the custom frontend's own features, five minutes
+   node .claude/skills/verify/check.cjs $T alerts away  # or only the parts that a change can affect
    node apps/server/src/bin.ts pair --base-dir $T/home  # a link for Playwright; works once, loads slowly
    ```
 
@@ -29,7 +30,7 @@ phone apps, use `test-t3-mobile` instead.
    ```bash
    (cd apps/web && vp build)
    .claude/skills/verify/desktop.sh $T <version>        # in the background; the version in About T3 Code
-   node .claude/skills/verify/check.cjs $T desktop
+   node .claude/skills/verify/check.cjs $T desktop      # takes the names of parts, too
    ```
 
    Connect with `chromium.connectOverCDP("http://127.0.0.1:9333")`. Right-click menus are the system's
@@ -43,10 +44,13 @@ phone apps, use `test-t3-mobile` instead.
 These look like bugs but aren't: threads from `seed.sh` count as an agent's, so "the account used last"
 needs a message sent in the app first. Rows outside the visible part have `textContent` but no
 `innerText`, and a click in the same instant as scrolling to one is lost. A row that just moved by
-itself ignores clicks for half a second. The stand-in accounts have no usage limits: to see the bars in
-the model picker, add `usageLimits` to the providers in the socket messages with `routeWebSocket`, and take
-`knownConfigDigest` out of the window's request, or the server sends no providers. A thread that waits on a question
-can't be settled.
+itself ignores clicks for half a second, and new rows are held back for some seconds. Only the twelve
+latest threads are offered under "Until thread settles…". The stand-in accounts have no usage limits;
+`parts/limits.cjs` makes some up. A thread that waits on a question can't be settled.
 
-The desktop app loads in another order than the browser: what this device may do there arrives after the threads. So
-also reload it while a parent sleeps or a child is stuck and nothing else happens. That once left a parent unaware.
+The desktop app loads in another order than the browser: what this device may do there arrives after the
+threads. That once left a parent unaware of a stuck child, but only while nothing else changed. So the
+part `start` counts most there.
+
+A new case goes into its feature's file in `parts/`. Count what was sent in the database, wait for what
+you expect, and break the feature on purpose once: a case that stays green then is worth nothing.

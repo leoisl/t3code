@@ -33,7 +33,8 @@ async function main() {
       await app.open(part);
       await part.run(app, threads);
     } catch (error) {
-      app.report(`${name} stopped`, false, String(error.message ?? error).slice(0, 600));
+      app.report(`${name} stopped`, false, error.message ?? error);
+      // What the window showed then.
       await app.page?.screenshot({ path: path.join(folder, `${name}.png`) }).catch(() => {});
     }
     await app.close();
