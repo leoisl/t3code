@@ -53,15 +53,16 @@ const entryOf = (entries: ReadonlyArray<NeedsMeEntry>, key: string | null) =>
 function syncView(view: NeedsMeView, entries: ReadonlyArray<NeedsMeEntry>): NeedsMeView {
   const queue = syncNeedsMeQueue(view.queue, entries, isUndone);
   const { shown } = view;
-  const isListed = shown !== null && queue.order.includes(shown.key);
+  const wants = entryOf(entries, shown?.key ?? null)?.signature;
   // An action of the user moves on at once. Everything else keeps the card and says so, even if
-  // the thread is soon back with something new.
+  // the thread is soon back with something new. If it wants that right away, only typed text keeps
+  // the card: it was not meant for that.
   const hasMovedOn =
     shown !== null &&
     !queue.handled.has(shown.key) &&
-    (view.hasMovedOn
-      ? entryOf(entries, shown.key)?.signature !== shown.signature
-      : !isListed && !view.acting.has(shown.key));
+    wants !== shown.signature &&
+    (view.hasMovedOn ||
+      (!view.acting.has(shown.key) && (wants === undefined || hasReplyDraft(shown.key))));
   const next = hasMovedOn ? shown : entryOf(entries, queue.current);
   if (queue === view.queue && next === shown && hasMovedOn === view.hasMovedOn) return view;
   const acting = [...view.acting].filter((key) => queue.order.includes(key));

@@ -308,16 +308,19 @@ it("does not take the rest of a typed answer for keys, when its question is gone
   await userEvent.keyboard("Dawn, ");
   // Answered on the phone, while a command waits behind it.
   updateThread(waitingThread("asker", { id: "approval", command: "rm -rf build" }));
-  await expect.element(page.getByText("rm -rf build")).toBeVisible();
+  await expect.element(page.getByText(/^This thread moved on/)).toBeVisible();
 
   for (const key of "and so on") {
     clock.pass(300);
     await userEvent.keyboard(key);
   }
   clock.pass();
-  await expect.element(page.getByRole("button", { name: "Approve", exact: true })).toBeEnabled();
+  await expect.element(box).toHaveValue("Dawn,");
   expect(sent()).toEqual([]);
 
+  await userEvent.keyboard("j");
+  await expect.element(page.getByText("rm -rf build")).toBeVisible();
+  clock.pass();
   await userEvent.keyboard("a");
   await vi.waitFor(() =>
     expect(sent()).toMatchObject([{ requestId: "approval", decision: "accept" }]),

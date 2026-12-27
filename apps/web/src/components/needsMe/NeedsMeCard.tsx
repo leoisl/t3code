@@ -325,7 +325,7 @@ export function NeedsMeCard({
             className="flex flex-wrap items-center gap-x-3 gap-y-2 rounded-lg border bg-card px-3 py-2 text-sm"
           >
             <span className="min-w-0 flex-1">
-              <T>This thread moved on and no longer waits for you. Nothing was sent from here.</T>
+              <T>This thread moved on without you. Nothing was sent from here.</T>
             </span>
             <Button data-moves size="sm" variant="outline" onClick={() => onMove(1)}>
               <T context="button: go to the next card">Go on</T>
