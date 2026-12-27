@@ -67,7 +67,7 @@ export function createParentLookups(
     if (asking.size > 0 || Object.keys(found).length === 0) return;
     const added = found;
     found = {};
-    noteParents(added);
+    noteParents(registry, input, added);
   };
 
   /** Starts the lookups that are due, a few at a time. */

@@ -63,6 +63,7 @@ function openWindow(
   threads: ReadonlyArray<OrchestrationV2ThreadShell>,
   offline: ReadonlyArray<EnvironmentId> = [],
   runs: ReadonlyArray<object> = [],
+  maxStored?: number,
 ) {
   const registry = AtomRegistry.make();
   const shellOf = (rows: typeof threads): EnvironmentShellState => ({
@@ -79,6 +80,7 @@ function openWindow(
   let server = threads;
   const shellAtom = Atom.make(shellOf(threads));
   const sent: Array<string> = [];
+  const read: Array<string> = [];
   const failures: Array<Effect.Effect<never, Failure>> = [];
   const command = (name: string) => ({
     label: name,
@@ -88,13 +90,15 @@ function openWindow(
         return failures.shift() ?? Effect.succeed({ sequence: 2 });
       }),
   });
-  const read = {
+  const readCommand = {
     label: "read",
     run: (_: unknown, target: { readonly input: ThreadId }) =>
       Effect.sync(() => {
+        read.push(target.input);
         const thread = server.find(({ id }) => id === target.input);
+        const launcher = target.input.startsWith("other") ? "elsewhere" : "parent";
         const launchedFrom =
-          target.input === "parent" ? undefined : { threadId: ThreadId.make("parent") };
+          target.input === "parent" ? undefined : { threadId: ThreadId.make(launcher) };
         return thread ? ({ ...thread, launchedFrom } as unknown as OrchestrationV2AppThread) : null;
       }),
   };
@@ -112,7 +116,7 @@ function openWindow(
     ...dependencies,
     familiesAtom: createThreadFamiliesAtom(dependencies),
     commands: {
-      read,
+      read: readCommand,
       readRecords: { label: "read-records", run: () => Effect.succeed({ runs }) },
       sleep: command("sleep"),
       continue: command("continue"),
@@ -120,9 +124,11 @@ function openWindow(
     } as unknown as Commands,
     isChanging: () => false,
     canOperate: () => true,
+    ...(maxStored === undefined ? {} : { maxStored }),
   });
   return {
     sent,
+    read,
     failNext: (error: Failure) => failures.push(Effect.fail(error)),
     show: (...rows: Array<OrchestrationV2ThreadShell>) => {
       server = rows;
@@ -227,6 +233,25 @@ describe("startThreadTree", () => {
     expect(window.sent[1]).toMatch(/^continue/);
   });
 
+  it("still hears of it while another parent waits for more children than are stored", async () => {
+    const born = { createdAt: time("10:16:00") };
+    const others = Array.from({ length: 5 }, (_, index) => row(`other-${index}`, born));
+    const elsewhere = [row("elsewhere", { ...asleep, createdBy: "user" }), ...others];
+    using window = openWindow([parent()], [], [], 3);
+    await vi.advanceTimersByTimeAsync(1_000);
+    window.show(parent(), row("child", born), ...elsewhere);
+    await vi.advanceTimersByTimeAsync(5_000);
+    const writes = vi.spyOn(globalThis.window.localStorage, "setItem");
+    // By the slow clock of its machine, it settled before the turn that the user starts.
+    const slow = time("10:09:00");
+    const child = row("child", { ...settled, ...born, settledAt: slow, updatedAt: slow });
+    const turn: Row = { latestRunId: "two" as never, latestRunCompletedAt: time("10:20:40") };
+    window.show(parent(turn), child, ...elsewhere);
+    await vi.advanceTimersByTimeAsync(2_000);
+    expect(window.sent).toEqual(["sleep"]);
+    expect(writes).not.toHaveBeenCalledWith("t3code:thread-tree-reported:v1", expect.anything());
+  });
+
   it("does not repeat what another browser told the parent", async () => {
     const work = { childKey: "local:child", caseId: DateTime.formatIso(time("10:16:00")) };
     const told = doneMessageId("parent", DateTime.formatIso(snoozedAt), [work]);
@@ -237,6 +262,45 @@ describe("startThreadTree", () => {
     window.show(parent({}), row("child", { ...child, settledOverride: "settled" }));
     await vi.advanceTimersByTimeAsync(60_000);
     expect(window.sent).toEqual([]);
+  });
+
+  it.each([
+    { storage: "a storage that keeps them", isFull: false },
+    { storage: "a full storage", isFull: true },
+  ])(
+    "asks about each thread once and tells the parent, with more threads than are stored and $storage",
+    async ({ isFull }) => {
+      if (isFull)
+        vi.spyOn(window.localStorage, "setItem").mockImplementation(() => {
+          throw new Error("Full");
+        });
+      const others = Array.from({ length: 20 }, (_, index) => row(`other-${index}`, settled));
+      using only = openWindow([parent(), row("child", settled), ...others], [], [], 5);
+      await vi.advanceTimersByTimeAsync(7_000);
+      expect(only.sent).toEqual([continued]);
+      const turn = { latestRunId: "two", latestRunRequestedAt: time("10:31:00") } as never;
+      only.show(parent(turn), row("child", settled), ...others);
+      // Another window, which can still write, stores a shorter list.
+      const change = { key: "t3code:thread-parents:v1" };
+      window.dispatchEvent(Object.assign(new Event("storage"), change));
+      await vi.advanceTimersByTimeAsync(60_000);
+      expect(only.sent).toEqual([continued]);
+      const asked = only.read.filter((id) => id.startsWith("other"));
+      expect(asked.toSorted()).toEqual(others.map(({ id }) => id).toSorted());
+    },
+  );
+
+  it("stores the parents of open and awaited children before those of others", async () => {
+    window.localStorage.setItem(
+      "t3code:thread-parents:v1",
+      JSON.stringify({ "local:gone": "local:awake", "local:awaited": "local:parent" }),
+    );
+    const others = Array.from({ length: 5 }, (_, index) => row(`other-${index}`, settled));
+    using _only = openWindow([parent(), row("open", {}), ...others], [], [], 3);
+    await vi.advanceTimersByTimeAsync(2_000);
+    const stored = JSON.parse(window.localStorage.getItem("t3code:thread-parents:v1")!);
+    expect(Object.keys(stored)).toHaveLength(3);
+    expect(stored).toMatchObject({ "local:open": "local:parent", "local:awaited": "local:parent" });
   });
 
   it("finds the settled children of a parent that sleeps at the first start", async () => {
