@@ -4,7 +4,6 @@ import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
 import { useAtomValue } from "@effect/atom-react";
 import { NotificationSettings } from "./NotificationSettings";
 import { TelemetrySettings } from "./TelemetrySettings";
-import { StuckChildrenSetting } from "./StuckChildrenSetting";
 import { SidebarNavigationSettings } from "./SidebarNavigationSettings";
 import { useHiddenNavigationEntries } from "../../hooks/useHiddenNavigationEntries";
 import {
@@ -123,7 +122,6 @@ import {
   rememberEnabledProjectGroupingMode,
   syncAutoSettleDaysField,
 } from "./SettingsPanels.logic";
-import { ThreadAlertSettings } from "./ThreadAlertSettings";
 import {
   SETTINGS_PICKER_TRIGGER_CLASSNAME,
   SettingResetButton,
@@ -147,6 +145,8 @@ import { confirmAndInstallLocalUpdate, downloadLocalUpdate } from "../sidebar/Si
 import { useUpdateEverythingRun } from "../sidebar/updateEverythingRun";
 import { awaitsTrackSwitch, channelSwitchLabel } from "../sidebar/updateEverything.logic";
 import { isHostedByThisApp } from "../sidebar/useUpdateEverything";
+import { StuckChildrenSetting } from "./StuckChildrenSetting";
+import { ThreadAlertSettings } from "./ThreadAlertSettings";
 
 const RESPONSE_STREAMING_MODE_LABELS: Record<ResponseStreamingMode, string> = {
   turn: msg("Wait for the full response"),
