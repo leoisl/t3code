@@ -135,7 +135,7 @@ By hand: `isTitled` in `ChildThreadApprovals.tsx`. Its heading always shows, as 
 ## Managers hear about stuck children (`stuck-children`)
 
 - Files: `state/stuckChildren*`, `state/stuckThread`, `components/settings/StuckChildrenSetting`, `components/chat/ChildThreadStrip`
-- Commits: `98aed0287d`, `ce7453398b`, `aac0570368`, `4ba31a1a42`, `947fe3879c`, `04508a52b6`, `cc4985d08d`, `af6c70ccf2`, `47ee31e1c9`, `42f7ec3825`
+- Commits: `98aed0287d`, `ce7453398b`, `aac0570368`, `4ba31a1a42`, `947fe3879c`, `04508a52b6`, `cc4985d08d`, `af6c70ccf2`, `47ee31e1c9`, `42f7ec3825`, `8872dd4f56`
 
 Parents still sleep until their children are settled. They just hear of nothing in between.
 
