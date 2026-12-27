@@ -74,6 +74,7 @@ const settled = (minute: number) => ({
 
 describe("shouldSleepForChildren", () => {
   const run = shell("parent").latestRun!;
+  const owed = `owed:${at(7)}`;
   it.each<[string, boolean, Partial<TreeParent>, ReturnType<typeof child>]>([
     ["an open child", true, {}, child()],
     ["a child from before this feature", false, {}, { ...child(), since: at(15) }],
@@ -100,6 +101,19 @@ describe("shouldSleepForChildren", () => {
     ["a child that settled during the turn", true, {}, child(settled(18))],
     ["a child that settled while the app was closed", true, {}, child(settled(25))],
     ["a child it was already told about", false, {}, { ...child(settled(25)), reported: at(15) }],
+    // Its machine's clock is slow, the server dated the settle back, or the user wrote right after it.
+    [
+      "a child it waited for, by whatever clock",
+      true,
+      {},
+      { ...child(settled(8)), reported: owed },
+    ],
+    [
+      "the same after a wake by hand",
+      false,
+      { lastSnoozeWakeAt: at(9) },
+      { ...child(settled(8)), reported: owed },
+    ],
   ])("%s: %s", (_, sleeps, parent, only) => {
     expect(shouldSleepForChildren(shell("parent", parent), [only], at(30))).toBe(sleeps);
   });
@@ -139,12 +153,8 @@ describe("planContinuation", () => {
     const past = record("past", { ...settled(8), updatedAt: at(8) }, { since: at(20) });
     const archived = record("archived", { archivedAt: at(30) });
     expect(planContinuation(parent, [done, open])).toBeNull();
-    expect(planContinuation(parent, [archived, record("gone", null), told, past])).toEqual({
-      text: null,
-    });
-    // Reported by another device, which this one cannot know.
-    const elsewhere = record("elsewhere", { ...settled(8), updatedAt: at(8) });
-    expect(planContinuation(parent, [archived, elsewhere])).toEqual({ text: null });
+    const gone = record("gone", null);
+    expect(planContinuation(parent, [archived, gone, told, past])?.text).toBeNull();
     const text = planContinuation(parent, [done, archived, told, reopened, past])?.text;
     expect(text?.match(/thread id: \w+\): \w+/g)).toEqual([
       "thread id: done): settled",

@@ -12,6 +12,7 @@ import type { EnvironmentRegistry } from "../connection/registry.ts";
 import { snoozeThread, startThreadTurn, unsnoozeThread } from "../operations/commands.ts";
 import { request } from "../rpc/client.ts";
 import { createEnvironmentCommand } from "./runtime.ts";
+import { isStuckMessageId } from "./stuckThread.ts";
 import { CHILDREN_SNOOZE_UNTIL } from "./threadTree.ts";
 
 type Thread = Pick<OrchestrationV2AppThread, "id" | "runtimeMode" | "interactionMode">;
@@ -79,14 +80,13 @@ export function createThreadTreeCommands<R, E>(
         readonly thread: Thread;
         readonly snoozedAt: string;
         readonly text: string;
-        readonly messageId?: string;
+        readonly messageId: string;
       }) => {
-        const id = `thread-tree:continue:${input.thread.id}:${input.snoozedAt}`;
         return startThreadTurn({
           threadId: input.thread.id,
-          commandId: CommandId.make(id),
+          commandId: CommandId.make(`thread-tree:continue:${input.thread.id}:${input.snoozedAt}`),
           message: {
-            messageId: MessageId.make(input.messageId ?? id),
+            messageId: MessageId.make(input.messageId),
             role: "user",
             text: input.text,
             attachments: [],
@@ -95,7 +95,7 @@ export function createThreadTreeCommands<R, E>(
           interactionMode: input.thread.interactionMode,
           dispatchMode: "start",
           // After a lost connection the child can be fine again, so that is checked first.
-          ...(input.messageId === undefined ? {} : { resendAfterSocketLoss: false }),
+          ...(isStuckMessageId(input.messageId) ? { resendAfterSocketLoss: false } : {}),
         });
       },
     }),
