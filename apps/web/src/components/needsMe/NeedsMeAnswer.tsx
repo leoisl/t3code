@@ -7,21 +7,16 @@ import {
   isAtomCommandInterrupted,
   squashAtomCommandFailure,
 } from "@t3tools/client-runtime/state/runtime";
-import type { EnvironmentId, MessageId, ThreadId } from "@t3tools/contracts/baseSchemas";
+import type { MessageId } from "@t3tools/contracts/baseSchemas";
 import { CommandId } from "@t3tools/contracts/baseSchemas";
 import type { ScopedThreadRef } from "@t3tools/contracts/environment";
 import type { OrchestrationV2TurnItem } from "@t3tools/contracts/orchestrationV2";
 import { T, useGT, useMessages } from "gt-react";
 import { useEffect, useRef, useState } from "react";
 
-import { useComposerDraftStore } from "../../composerDraftStore";
 import { newMessageId } from "../../lib/utils";
 import { PLAN_IMPLEMENTATION_PROMPT_PREFIX } from "../../proposedPlan";
-import {
-  readThreadShell,
-  useChildThreadInputs,
-  useQuietThreadProjection,
-} from "../../state/entities";
+import { readThreadShell, useChildThreadInputs } from "../../state/entities";
 import {
   environmentThreadDetails,
   startComposerTurn,
@@ -29,15 +24,12 @@ import {
 } from "../../state/threads";
 import { useOrchestrationCommand } from "../../state/use-orchestration-command";
 import { ChildApproval } from "../chat/ChildThreadApprovals";
-import { ComposerPendingUserInputPanel } from "../chat/ComposerPendingUserInputPanel";
-import {
-  usePendingThreadRequests,
-  usePendingUserInputDraft,
-} from "../chat/usePendingThreadRequests";
 import { Button } from "../ui/button";
-import type { AnswerState } from "./NeedsMeCard";
+import { CannotAnswerNote } from "./CannotAnswerNote";
 import { ReplyBox } from "./ReplyBox";
 import { questionKey, replyKey, setReplyDraft, useReplyDrafts } from "./replyDrafts";
+import { type AnswerState, ThreadQuestion } from "./ThreadQuestion";
+import { useHoldOnChange } from "./useInputHold";
 
 type ProposedPlan = Extract<OrchestrationV2TurnItem, { readonly type: "proposed_plan" }>;
 
@@ -59,7 +51,7 @@ export function NeedsMeAnswer({
   cwd,
   isClosed,
   onNewRequest,
-  onNewQuestion,
+  onHold,
   onAnswer,
   onReplied,
   onOpenThread,
@@ -70,7 +62,8 @@ export function NeedsMeAnswer({
   /** Nothing can be sent any more. */
   isClosed: boolean;
   onNewRequest: () => void;
-  onNewQuestion: () => void;
+  /** Keys and clicks pause, because something else is on screen. */
+  onHold: () => void;
   onAnswer: (state: AnswerState) => void;
   onReplied: () => void;
   onOpenThread: (ref?: ScopedThreadRef) => void;
@@ -94,7 +87,7 @@ export function NeedsMeAnswer({
           cwd={cwd}
           isClosed={isClosed}
           onNewRequest={onNewRequest}
-          onNewQuestion={onNewQuestion}
+          onHold={onHold}
           onAnswer={onAnswer}
           onOpenThread={onOpenThread}
         />
@@ -128,7 +121,7 @@ export function NeedsMeAnswer({
   );
 }
 
-/** The open approvals and questions of one thread, with upstream's own cards for them. */
+/** The open approvals and questions of one thread. */
 function ThreadRequests({
   thread,
   isOwn,
@@ -136,7 +129,7 @@ function ThreadRequests({
   cwd,
   isClosed,
   onNewRequest,
-  onNewQuestion,
+  onHold,
   onAnswer,
   onOpenThread,
 }: {
@@ -147,160 +140,58 @@ function ThreadRequests({
   cwd: string | undefined;
   isClosed: boolean;
   onNewRequest: () => void;
-  onNewQuestion: () => void;
+  onHold: () => void;
   onAnswer: (state: AnswerState) => void;
   onOpenThread: (ref?: ScopedThreadRef) => void;
 }) {
-  const gt = useGT();
   const threadRef = scopeThreadRef(thread.environmentId, thread.id);
-  const projection = useQuietThreadProjection(threadRef)?.projection ?? null;
-  const pendingRequests = useAtomValue(environmentThreadDetails.pendingRequestsAtom(threadRef));
-  const [error, setError] = useState<string | null>(null);
-  const promptRef = useRef("");
-  const composerRef = useRef(null);
-  const requests = usePendingThreadRequests({
-    environmentId: thread.environmentId,
-    activeThreadId: thread.id,
-    serverProjection: projection,
-    pendingRequests,
-    supportsQuestionAttachments: false,
-    composerDraftTarget: threadRef,
-    setComposerDraftPrompt: useComposerDraftStore((store) => store.setPrompt),
-    promptRef,
-    composerRef,
-    setThreadError: (_threadId, message) => {
-      setError(message);
-      if (message !== null) onAnswer("failed");
-    },
-  });
-  const { pendingApprovals, activePendingUserInput: question } = requests;
-  const draft = usePendingUserInputDraft({
-    environmentId: thread.environmentId,
-    activeThreadId: thread.id,
-    activePendingUserInput: question,
-    supportsQuestionAttachments: false,
-  });
-  const requestId = pendingApprovals[0]?.requestId ?? question?.requestId;
+  const requests = useAtomValue(environmentThreadDetails.pendingRequestsAtom(threadRef));
+  useHoldOnChange(requests, onHold);
+  const approvals = requests?.approvals ?? [];
+  const question = requests?.userInputs[0];
+  const requestId = approvals[0]?.requestId ?? question?.requestId;
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- a key pressed for the request before must not answer this one
   useEffect(() => {
     if (requestId !== undefined) onNewRequest();
   }, [requestId, onNewRequest]);
-  const questionId = draft.activePendingProgress?.activeQuestion?.id;
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- nor one for the question before, which a choice leaves by itself
-  useEffect(() => {
-    if (questionId !== undefined) onNewQuestion();
-  }, [questionId, onNewQuestion]);
 
-  if (pendingApprovals.length === 0 && question === null) {
-    if (projection === null || isClosed) return null;
+  if (isClosed && requestId === undefined) return null;
+  if (requests !== null && requestId === undefined)
     return (
       <p className="text-sm text-muted-foreground">
         <T>What it waits for can only be done in the thread itself.</T>
       </p>
     );
-  }
-  const openAsked = (threadId: ThreadId, environmentId?: EnvironmentId) =>
-    onOpenThread(scopeThreadRef(environmentId ?? thread.environmentId, threadId));
-  const { activePendingProgress: progress } = draft;
-  const isResponding = requests.activePendingIsResponding || isClosed;
-  const canSubmit = !isResponding && progress?.canAdvance === true;
-  // Nothing chosen can mean "none of these". Only a click on the button says so, never a key.
-  const isAnswered =
-    progress !== null && (progress.selectedOptionValues.length > 0 || progress.usingCustomAnswer);
-  const keepUnsent = (text: string) => setReplyDraft(questionKey(cardKey), text);
-  const submit = () => {
-    if (!canSubmit) return;
-    keepUnsent("");
-    if (progress.isLastQuestion) {
-      setError(null);
-      onAnswer("sending");
-    }
-    requests.onAdvanceActivePendingUserInput();
-  };
-  const submitByKey = () => {
-    if (isAnswered) submit();
-  };
-  const active = progress?.activeQuestion ?? null;
   return (
     <>
-      {pendingApprovals.map((approval) => (
+      {approvals.map((approval) => (
         <fieldset data-request key={approval.requestId} disabled={isClosed} className="min-w-0">
           <ChildApproval
             entry={{ thread: threadRef, title: thread.title, approval }}
             isTitled={!isOwn}
-            onOpenThread={openAsked}
+            onOpenThread={(threadId, environmentId) =>
+              onOpenThread(scopeThreadRef(environmentId ?? thread.environmentId, threadId))
+            }
             onAnswer={onAnswer}
           />
         </fieldset>
       ))}
       {question ? (
         <div className="overflow-hidden rounded-xl border border-border/60 bg-card">
-          <ComposerPendingUserInputPanel
-            pendingUserInputs={requests.pendingUserInputs}
+          <ThreadQuestion
+            key={question.requestId}
+            thread={thread}
+            request={question}
             cwd={cwd}
-            threadRef={threadRef}
-            disabled={isClosed}
-            respondingRequestIds={isResponding ? [question.requestId] : []}
-            answers={draft.activePendingDraftAnswers}
-            questionIndex={draft.activePendingQuestionIndex}
-            onToggleOption={(questionId, value) => {
-              keepUnsent("");
-              return requests.onSelectActivePendingUserInputOption(questionId, value);
-            }}
-            onAdvance={submit}
-            onSubmit={submitByKey}
-            onDismiss={(id) => {
-              onAnswer("sending");
-              void requests.onDismissUserInput(id);
-            }}
+            hasPageKeys
+            isClosed={isClosed}
+            onNewQuestion={onHold}
+            onAnswer={onAnswer}
+            onTextChange={(text) => setReplyDraft(questionKey(cardKey), text)}
           />
-          <div className="flex flex-col gap-2 px-3 pt-1 pb-3">
-            {active && active.allowCustomAnswer !== false ? (
-              <ReplyBox
-                key={active.id}
-                text={progress?.customAnswer ?? ""}
-                onChange={(text) => {
-                  keepUnsent(text);
-                  requests.onChangeActivePendingUserInputCustomAnswer(active.id, text);
-                }}
-                label={gt`Your own answer`}
-                isReadOnly={isResponding}
-                onSend={canSubmit && isAnswered ? submitByKey : null}
-              />
-            ) : null}
-            <div className="flex items-center gap-2">
-              {draft.activePendingQuestionIndex > 0 ? (
-                <Button
-                  size="sm"
-                  variant="ghost"
-                  disabled={isResponding}
-                  onClick={requests.onPreviousActivePendingUserInputQuestion}
-                >
-                  <T context="button: go to the question before">Back</T>
-                </Button>
-              ) : null}
-              <Button
-                size="sm"
-                data-sends-answer={isAnswered || undefined}
-                className="ms-auto"
-                disabled={!canSubmit}
-                onClick={submit}
-              >
-                {progress?.isLastQuestion ? (
-                  <T context="button: send the answers">Send answer</T>
-                ) : (
-                  <T context="button: go to the next question">Next question</T>
-                )}
-              </Button>
-            </div>
-          </div>
         </div>
       ) : null}
-      {error !== null ? (
-        <p role="alert" className="text-sm text-destructive wrap-anywhere">
-          {error}
-        </p>
-      ) : null}
+      {isClosed ? null : <CannotAnswerNote thread={thread} />}
     </>
   );
 }
