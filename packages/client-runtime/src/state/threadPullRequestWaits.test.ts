@@ -215,6 +215,7 @@ describe("seenPullRequestNews", () => {
       const opened = DateTime.makeUnsafe("2032-01-01T00:00:00.000Z");
       expect(seen({ snoozedUntil: null, lastVisitedAt: opened })).toEqual([key]);
       expect(seen({ snoozedUntil: null, settledOverride: "settled" })).toEqual([key]);
+      expect(seen({ snoozedUntil: null, latestRunRequestedAt: opened })).toEqual([key]);
     },
   );
 });
