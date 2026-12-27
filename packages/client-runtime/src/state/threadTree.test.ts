@@ -97,6 +97,12 @@ describe("shouldSleepForChildren", () => {
     ],
     ["a new child after a wake by hand", true, { lastSnoozeWakeAt: at(12) }, child()],
     ["a child the user reopened to look at", false, {}, child({ unsettledAt: at(25) })],
+    [
+      "one reopened during the turn, by a fast clock",
+      true,
+      {},
+      { ...child({ unsettledAt: at(25) }), reported: `owed:${at(10)}` },
+    ],
     ["a child that settled before the turn", false, {}, child(settled(8))],
     ["a child that settled during the turn", true, {}, child(settled(18))],
     ["a child that settled while the app was closed", true, {}, child(settled(25))],
