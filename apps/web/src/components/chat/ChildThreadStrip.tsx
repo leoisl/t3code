@@ -27,9 +27,10 @@ import type { ScopedThreadRef } from "@t3tools/contracts/environment";
 import { useRouter } from "@tanstack/react-router";
 import * as Atom from "effect/reactivity/Atom";
 import { T, useGT, useMessages, Var } from "gt-react";
-import { useState } from "react";
+import { useLayoutEffect, useRef, useState } from "react";
 
 import { cn } from "~/lib/utils";
+import { useStableCallback } from "../../hooks/useStableCallback";
 import { openBeside } from "../../lib/openBeside";
 import { derivePendingUserInputProgress } from "../../pendingUserInput";
 import {
@@ -56,6 +57,7 @@ const refOf = (thread: Pick<Thread, "environmentId" | "id">) =>
   scopeThreadRef(thread.environmentId, thread.id);
 const NO_THREADS: ReadonlyArray<Thread> = [];
 const NO_DRAFTS: Record<string, PendingUserInputDraftAnswer> = {};
+const HOLD_MS = 500;
 
 // Rows keep their identity, so an answer streaming in some other thread changes nothing here.
 const openChildrenAtom = Atom.family((parentKey: string) =>
@@ -142,6 +144,16 @@ function ChildQuestion(props: {
   const progress = derivePendingUserInputProgress(request.questions, drafts, index);
   const question = progress.activeQuestion;
   const disabled = !canRespond || responding || request.responseCapability === "not_resumable";
+  // Nothing chosen can mean "none of these". Only a click on the button says so, never a key.
+  const isAnswered = progress.selectedOptionValues.length > 0 || progress.usingCustomAnswer;
+  const readyAt = useRef(Number.POSITIVE_INFINITY);
+  const hold = useStableCallback(() => {
+    readyAt.current = performance.now() + HOLD_MS;
+  });
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- the hold starts when the question comes on screen
+  useLayoutEffect(hold, [hold, question?.id]);
+  /** A second click or key was meant for the question before. */
+  const isHeld = () => performance.now() < readyAt.current;
   const run = async (command: () => Promise<AtomCommandResult<unknown, unknown>>) => {
     if (disabled) return;
     setResponding(true);
@@ -214,14 +226,16 @@ function ChildQuestion(props: {
           questionIndex={progress.questionIndex}
           onToggleOption={(questionId, value) => {
             const target = request.questions.find(({ id }) => id === questionId);
-            if (!target) return false;
+            if (!target || isHeld()) return false;
             setDraft(questionId, (draft) =>
               togglePendingUserInputOptionSelection(target, draft, value),
             );
             return true;
           }}
           onAdvance={advance}
-          onSubmit={advance}
+          onSubmit={() => {
+            if (isAnswered && !isHeld()) advance();
+          }}
           onDismiss={(requestId) =>
             void run(() =>
               dismiss({
@@ -236,7 +250,7 @@ function ChildQuestion(props: {
         className="flex items-center gap-2 px-3 pt-1 pb-3"
         onSubmit={(event) => {
           event.preventDefault();
-          advance();
+          if (!isHeld()) advance();
         }}
       >
         {question && question.allowCustomAnswer !== false ? (
@@ -246,6 +260,10 @@ function ChildQuestion(props: {
             placeholder={gt`Your answer`}
             value={progress.customAnswer}
             disabled={disabled}
+            onKeyDown={(event) => {
+              if (event.key !== "Enter" || event.nativeEvent.isComposing) return;
+              if (event.repeat || !isAnswered) event.preventDefault();
+            }}
             onChange={(event) => {
               const { value } = event.target;
               setDraft(question.id, (draft) =>
