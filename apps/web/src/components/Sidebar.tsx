@@ -315,7 +315,7 @@ import {
 } from "./sidebar/SidebarListMarkers";
 import { openBeside } from "../lib/openBeside";
 import { useSidebarProfileStore } from "../sidebarProfile";
-import { closeSidebarThreadFinds } from "./chat/threadFindStore";
+import { closeSidebarThreadFinds, markSidebarThreadFind } from "./chat/sidebarThreadFind";
 import type { SnoozeChoice } from "./customSnoozeDialogStore";
 import { customThreadMenu, readAlertsMuted } from "./customThreadMenu";
 import { pullRequestSnoozePresets } from "./pullRequestSnooze";
@@ -1898,7 +1898,8 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
     );
     const query = threadSearch.query;
     navigateToThread(ref);
-    if (match) openThreadFindOnQuery(scopedThreadKey(ref), findForMessageMatch(match, query), true);
+    if (match) openThreadFindOnQuery(scopedThreadKey(ref), findForMessageMatch(match, query));
+    if (match) markSidebarThreadFind(ref);
   });
   const handleThreadSearchKeyDown = (event: ReactKeyboardEvent<HTMLInputElement>) => {
     if (event.nativeEvent.isComposing || event.keyCode === 229) return;
