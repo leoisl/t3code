@@ -23,7 +23,8 @@ import { appAtomRegistry } from "../rpc/atomRegistry";
 import { readEnvironmentThreadGroupsEnabled, readThreadShells } from "../state/entities";
 import { environmentThreadShells, threadEnvironment, threadFamilies } from "../state/threads";
 import { useOrchestrationCommand } from "../state/use-orchestration-command";
-import { moveWithChildren } from "../state/threadGroupMoves";
+import { moveToGroups } from "../state/threadGroupMoves";
+import { withGroupedChildren } from "../state/threadTreeGroups";
 import { textDirection } from "../textDirection";
 import { Button } from "./ui/button";
 import { DialogWindow } from "./DialogWindow";
@@ -98,7 +99,8 @@ export function useSetThreadGroups() {
   const setGroup = useOrchestrationCommand(threadEnvironment.setGroup, { reportFailure: false });
   const unsnooze = useOrchestrationCommand(threadEnvironment.unsnooze, { reportFailure: false });
   return async (requested: readonly GroupChange[]) => {
-    const { changes, results } = await moveWithChildren(requested, { setGroup, unsnooze });
+    const changes = withGroupedChildren(requested);
+    const results = await moveToGroups(changes, { setGroup, unsnooze });
     const failed = changes.flatMap(({ thread }, index) => {
       const result = results[index];
       if (result?._tag !== "Failure") return [];
