@@ -131,8 +131,18 @@ exports.run = async (app, [approval, card, asking, finished, moving, loose, none
   await app.goToCard("Asks in text");
   await page.keyboard.press("r");
   await page.keyboard.type("yes, go on");
-  // After a git pull the window reloads by itself.
+  // After a git pull the window reloads by itself, and the user types on. An "o" would open the first card's thread.
   await app.reload();
+  const anyCard = page.locator("section[aria-busy]");
+  await anyCard.waitFor();
+  await page.keyboard.type(", go on", { delay: 100 });
+  report(
+    "the rest of a reply does nothing after a reload",
+    (await anyCard.count()) === 1,
+    page.url(),
+  );
+  // A pause ends the reply.
+  await app.sleep(1_200);
   await app.goToCard("Asks in text");
   const reply = page.getByRole("textbox", { name: "Reply" });
   report(
@@ -179,6 +189,8 @@ exports.run = async (app, [approval, card, asking, finished, moving, loose, none
   );
   // Approved, because a thread that asks can't be settled. Only a reload takes the keyboard out of the box and stays here.
   await app.reload();
+  // The page takes the first keys for the rest of the answer.
+  await app.sleep(2_500);
   await app.goToCard("Asks, then runs");
   await page.keyboard.press("a");
   await becomes(() => app.responses(then) === 2, 4000);

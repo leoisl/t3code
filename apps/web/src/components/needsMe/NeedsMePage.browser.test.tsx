@@ -412,6 +412,43 @@ it("does not take the rest of a typed answer for keys, when its question is gone
   );
 });
 
+it("does not take the rest of a typed answer for keys, when the window reloads for a new build", async () => {
+  using _environment = installFakeEnvironment(
+    [
+      waitingThread("builder", { id: "approval", command: "rm -rf build" }),
+      waitingThread("writer", { id: "question", questions: [COLOR] }),
+    ],
+    { acceptCommands: true },
+  );
+  using clock = pauseClock();
+  const command = page.getByText("rm -rf build");
+  {
+    await using _app = await openApp("/needs-me");
+    await expect.element(command).toBeVisible();
+    await userEvent.keyboard("j");
+    await page.getByRole("textbox", { name: "Your own answer" }).click();
+    await userEvent.keyboard("Dawn, ");
+    window.dispatchEvent(new Event("pagehide"));
+  }
+
+  await using _app = await openApp("/needs-me");
+  await expect.element(command).toBeVisible();
+  // A look at the keyboard can take that long.
+  clock.pass(1_500);
+  for (const key of "and so on") {
+    clock.pass(300);
+    await userEvent.keyboard(key);
+  }
+  await expect.element(command).toBeVisible();
+  expect(sent()).toEqual([]);
+
+  clock.pass(1_100);
+  await userEvent.keyboard("a");
+  await vi.waitFor(() =>
+    expect(sent()).toMatchObject([{ requestId: "approval", decision: "accept" }]),
+  );
+});
+
 it("does not take the rest of an answer to a child for the manager or another child", async () => {
   startedByManager("child", "other");
   const asks = (name: string) => waitingThread(name, { id: `${name}-request`, questions: [COLOR] });

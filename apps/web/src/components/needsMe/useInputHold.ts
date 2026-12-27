@@ -17,6 +17,9 @@ const HOLD_MS = 500;
 const NOTICE_MS = 2_000;
 const TYPING_MS = 1_000;
 const HELD_KEYS = /^(?:[1-9asdz]|enter)$/;
+const CUT_OFF_KEY = "t3code:typing-cut-off:v1";
+/** Longer than any reload takes. */
+const RELOAD_MS = 30_000;
 
 interface TypedText {
   readonly box: Element;
@@ -26,9 +29,24 @@ interface TypedText {
 }
 
 /**
+ * What the user was writing when the window reloaded, which it does by itself for a new build. It
+ * belongs to no area, because the first card can make way for another one while the app starts.
+ */
+let cutOff: TypedText | null = null;
+
+function takeCutOff(now: number) {
+  const at = window.sessionStorage.getItem(CUT_OFF_KEY);
+  if (at === null) return;
+  window.sessionStorage.removeItem(CUT_OFF_KEY);
+  if (Date.now() - Number(at) < RELOAD_MS)
+    cutOff = { box: document.createElement("textarea"), isGone: true, until: now + NOTICE_MS };
+}
+
+/**
  * After each `hold`, ignores clicks and the keys that act for half a second: they were meant for what
  * was on screen before. The same goes for a key that is still down when the focus moves on, and for
- * the rest of what the user types when their text box goes away, until they pause or do something else.
+ * the rest of what the user types when their text box goes away, also with the whole window, until they
+ * pause or do something else.
  */
 export function useInputHold(
   area: RefObject<Element | null>,
@@ -46,12 +64,13 @@ export function useInputHold(
     if (last !== null && !last.isGone)
       typed.current = { ...last, isGone: !last.box.isConnected, until: now + NOTICE_MS };
     readyAt.current = now + HOLD_MS;
+    takeCutOff(now);
   });
   const isHeld = () => performance.now() < readyAt.current;
   const holdKey = useStableCallback((event: KeyboardEvent) => {
     const { target } = event;
     if (!(target instanceof Element)) return false;
-    const { current: last } = typed;
+    const last = cutOff ?? typed.current;
     const now = performance.now();
     const isInArea = area.current?.contains(target) === true;
     const isTyping = isEditableFocused(target);
@@ -67,8 +86,11 @@ export function useInputHold(
     const isLeaving = !isPlain || event.key === "Escape" || event.key === "Tab";
     // By then workspaceFocus.ts can have moved the focus into another text box.
     if (last !== null && !last.box.isConnected && now < last.until && !isLeaving) {
-      typed.current = { ...last, until: Math.max(last.until, now + TYPING_MS) };
+      const text = { ...last, until: Math.max(last.until, now + TYPING_MS) };
+      if (cutOff === null) typed.current = text;
+      else cutOff = text;
     } else if (!isStillDown) {
+      cutOff = null;
       const isText = isTyping && isInArea && !isLeaving && !isEnter;
       typed.current = isText ? { box: target, isGone: false, until: now + TYPING_MS } : null;
       const acts = isTyping ? isEnter : isPlain && HELD_KEYS.test(event.key.toLowerCase());
@@ -84,11 +106,17 @@ export function useInputHold(
     const unregister = registerCommands({}, { capture: true, onKeyDown: holdKey, view });
     const forgetText = () => {
       typed.current = null;
+      cutOff = null;
+    };
+    const noteCutOff = () => {
+      if (typed.current !== null) window.sessionStorage.setItem(CUT_OFF_KEY, String(Date.now()));
     };
     view.addEventListener("pointerdown", forgetText, true);
+    window.addEventListener("pagehide", noteCutOff);
     return () => {
       unregister();
       view.removeEventListener("pointerdown", forgetText, true);
+      window.removeEventListener("pagehide", noteCutOff);
     };
   }, [holdKey, view]);
   /** For the area's `onClickCapture`. What has `data-moves` in it can always be clicked. */
