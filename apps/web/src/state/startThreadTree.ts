@@ -12,12 +12,14 @@ import {
   type Dependencies,
   isOwnSleep,
   liveSnapshot,
+  noteParents,
   noteReported,
   noteReturnedMachines,
   readSince,
+  threadParentsAtom,
 } from "./threadTree";
 import { carryOut } from "./threadTreeActions";
-import { newlyOwed, planForParent, type TreePlan } from "./threadTreePlan";
+import { newlyOwed, parentsOfMoved, planForParent, type TreePlan } from "./threadTreePlan";
 
 const EVALUATE_DELAY_MS = 250;
 const UNDO_POLL_MS = 1_000;
@@ -95,7 +97,15 @@ export function startThreadTree(
   };
 
   const evaluate = () => {
-    noteReturnedMachines(registry, registry.get(catalogAtom));
+    const catalog = registry.get(catalogAtom);
+    noteReturnedMachines(registry, catalog);
+    noteParents(
+      parentsOfMoved(
+        registry.get(familiesAtom),
+        registry.get(threadParentsAtom),
+        new Set(enabledEnvironmentIds(catalog)),
+      ),
+    );
     const { families, planFor } = look();
     noteReported(newlyOwed(families, registry.get(childHistoryAtom).reported));
     for (const parentKey of timers.keys()) if (!families.has(parentKey)) cancel(parentKey);

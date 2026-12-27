@@ -71,8 +71,10 @@ export const threadParentsAtom = Atom.make((get) => {
   return readParents();
 });
 
-export const noteParents = (added: ThreadParents) =>
+export const noteParents = (added: ThreadParents) => {
+  if (Object.keys(added).length === 0) return;
   update(PARENTS_KEY, (parents) => keepNewest({ ...parents, ...added }), NO_PARENTS, ThreadParents);
+};
 
 /** What was reported, and since when this feature knows each machine. */
 export const childHistoryAtom = Atom.make((get) => {

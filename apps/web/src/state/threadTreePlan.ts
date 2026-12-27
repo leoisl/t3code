@@ -6,7 +6,9 @@ import {
   owedToParent,
   type ReportedChildren,
   shouldSleepForChildren,
+  type ThreadParents,
 } from "@t3tools/client-runtime/state/thread-tree";
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import type { ScopedThreadRef } from "@t3tools/contracts/environment";
 
 import type { ParentLookups } from "./threadParentLookups";
@@ -34,10 +36,15 @@ interface Knowledge {
   readonly isOwnSleep: (parentKey: string) => boolean;
 }
 
-/** The children a machine still lists, with what this browser knows about them. */
+/**
+ * The children a machine still lists, with what this browser knows about them. One that moved is
+ * listed on its new machine.
+ */
 export const childrenWithHistory = (family: ThreadFamily, history: ChildHistories) =>
   family.children.flatMap(({ ref, row }) =>
-    row === null ? [] : [{ ...row, ref, ...childHistoryOf(history, ref) }],
+    row === null || row.handoff?.state === "departed"
+      ? []
+      : [{ ...row, ref, ...childHistoryOf(history, ref) }],
   );
 
 const joinedSleepingGroup = (families: Families, thread: EnvironmentThreadShell) =>
@@ -82,6 +89,26 @@ export function planForParent(
     children.every((child) => child.isKnown && !child.isOpen)
     ? { kind: "wake", id, delay: WAKE_DELAY_MS }
     : null;
+}
+
+/**
+ * The parents of children that moved to another machine. Such a child is a new thread there, and
+ * only the row it leaves behind says which one.
+ */
+export function parentsOfMoved(
+  families: Families,
+  parents: ThreadParents,
+  reachable: ReadonlySet<EnvironmentId>,
+): ThreadParents {
+  const moved = [...families].flatMap(([parentKey, { children }]) =>
+    children.flatMap(({ row }) => {
+      if (row?.handoff?.state !== "departed" || !reachable.has(row.handoff.environmentId))
+        return [];
+      const key = scopedThreadKey(row.handoff);
+      return parents[key] === parentKey ? [] : [[key, parentKey] as const];
+    }),
+  );
+  return Object.fromEntries(moved);
 }
 
 /** The news each parent is owed: of the children that are open while it works or sleeps. */
