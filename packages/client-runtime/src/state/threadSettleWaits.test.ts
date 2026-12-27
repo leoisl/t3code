@@ -8,6 +8,7 @@ import { scopedThreadKey, scopeThreadRef } from "../environment/scoped.ts";
 import type { EnvironmentThreadShell } from "./models.ts";
 import { v2Now, v2ShellSnapshot, v2ThreadShell } from "./orchestrationV2TestFixtures.ts";
 import { endedSettleWaits, settleWaitPresets, type SettleWaits } from "./threadSettleWaits.ts";
+import { CHILDREN_SNOOZE_UNTIL } from "./threadTree.ts";
 
 const HERE = EnvironmentId.make("here");
 const THERE = EnvironmentId.make("there");
@@ -98,6 +99,15 @@ describe("settleWaitPresets", () => {
         waits,
       ),
     ).toEqual(["unrelated", "loop", "free"]);
+  });
+
+  it("BUG HUNT: does not offer a child its own sleeping parent, which waits for the child", () => {
+    const parent = shell("parent", {
+      group,
+      snoozedUntil: CHILDREN_SNOOZE_UNTIL,
+      snoozedAt: "2026-04-11T00:00:00.000Z",
+    });
+    expect(offered([parent])).toEqual([]);
   });
 });
 
