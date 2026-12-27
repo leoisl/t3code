@@ -179,4 +179,9 @@ describe("endedSettleWaits", () => {
       expect(ended(input)).toEqual([]);
     },
   );
+
+  it("BUG HUNT: leaves a thread asleep that by now sleeps for its children", () => {
+    const thread: Row = { snoozedUntil: DateTime.makeUnsafe(CHILDREN_SNOOZE_UNTIL) };
+    expect(ended({ thread, blocker: settled })).toEqual([false]);
+  });
 });
