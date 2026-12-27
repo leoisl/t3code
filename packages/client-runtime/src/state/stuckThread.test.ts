@@ -3,7 +3,7 @@ import type { OrchestrationV2ThreadShell } from "@t3tools/contracts/orchestratio
 import * as DateTime from "effect/DateTime";
 import { describe, expect, it } from "vite-plus/test";
 
-import { stuckMessageId } from "./automaticMessage.ts";
+import { doneMessageId, stuckMessageId } from "./automaticMessage.ts";
 import { presentThreadShell } from "./models.ts";
 import { judgeStuckCase, stuckCase, userWroteAt } from "./stuckThread.ts";
 
@@ -79,6 +79,7 @@ describe("judgeStuckCase", () => {
     caseId: `run:${RunId.make(`${run}`)}`,
   });
   const told = (minute: number, run: number) => ({
+    ordinal: minute,
     requestedAt: at(minute),
     userMessageId: MessageId.make(
       stuckMessageId(ThreadId.make("p"), `sleep ${run}`, [failure(run)]),
@@ -100,5 +101,32 @@ describe("judgeStuckCase", () => {
     const again = userWroteAt([message(16, "again")]);
     expect(judgeStuckCase(three, failure(4), again)).toBe("untold");
     expect(judgeStuckCase(three, failure(3), again)).toBe("told");
+  });
+
+  it("stops after six in a row for a parent that starts another child for each one that fails", () => {
+    const never = Number.NEGATIVE_INFINITY;
+    const child = (index: number) => ({ childKey: `local:${index}`, caseId: `run:${index}` });
+    const turn = (ordinal: number, id: string) => ({
+      ordinal,
+      requestedAt: at(10 + ordinal),
+      userMessageId: MessageId.make(id),
+    });
+    const stuck = (index: number) => stuckMessageId("p", `sleep ${index}`, [child(index)]);
+    const done = (...indexes: ReadonlyArray<number>) =>
+      doneMessageId("p", "sleep", indexes.map(child));
+    const six = [1, 2, 3, 4, 5, 6];
+    const replaced = six.map((index) => turn(index, stuck(index)));
+    expect(judgeStuckCase(replaced.slice(1), child(7), never)).toBe("untold");
+    expect(judgeStuckCase(replaced, child(7), never)).toBe("exhausted");
+    // Each time it settles what failed, it is told that all is done, and starts the next one.
+    const settled = six.flatMap((index) => [
+      turn(2 * index, stuck(index)),
+      turn(2 * index + 1, done(index)),
+    ]);
+    expect(judgeStuckCase([...settled].reverse(), child(7), never)).toBe("exhausted");
+
+    expect(judgeStuckCase([...settled, turn(14, done(6, 8))], child(7), never)).toBe("untold");
+    const wrote = userWroteAt([message(24, "go on")]);
+    expect(judgeStuckCase(settled, child(7), wrote)).toBe("untold");
   });
 });

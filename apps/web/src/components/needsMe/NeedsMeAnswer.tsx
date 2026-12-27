@@ -5,6 +5,7 @@ import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/model
 import type { NeedsMeEntry } from "@t3tools/client-runtime/state/needs-me";
 import {
   isAtomCommandInterrupted,
+  isAtomCommandOutcomeUnknown,
   squashAtomCommandFailure,
 } from "@t3tools/client-runtime/state/runtime";
 import type { MessageId } from "@t3tools/contracts/baseSchemas";
@@ -27,7 +28,14 @@ import { ChildApproval } from "../chat/ChildThreadApprovals";
 import { Button } from "../ui/button";
 import { CannotAnswerNote } from "./CannotAnswerNote";
 import { ReplyBox } from "./ReplyBox";
-import { questionKey, replyKey, setReplyDraft, useReplyDrafts } from "./replyDrafts";
+import {
+  forgetReplyId,
+  questionKey,
+  replyKey,
+  replyMessageId,
+  setReplyDraft,
+  useReplyDrafts,
+} from "./replyDrafts";
 import { type AnswerState, ThreadQuestion } from "./ThreadQuestion";
 import { useHoldOnChange } from "./useInputHold";
 
@@ -219,9 +227,8 @@ function MessageReply({
   });
   const [isSending, setSending] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  // The server answers a repeated command from its receipt, so trying the same text again after a
-  // lost answer does not send it twice.
-  const attempt = useRef<{ readonly text: string; readonly messageId: MessageId } | null>(null);
+  // As for a reply: the plan does not go out twice after a lost answer.
+  const planMessageId = useRef<MessageId | null>(null);
 
   const text = useReplyDrafts((drafts) => drafts[replyKey(entry.key)]) ?? "";
 
@@ -231,8 +238,8 @@ function MessageReply({
       setError(gt`The thread moved on meanwhile. Your text was not sent.`);
       return;
     }
-    if (attempt.current?.text !== text) attempt.current = { text, messageId: newMessageId() };
-    const { messageId } = attempt.current;
+    const messageId =
+      implemented === null ? replyMessageId(entry.key) : (planMessageId.current ??= newMessageId());
     setSending(true);
     setError(null);
     onAnswer("sending");
@@ -269,6 +276,10 @@ function MessageReply({
       if (implemented === null) setReplyDraft(replyKey(entry.key), "");
       onReplied();
       return;
+    }
+    if (!isAtomCommandOutcomeUnknown(result)) {
+      planMessageId.current = null;
+      forgetReplyId(entry.key);
     }
     onAnswer("failed");
     if (!isAtomCommandInterrupted(result)) {

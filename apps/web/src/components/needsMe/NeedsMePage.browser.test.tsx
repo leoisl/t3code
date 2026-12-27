@@ -412,6 +412,79 @@ it("does not take the rest of a typed answer for keys, when its question is gone
   );
 });
 
+it.each(["Your own answer", "Search threads"])(
+  "does not take the rest of a text in %j for keys, when the window reloads for a new build",
+  async (name) => {
+    // Wide enough for the sidebar with its search.
+    await page.viewport(1_280, 900);
+    using _environment = installFakeEnvironment(
+      [
+        waitingThread("builder", { id: "approval", command: "rm -rf build" }),
+        waitingThread("writer", { id: "question", questions: [COLOR] }),
+      ],
+      { acceptCommands: true },
+    );
+    using clock = pauseClock();
+    const command = page.getByText("rm -rf build");
+    {
+      await using _app = await openApp("/needs-me");
+      await expect.element(command).toBeVisible();
+      await userEvent.keyboard("j");
+      await expect.element(page.getByText("Which color?")).toBeVisible();
+      await page.getByLabelText(name).click();
+      await userEvent.keyboard("Dawn, ");
+      window.dispatchEvent(new Event("pagehide"));
+    }
+
+    await using _app = await openApp("/needs-me");
+    await expect.element(command).toBeVisible();
+    // A look at the keyboard can take that long.
+    clock.pass(1_500);
+    for (const key of "and so on") {
+      clock.pass(300);
+      await userEvent.keyboard(key);
+    }
+    await expect.element(command).toBeVisible();
+    expect(sent()).toEqual([]);
+
+    clock.pass(1_100);
+    await userEvent.keyboard("a");
+    await vi.waitFor(() =>
+      expect(sent()).toMatchObject([{ requestId: "approval", decision: "accept" }]),
+    );
+  },
+);
+
+it("sends a reply under the same id after a lost answer and a reload, and another text under its own", async () => {
+  const row = { latestRunCompletedAt: DateTime.makeUnsafe("2026-03-18T08:00:00.000Z") };
+  using _environment = installFakeEnvironment([{ ...threadWithHistory("replier", 1), row }]);
+  const box = page.getByRole("textbox", { name: "Reply" });
+  /** Sends what is in the box, and loses the answer. */
+  const send = async (count: number) => {
+    await pressUntil(
+      () => sent().length === count,
+      () => page.getByRole("button", { name: "Send" }).click(),
+    );
+    await rejectPendingCommand("The connection was lost.");
+    await expect.element(page.getByRole("alert")).toHaveTextContent("The connection was lost.");
+  };
+  {
+    await using _app = await openApp("/needs-me");
+    await box.fill("Go on");
+    await send(1);
+  }
+
+  await using _app = await openApp("/needs-me");
+  await expect.element(box).toHaveValue("Go on");
+  await send(2);
+  await box.fill("Go on, but slowly");
+  await send(3);
+
+  const [first, again, other] = sent().map(({ commandId }) => commandId);
+  expect(again).toBe(first);
+  expect(other).not.toBe(first);
+});
+
 it("does not take the rest of an answer to a child for the manager or another child", async () => {
   startedByManager("child", "other");
   const asks = (name: string) => waitingThread(name, { id: `${name}-request`, questions: [COLOR] });

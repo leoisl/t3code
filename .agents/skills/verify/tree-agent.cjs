@@ -108,12 +108,14 @@ async function runCommands(sessionId, commands) {
 
 // After a title that it launches: [personal] (account tree_personal), [notify] (reports the end of its first turn),
 // @<project id>, and [wait 5], [question], [ask], [ask loose], [ask one], [approve] or [fail] for what the thread does. With "then <prompt>" on
-// the next line it sends that prompt to each thread that T3 Code says is stuck, and with "then ask me" it asks you.
+// the next line it sends that prompt to each thread that T3 Code says is stuck, with "then ask me" it asks you, and with
+// "then launch A [fail]" it starts another one.
 async function answer(session, prompt, sessionId) {
   session.help = /^then (.+)$/m.exec(prompt)?.[1] ?? session.help;
   if (/^Automatic message.*stuck:$/m.test(prompt)) {
     if (!session.help) return "I can't help with that.";
     if (session.help === "ask me") return "I can't solve this. Should I try it another way?";
+    if (/^launch /.test(session.help)) return answer(session, session.help, sessionId);
     const threads = [...prompt.matchAll(/thread id: ([^),]+)/g)].map((match) => match[1]);
     for (const threadId of threads)
       await callTool(session, "t3_thread_send", { threadId, message: session.help });

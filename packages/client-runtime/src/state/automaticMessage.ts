@@ -37,13 +37,15 @@ export const stuckMessageId = messageIdOf(STUCK_ID);
 export const doneMessageId = messageIdOf(DONE_ID);
 
 export const isStuckMessageId = (id: string) => id.startsWith(STUCK_ID);
+export const isDoneMessageId = (id: string) => id.startsWith(DONE_ID);
 const casesIn = (messageId: string) => messageId.slice(messageId.lastIndexOf(":") + 1).split(",");
 export const isCaseIn = (messageId: string, { childKey, caseId }: CaseRef): boolean =>
   casesIn(messageId).includes(`${hash(childKey)}.${hash(caseId)}`);
 
-/** Whether it is about any case of this child. */
-export const isChildIn = (messageId: string, childKey: string): boolean =>
-  casesIn(messageId).some((candidate) => candidate.startsWith(`${hash(childKey)}.`));
+/** How the ids name a child. */
+export const childIdOf = hash;
+export const childrenIn = (messageId: string): ReadonlyArray<string> =>
+  casesIn(messageId).map((entry) => entry.slice(0, entry.indexOf(".")));
 
 /**
  * Whether the parent was told, from any browser, that this work on a child is done. One that is owed
@@ -55,7 +57,7 @@ export function wasToldDone(
   owedSince: string | null,
 ): boolean {
   return parentRuns.some(({ userMessageId: id }) => {
-    if (!id.startsWith(DONE_ID) || !isCaseIn(id, about)) return false;
+    if (!isDoneMessageId(id) || !isCaseIn(id, about)) return false;
     const end = id.lastIndexOf(":");
     return owedSince === null || id.slice(end - CHILDREN_SNOOZE_UNTIL.length, end) >= owedSince;
   });

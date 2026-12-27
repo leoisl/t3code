@@ -1,5 +1,5 @@
 // Alerts by profile, for children, and muted. They are recorded in place of the system's.
-// Also a manager that can't help its child, because that takes half a minute and this part does, too.
+// Also two managers that can't help their children, because that takes half a minute and this part does, too.
 exports.stuckWait = 4000;
 exports.before = ({ start }) => start("Silent", "tree_work");
 
@@ -12,6 +12,13 @@ exports.run = async (app, muted) => {
     "tree_work",
     `launch ${name("Never")} [fail]\nthen fail`,
   );
+  // Its help is another child, which fails, too.
+  const replacing = await start(
+    "Replacing",
+    "tree_work",
+    `launch ${name("First")} [fail]\nthen launch ${name("Next")} [fail]`,
+  );
+  const sixth = becomes(() => app.told(replacing).length === 6 && Date.now(), 60_000);
   const third = becomes(() => app.told(stubborn).length === 3 && Date.now(), 40_000);
   await app.visit("/settings/general");
   const choose = async (option) => {
@@ -123,6 +130,13 @@ exports.run = async (app, muted) => {
     thirdAt !== undefined &&
       (await stays(() => app.told(stubborn).length === 3, thirdAt + 11_000 - Date.now())),
     `${app.told(stubborn).length} messages`,
+  );
+  const sixthAt = await sixth;
+  report(
+    "a manager that starts another child for each one that fails hears six times, and not a seventh time",
+    sixthAt !== undefined &&
+      (await stays(() => app.told(replacing).length === 6, sixthAt + 9_000 - Date.now())),
+    `${app.told(replacing).length} messages`,
   );
 };
 
