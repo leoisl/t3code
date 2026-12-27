@@ -1,4 +1,5 @@
 import { scopeThreadRef } from "@t3tools/client-runtime/environment";
+import { lastAnswerIn } from "@t3tools/client-runtime/state/last-answer";
 import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/models";
 import { isAtomCommandOutcomeUnknown, runAtomCommand } from "@t3tools/client-runtime/state/runtime";
 import {
@@ -23,18 +24,17 @@ import { latestUnheldRun } from "@t3tools/shared/orchestrationV2ThreadError";
 import * as DateTime from "effect/DateTime";
 import type * as AtomRegistry from "effect/reactivity/AtomRegistry";
 
-import { type childrenToTell, type Knowledge, seenKey, type Stuck } from "./stuckChildrenPlan";
+import { type childrenToTell, seenKey, type Stuck } from "./stuckChildrenPlan";
 import { expectTurn, handOver } from "./stuckChildrenStore";
 
 interface Tools {
   readonly registry: AtomRegistry.AtomRegistry;
   readonly commands: Pick<ReturnType<typeof createThreadTreeCommands>, "readRecords" | "continue">;
-  readonly answerOf: Knowledge["answerOf"];
 }
 type Plan = NonNullable<ReturnType<typeof childrenToTell>>;
 
-export const readRecords = (
-  { registry, commands }: Pick<Tools, "registry" | "commands">,
+const readRecords = (
+  { registry, commands }: Tools,
   { environmentId, threadId }: ScopedThreadRef,
   fields?: ReadonlyArray<"messages" | "runs">,
 ) =>
@@ -64,12 +64,13 @@ async function judge(
 /** What to say about a child, or null when its own server no longer has it as stuck. */
 async function reportOf(
   tools: Tools,
-  { ref, row, case: found, key }: Stuck,
+  { ref, row, case: found }: Stuck,
 ): Promise<StuckReport | null> {
   const report = { ref, title: row.title, kind: found.kind };
-  const child = await readRecords(tools, ref, found.kind === "card" ? undefined : ["runs"]);
+  const fields = { failed: ["runs"], text: ["runs", "messages"], card: undefined } as const;
+  const child = await readRecords(tools, ref, fields[found.kind]);
   if (child._tag === "Failure") return null;
-  const { thread, runs } = child.value;
+  const { thread, runs, messages } = child.value;
   if (thread.archivedAt !== null || thread.settledOverride === "settled") return null;
   if (found.kind === "card") {
     const card = derivePendingThreadRequests(child.value).userInputs.find(
@@ -79,7 +80,7 @@ async function reportOf(
   }
   const { runId } = row.latestRun!;
   if (latestUnheldRun(runs)?.id !== runId) return null;
-  const detail = found.kind === "failed" ? row.source.lastError : tools.answerOf(key, runId);
+  const detail = found.kind === "failed" ? row.source.lastError : lastAnswerIn(messages, runId);
   return { ...report, detail: detail ?? "" };
 }
 
@@ -153,7 +154,7 @@ export async function tellParent(
  * parent's machine does not answer.
  */
 export async function findStuckTurn(
-  tools: Pick<Tools, "registry" | "commands">,
+  tools: Tools,
   { environmentId, id }: EnvironmentThreadShell,
   after: string,
 ): Promise<OrchestrationV2Run | null | undefined> {

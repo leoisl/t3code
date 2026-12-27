@@ -15,6 +15,7 @@ import {
 import type { ScopedThreadRef } from "@t3tools/contracts/environment";
 
 import type { NewsFor, ParentCharge } from "./childHandoff";
+import type { AnswerReader } from "./plainQuestions";
 import { automaticTurn, type Strings } from "./stuckChildrenStore";
 import type { ThreadFamily } from "./threadTree";
 
@@ -28,8 +29,7 @@ export interface Knowledge {
   readonly since: Strings;
   readonly handled: Strings;
   readonly turns: Strings;
-  /** The answer when it asks something, null when it does not, undefined until it is read. */
-  readonly answerOf: (threadKey: string, runId: string) => string | null | undefined;
+  readonly asks: AnswerReader["asks"];
   readonly chargeOf: (parentKey: string) => ReturnType<ParentCharge["isInCharge"]>;
 }
 
@@ -49,7 +49,7 @@ export const isUnread = (known: Knowledge, threadKey: string, row: EnvironmentTh
   const runId = unreadAnswerRun(row);
   return (
     runId !== null &&
-    known.answerOf(threadKey, runId) === undefined &&
+    known.asks(threadKey, runId) === undefined &&
     !isPast(known, row.environmentId, row.latestRun?.completedAt ?? "")
   );
 };
@@ -58,7 +58,7 @@ const caseOf = (known: Knowledge, key: string, row: EnvironmentThreadShell) =>
   stuckCase(row, {
     now: known.now,
     endsWithQuestion: (runId) =>
-      known.answerOf(key, runId) != null || known.handled[key] === runCaseId(runId),
+      known.asks(key, runId) === true || known.handled[key] === runCaseId(runId),
   });
 
 export const stuckIn = (known: Knowledge, family: ThreadFamily): ReadonlyArray<Stuck> =>
@@ -134,7 +134,7 @@ export function newsOfTurn(known: Knowledge, parentKey: string): NewsFor {
   );
   if (isUnsolved) return "parent";
   if (isUnread(known, parentKey, family.parent)) return "reading";
-  return known.answerOf(parentKey, runId) != null ? "user" : "parent";
+  return known.asks(parentKey, runId) === true ? "user" : "parent";
 }
 
 export function newsFor(known: Knowledge, threadKey: string): NewsFor {

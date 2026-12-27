@@ -6,6 +6,8 @@ import { runAtomCommand } from "@t3tools/client-runtime/state/runtime";
 import { effectiveSnoozed } from "@t3tools/client-runtime/state/thread-settled";
 import { resolveThreadListStatus } from "@t3tools/client-runtime/state/thread-status";
 import { isChildrenSnooze } from "@t3tools/client-runtime/state/thread-tree";
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
+import type { ScopedThreadRef } from "@t3tools/contracts/environment";
 import { isListedThreadLineage } from "@t3tools/contracts/orchestrationV2";
 import * as Schema from "effect/Schema";
 import * as Atom from "effect/reactivity/Atom";
@@ -56,10 +58,14 @@ export const asksInText = (
   thread.latestRun?.status === "completed" &&
   thread.latestRun.runId === answer.runId;
 
-/** Reads the last answer of each finished, unsettled thread once per run, a few at a time. */
-export function startPlainQuestions(): () => void {
+/**
+ * Reads last answers for all who need to know whether one asks something. Each is read once and
+ * then stored, for every window and the next start.
+ */
+function createAnswerReader() {
   const reading = new Set<string>();
   const failures = new Map<string, { readonly count: number; readonly at: number }>();
+  const listeners = new Set<() => void>();
   let read: ReadAnswers = {};
 
   const save = () => {
@@ -79,7 +85,60 @@ export function startPlainQuestions(): () => void {
       { keepRejected: true },
     );
   };
+  const isLive = (environmentId: EnvironmentId) =>
+    appAtomRegistry.get(liveShellEnvironmentIdsAtom).has(environmentId);
+  const find = (key: string, runId: string) => {
+    const answer = read[key] ?? appAtomRegistry.get(readAnswersAtom)[key];
+    return answer?.runId === runId ? answer : undefined;
+  };
 
+  return {
+    /** Undefined until it is read. One that can't be read counts as a finished turn meanwhile. */
+    asks: (threadKey: string, runId: string): boolean | undefined =>
+      find(threadKey, runId)?.asks ?? (failures.has(`${threadKey}:${runId}`) ? false : undefined),
+    /** Reads an answer unless that is done, runs or has failed. False when `limit` others run. */
+    read: ({ environmentId, threadId }: ScopedThreadRef, runId: string, limit: number): boolean => {
+      if (reading.size >= limit) return false;
+      const key = scopedThreadKey(scopeThreadRef(environmentId, threadId));
+      const attempt = `${key}:${runId}`;
+      const failure = failures.get(attempt);
+      if (
+        !isLive(environmentId) ||
+        reading.has(attempt) ||
+        find(key, runId) ||
+        (failure && (failure.count >= MAX_FAILURES || Date.now() - failure.at < RETRY_MS))
+      )
+        return true;
+      reading.add(attempt);
+      void runAtomCommand(
+        appAtomRegistry,
+        lastAnswers.read,
+        { environmentId, input: { threadId, runId } },
+        { reportFailure: false },
+      ).then((result) => {
+        reading.delete(attempt);
+        if (result._tag === "Success")
+          read = { ...read, [key]: { runId, asks: endsWithPlainQuestion(result.value) } };
+        // A lost connection says nothing about the answer.
+        else if (isLive(environmentId))
+          failures.set(attempt, { count: (failure?.count ?? 0) + 1, at: Date.now() });
+        for (const listener of listeners) listener();
+        if (reading.size === 0) save();
+      });
+      return true;
+    },
+    /** Calls back after each answer. */
+    subscribe: (listener: () => void) => {
+      listeners.add(listener);
+      return () => void listeners.delete(listener);
+    },
+  };
+}
+export type AnswerReader = ReturnType<typeof createAnswerReader>;
+export const answerReader = createAnswerReader();
+
+/** Has the last answer of each finished, unsettled thread read, a few at a time. */
+export function startPlainQuestions(): () => void {
   const isFinished = (thread: EnvironmentThreadShell, now: string) =>
     thread.settledOverride !== "settled" &&
     thread.archivedAt === null &&
@@ -89,34 +148,11 @@ export function startPlainQuestions(): () => void {
     resolveThreadListStatus(thread) === "ready";
 
   const evaluate = () => {
-    const stored = appAtomRegistry.get(readAnswersAtom);
-    const live = appAtomRegistry.get(liveShellEnvironmentIdsAtom);
     const now = new Date().toISOString();
     for (const thread of appAtomRegistry.get(environmentThreadShells.quietThreadShellsAtom)) {
-      if (reading.size >= MAX_READS) return;
-      if (!live.has(thread.environmentId) || !isFinished(thread, now)) continue;
-      const { environmentId, id: threadId } = thread;
-      const key = scopedThreadKey(scopeThreadRef(environmentId, threadId));
-      const runId = thread.latestRun!.runId;
-      if (reading.has(key) || (read[key] ?? stored[key])?.runId === runId) continue;
-      const attempt = `${key}:${runId}`;
-      const failure = failures.get(attempt);
-      if (failure && (failure.count >= MAX_FAILURES || Date.now() - failure.at < RETRY_MS))
-        continue;
-      reading.add(key);
-      void runAtomCommand(
-        appAtomRegistry,
-        lastAnswers.read,
-        { environmentId, input: { threadId, runId } },
-        { reportFailure: false },
-      ).then((result) => {
-        reading.delete(key);
-        if (result._tag === "Success")
-          read = { ...read, [key]: { runId, asks: endsWithPlainQuestion(result.value) } };
-        else failures.set(attempt, { count: (failure?.count ?? 0) + 1, at: Date.now() });
-        evaluate();
-        if (reading.size === 0) save();
-      });
+      if (!isFinished(thread, now)) continue;
+      const ref = scopeThreadRef(thread.environmentId, thread.id);
+      if (!answerReader.read(ref, thread.latestRun!.runId, MAX_READS)) return;
     }
   };
 
@@ -129,6 +165,7 @@ export function startPlainQuestions(): () => void {
   };
   const unsubscribes = [
     appAtomRegistry.mount(readAnswersAtom),
+    answerReader.subscribe(evaluate),
     appAtomRegistry.subscribe(environmentThreadShells.quietThreadShellsAtom, evaluateSoon, {
       immediate: true,
     }),

@@ -140,6 +140,7 @@ function openServer(start: ReadonlyArray<OrchestrationV2ThreadShell>) {
         ...input,
         commands,
         charge: createParentCharge(input),
+        answers: { asks: () => false, read: () => true, subscribe: () => () => {} },
         isChanging: () => false,
       });
       windows.push(() => registry.set(shellAtom, shellOf()));

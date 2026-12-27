@@ -1,7 +1,6 @@
 import { scopedThreadKey, scopeThreadRef } from "@t3tools/client-runtime/environment";
 import { enabledEnvironmentIds } from "@t3tools/client-runtime/state/connections";
 import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/models";
-import { endsWithPlainQuestion } from "@t3tools/client-runtime/state/plain-question";
 import { runCaseId, unreadAnswerRun } from "@t3tools/client-runtime/state/stuck-thread";
 import { sleepsForChildren } from "@t3tools/client-runtime/state/thread-tree";
 import type { createThreadTreeCommands } from "@t3tools/client-runtime/state/thread-tree-commands";
@@ -13,7 +12,8 @@ import type * as AtomRegistry from "effect/reactivity/AtomRegistry";
 
 import { readLocalStorageValue, subscribeLocalStorageKey } from "../hooks/useLocalStorage";
 import { BETWEEN_TURNS_MS, childHandoffAtom, type ParentCharge } from "./childHandoff";
-import { findStuckTurn, readRecords, tellParent } from "./stuckChildrenActions";
+import type { AnswerReader } from "./plainQuestions";
+import { findStuckTurn, tellParent } from "./stuckChildrenActions";
 import {
   childrenToTell,
   isUnread,
@@ -52,52 +52,17 @@ const RETRY_MS = 5_000;
 /** A parent that could not be told in this many tries while connected won't be. The user is. */
 const MAX_TRIES = 12;
 const EVALUATE_DELAY_MS = 250;
-const MAX_READS = 4;
+/** More than others may start at once, so that the news of children is not last in line. */
+const MAX_READS = 7;
 const MAX_FAILURES = 3;
 
 interface Input extends Dependencies {
   readonly familiesAtom: ReturnType<typeof createThreadFamiliesAtom>;
   readonly charge: ParentCharge;
   readonly commands: ReturnType<typeof createThreadTreeCommands>;
+  readonly answers: AnswerReader;
   readonly isChanging: (thread: ScopedThreadRef) => boolean;
   readonly canOperate: (environmentId: EnvironmentId) => boolean;
-}
-
-/** Reads the last answers of finished threads, a few at a time and each once. */
-function createAnswers(
-  tools: Parameters<typeof readRecords>[0],
-  isLive: (environmentId: EnvironmentId) => boolean,
-  onAnswer: () => void,
-) {
-  // The end of each answer, or null when it asks nothing.
-  const answers = new Map<string, string | null>();
-  const reading = new Set<string>();
-  const failures = new Map<string, number>();
-  const answerKey = (threadKey: string, runId: string) => `${threadKey} ${runId}`;
-  return {
-    answerOf: (threadKey: string, runId: string) => answers.get(answerKey(threadKey, runId)),
-    read: (ref: ScopedThreadRef, runId: string) => {
-      const key = answerKey(scopedThreadKey(ref), runId);
-      // For the first moments after a start, a parent counts as "reading" with its answer here, too.
-      if (answers.has(key) || reading.has(key) || reading.size >= MAX_READS) return;
-      if (!isLive(ref.environmentId)) return;
-      reading.add(key);
-      void readRecords(tools, ref, ["messages"]).then((result) => {
-        reading.delete(key);
-        if (result._tag === "Success") {
-          const text = result.value.messages.findLast(
-            (message) => message.role === "assistant" && message.runId === runId,
-          )?.text;
-          answers.set(key, endsWithPlainQuestion(text) ? (text ?? null) : null);
-        } else if (isLive(ref.environmentId)) {
-          const count = (failures.get(key) ?? 0) + 1;
-          failures.set(key, count);
-          if (count >= MAX_FAILURES) answers.set(key, null);
-        }
-        onAnswer();
-      });
-    },
-  };
 }
 
 /**
@@ -106,7 +71,8 @@ function createAnswers(
  * message for each sleep, so two senders can't both get through.
  */
 export function startStuckChildren(registry: AtomRegistry.AtomRegistry, input: Input): () => void {
-  const { charge, commands, familiesAtom } = input;
+  const { answers, charge, commands, familiesAtom } = input;
+  const tools = { registry, commands };
   const tellAfter = readLocalStorageValue(WAIT_KEY, TELL_AFTER_MS, Schema.Number);
   const isLive = (environmentId: EnvironmentId) =>
     liveSnapshot(registry.get(input.shellStateAtom(environmentId))) !== null;
@@ -120,8 +86,6 @@ export function startStuckChildren(registry: AtomRegistry.AtomRegistry, input: I
     const added = firstSights(registry, input, store.since(), (thread) => thread.updatedAt);
     if (Object.keys(added).length > 0) noteSince(added);
   };
-  const answers = createAnswers({ registry, commands }, isLive, evaluateSoon);
-  const { answerOf } = answers;
   const look = (): Knowledge => ({
     now: new Date().toISOString(),
     isOn: readLocalStorageValue(TELL_PARENTS_KEY, true, Schema.Boolean),
@@ -130,7 +94,7 @@ export function startStuckChildren(registry: AtomRegistry.AtomRegistry, input: I
     since: store.since(),
     handled: store.handled(),
     turns: store.turns(),
-    answerOf,
+    asks: answers.asks,
     chargeOf: (parentKey) => charge.isInCharge(registry.get.bind(registry), parentKey),
   });
 
@@ -143,7 +107,7 @@ export function startStuckChildren(registry: AtomRegistry.AtomRegistry, input: I
     const { isRunning, failures } = finding.get(key) ?? { isRunning: false, failures: 0 };
     if (isRunning) return;
     finding.set(key, { isRunning: true, failures });
-    const run = await findStuckTurn({ registry, commands }, parent, turn.after);
+    const run = await findStuckTurn(tools, parent, turn.after);
     finding.set(key, { isRunning: false, failures: failures + 1 });
     if (run === null && failures + 1 < MAX_FAILURES) return evaluateSoon();
     noteTurn(parentKey, run ?? undefined);
@@ -155,7 +119,7 @@ export function startStuckChildren(registry: AtomRegistry.AtomRegistry, input: I
     const turn = unreadAnswerRun(parent);
     const turnNews = turn === null ? null : newsOfTurn(known, parentKey);
     if (turn !== null && turnNews === "reading")
-      answers.read(scopeThreadRef(parent.environmentId, parent.id), turn);
+      answers.read(scopeThreadRef(parent.environmentId, parent.id), turn, MAX_READS);
     // One that has a parent itself is told to that one first.
     if (
       turn !== null &&
@@ -168,7 +132,8 @@ export function startStuckChildren(registry: AtomRegistry.AtomRegistry, input: I
     for (const { ref, row, isOpen, isKnown } of family.children) {
       if (row === null || !isOpen || !isKnown) continue;
       const runId = unreadAnswerRun(row);
-      if (runId !== null && isUnread(known, scopedThreadKey(ref), row)) answers.read(ref, runId);
+      if (runId !== null && isUnread(known, scopedThreadKey(ref), row))
+        answers.read(ref, runId, MAX_READS);
     }
   };
 
@@ -201,7 +166,7 @@ export function startStuckChildren(registry: AtomRegistry.AtomRegistry, input: I
     if (due > now) return due;
     running.add(parentKey);
     tries.set(parentKey, { sleep, count: count + 1, nextAt: now + RETRY_MS });
-    void tellParent({ registry, commands, answerOf }, parentKey, () => {
+    void tellParent(tools, parentKey, () => {
       noteNewMachines();
       return childrenToTell(look(), parentKey, canAct);
     })
@@ -271,6 +236,7 @@ export function startStuckChildren(registry: AtomRegistry.AtomRegistry, input: I
   }
   const stops = [
     store.close,
+    answers.subscribe(evaluateSoon),
     subscribeLocalStorageKey(TELL_PARENTS_KEY, evaluateSoon),
     registry.subscribe(familiesAtom, evaluateSoon, { immediate: true }),
     registry.subscribe(charge.awaySinceAtom, evaluateSoon),

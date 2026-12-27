@@ -11,6 +11,7 @@ import { environmentCatalog } from "../connection/catalog";
 import { connectionAtomRuntime } from "../connection/runtime";
 import { appAtomRegistry } from "../rpc/atomRegistry";
 import { createParentCharge } from "./childHandoff";
+import { answerReader } from "./plainQuestions";
 import { environmentSession, readEnvironmentScope, sessionHasScope } from "./session";
 import { environmentShell } from "./shell";
 import { startStuckChildren } from "./stuckChildren";
@@ -73,5 +74,5 @@ export function startThreadTreeService(): void {
     canOperate,
   };
   startThreadTree(appAtomRegistry, input);
-  startStuckChildren(appAtomRegistry, { ...input, charge: parentCharge });
+  startStuckChildren(appAtomRegistry, { ...input, charge: parentCharge, answers: answerReader });
 }
