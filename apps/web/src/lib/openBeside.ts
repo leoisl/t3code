@@ -2,11 +2,10 @@ import { scopedThreadKey, scopeThreadRef } from "@t3tools/client-runtime/environ
 import { filterSearchableThreads } from "@t3tools/client-runtime/state/thread-search";
 import { sortThreads } from "@t3tools/client-runtime/state/thread-sort";
 import type { ScopedThreadRef } from "@t3tools/contracts/environment";
-import type { ContextMenuItem, ContextMenuSource, LocalApi } from "@t3tools/contracts/ipc";
+import type { ContextMenuItem } from "@t3tools/contracts/ipc";
 import type { AnyRouter } from "@tanstack/react-router";
 import { msg } from "gt-react";
 
-import { joinMenuGroups } from "../components/threadActionMenu.logic";
 import type { MessageResolver } from "../i18n/messages";
 import { selectActiveRightPanelSurface, useRightPanelStore } from "../rightPanelStore";
 import { appAtomRegistry } from "../rpc/atomRegistry";
@@ -16,6 +15,7 @@ import { isThreadPoppedOut } from "../threadPopoutStore";
 import { buildThreadRouteParams, resolveThreadRouteRef } from "../threadRoutes";
 import { besideComposerSelector } from "./besideFocus";
 import { canOpenThreadInPanel } from "./sideChatPane";
+import { threadKeyOf } from "./threadKey";
 import { requestWorkspaceFocus } from "./workspaceFocus";
 
 export type OpenBesideMenuId = "beside" | "beside:main" | `beside:thread:${string}`;
@@ -54,7 +54,7 @@ function choicesBeside(mainRef: ScopedThreadRef) {
   const parents = appAtomRegistry.get(threadParentsAtom);
   const mainKey = scopedThreadKey(mainRef);
   const rank = (shell: (typeof shells)[number]) => {
-    const key = scopedThreadKey(scopeThreadRef(shell.environmentId, shell.id));
+    const key = threadKeyOf(shell);
     if (parents[mainKey] === key || parents[key] === mainKey) return 0;
     return main?.group && shell.group?.id === main.group.id ? 1 : 2;
   };
@@ -122,31 +122,4 @@ export function runOpenBesideMenuItem(
   const threadId = id.slice("beside:thread:".length) as ScopedThreadRef["threadId"];
   openBeside(id === "beside" ? threadRef : { ...threadRef, threadId }, router);
   return true;
-}
-
-/** The app's context menu with the choices above on top. It runs those itself and returns null. */
-export function besideContextMenu(
-  api: Pick<LocalApi, "contextMenu">,
-  threadRef: ScopedThreadRef,
-  resolve: MessageResolver,
-  router: AnyRouter,
-) {
-  return {
-    show: async <T extends string>(
-      items: ReadonlyArray<ContextMenuItem<T>>,
-      ...rest: [
-        position?: { x: number; y: number },
-        source?: ContextMenuSource,
-        options?: { minWidth: number },
-      ]
-    ): Promise<T | null> => {
-      const beside = openBesideMenuItems(threadRef, resolve, router);
-      const clicked = await api.contextMenu.show(
-        joinMenuGroups<T | OpenBesideMenuId>([beside, items]),
-        ...rest,
-      );
-      if (clicked === null || runOpenBesideMenuItem(clicked, threadRef, router)) return null;
-      return clicked as T;
-    },
-  };
 }

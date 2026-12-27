@@ -24,9 +24,9 @@ import {
 } from "../platform/threadTriageOutboxStore.ts";
 import { EnvironmentRpcUnavailableError, isRpcClientError } from "../rpc/client.ts";
 import { EMPTY_SHELL_STATE, type EnvironmentShells } from "./environmentShells.ts";
+import * as ThreadShellUpdates from "./threadShellUpdates.ts";
 import { presentThreadShell } from "./models.ts";
 import { effectiveSnoozed } from "./threadSettled.ts";
-import * as ThreadShellUpdates from "./threadShellUpdates.ts";
 
 const isUnavailable = Schema.is(EnvironmentRpcUnavailableError);
 

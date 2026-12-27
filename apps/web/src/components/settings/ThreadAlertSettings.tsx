@@ -2,7 +2,8 @@ import * as Schema from "effect/Schema";
 import { T, useGT } from "gt-react";
 
 import { useLocalStorage } from "../../hooks/useLocalStorage";
-import { ALERTS_FOLLOW_PROFILE_KEY, QUIET_CHILDREN_KEY } from "../../state/threadAlerts";
+import { QUIET_CHILDREN_KEY } from "../../state/quietChildren";
+import { ALERTS_FOLLOW_PROFILE_KEY } from "../../state/threadAlerts";
 import { Switch } from "../ui/switch";
 import { SettingsRow } from "./settingsLayout";
 import { useSearchableSetting } from "./settingsSearch";

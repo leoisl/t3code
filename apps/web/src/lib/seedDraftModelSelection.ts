@@ -4,10 +4,10 @@ import { resolveNewThreadModelSelection } from "@t3tools/shared/usageLimits";
 
 import { type DraftId, useComposerDraftStore } from "../composerDraftStore";
 import { resolveProjectDefaultProviderModelSelection } from "../providerInstances";
-import type { SidebarProfile } from "../sidebarProfile";
 import { readProject } from "../state/entities";
 import { readEnvironment, readEnvironmentProviders } from "../state/environments";
 import { hasExplicitComposerModelSelection } from "./chatThreadActions";
+import type { SidebarProfile } from "../sidebarProfile";
 import { keepModelInProfile, readProfileModelSelection } from "./newThreadProfile";
 
 /** Gives a draft that moved project or machine the model a new thread there would start with. */

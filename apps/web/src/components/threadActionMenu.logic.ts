@@ -5,12 +5,18 @@ import type { SnoozePreset } from "@t3tools/client-runtime/state/thread-settled"
 import { mSource, msg } from "gt-react";
 
 import type { MessageResolver } from "../i18n/messages";
-import type { OpenBesideMenuId } from "../lib/openBeside";
+import {
+  type CustomThreadMenuId,
+  muteItems,
+  rescheduleItems,
+  waitItems,
+  withoutIcons,
+} from "./customThreadMenuItems";
 
 export type ThreadActionMenuId =
   | "find"
   | "popout"
-  | OpenBesideMenuId
+  | CustomThreadMenuId
   | "new-thread-on-branch"
   | "turn-into-project"
   | "project-settings"
@@ -28,8 +34,6 @@ export type ThreadActionMenuId =
   | "rename"
   | "regenerate-title"
   | "mark-unread"
-  | "mute"
-  | "unmute"
   | "organize"
   | "hand-off"
   | "share-guest"
@@ -283,14 +287,12 @@ function withShortcutDetails(
 }
 
 function snoozeChildren(
-  presets: ReadonlyArray<SnoozePreset>,
+  choices: ReadonlyArray<SnoozePreset>,
   resolve: MessageResolver,
 ): ReadonlyArray<ContextMenuItem<ThreadActionMenuId>> {
-  const times = presets.filter((preset) => !preset.wait);
-  const threads = presets.filter((preset) => preset.wait && preset.wait !== "pull-request");
-  const pullRequest = presets.filter((preset) => preset.wait === "pull-request");
+  const presets = choices.filter((preset) => !preset.wait);
   return [
-    ...times.map((preset) => ({
+    ...presets.map((preset) => ({
       id: `snooze:${preset.id}` as const,
       label: preset.label,
       detail: preset.whenLabel,
@@ -298,30 +300,11 @@ function snoozeChildren(
     {
       id: "snooze:custom" as const,
       label: resolve(msg("Custom…")),
-      separatorBefore: times.length > 0,
+      separatorBefore: presets.length > 0,
     },
-    ...pullRequest.map(({ id, label }) => ({ id: `snooze:${id}` as const, label })),
-    ...(threads.length > 0
-      ? [
-          {
-            id: "snooze:until" as const,
-            label: resolve(msg("Until thread settles…")),
-            children: threads.map(({ id, label }) => ({ id: `snooze:${id}` as const, label })),
-          },
-        ]
-      : []),
+    ...waitItems(choices, resolve),
   ];
 }
-
-const muteItems = (
-  muted: boolean | undefined,
-  resolve: MessageResolver,
-): ReadonlyArray<ContextMenuItem<ThreadActionMenuId>> => {
-  if (muted === undefined) return [];
-  return muted
-    ? [{ id: "unmute", label: resolve(msg("Unmute alerts")), icon: "bell-ring" }]
-    : [{ id: "mute", label: resolve(msg("Mute alerts")), icon: "bell-off" }];
-};
 
 /** Thread identifiers first, then workspace details. */
 function copyChildren(
@@ -418,24 +401,20 @@ export function buildSidebarThreadMenuItems(
       : []),
     ...(state.supports.snooze
       ? [
-          ...(state.isSnoozed
-            ? [
-                {
-                  id: "unsnooze" as const,
-                  label: resolve(msg({ context: "verb, wake a snoozed thread" })`Wake`),
-                },
-              ]
-            : []),
-          {
-            id: "snooze" as const,
-            label: state.isSnoozed
-              ? resolve(msg("Reschedule"))
-              : resolve(msg({ context: "verb, snooze the thread" })`Snooze`),
-            disabled: !state.canSnoozeNow,
-            children: snoozeChildren(state.snoozePresets, resolve),
-          },
+          state.isSnoozed
+            ? {
+                id: "unsnooze" as const,
+                label: resolve(msg({ context: "verb, wake a snoozed thread" })`Wake`),
+              }
+            : {
+                id: "snooze" as const,
+                label: resolve(msg({ context: "verb, snooze the thread" })`Snooze`),
+                disabled: !state.canSnoozeNow,
+                children: snoozeChildren(state.snoozePresets, resolve),
+              },
         ]
       : []),
+    ...withoutIcons(rescheduleItems(state, snoozeChildren, resolve)),
     ...(state.supports.settlement
       ? [
           state.isSettled
@@ -452,7 +431,7 @@ export function buildSidebarThreadMenuItems(
     ...(state.hasCompletedRun && !state.isRunning
       ? [{ id: "mark-unread" as const, label: resolve(msg("Mark unread")) }]
       : []),
-    ...muteItems(state.alertsMuted, resolve).map(({ icon: _icon, ...item }) => item),
+    ...withoutIcons(muteItems(state.alertsMuted, resolve)),
   ];
   const organize: ReadonlyArray<ContextMenuItem<ThreadActionMenuId>> = [
     ...(state.grouped !== undefined
@@ -627,20 +606,18 @@ export function buildThreadActionMenuItems(
       : []),
     ...(state.supports.snooze
       ? [
-          ...(state.isSnoozed
-            ? [{ id: "unsnooze" as const, label: resolve(msg("Wake thread")), icon: "bell-ring" }]
-            : []),
-          {
-            id: "snooze" as const,
-            label: state.isSnoozed
-              ? resolve(msg("Reschedule"))
-              : resolve(msg({ context: "verb, snooze the thread" })`Snooze`),
-            icon: "clock",
-            disabled: !state.canSnoozeNow,
-            children: snoozeChildren(state.snoozePresets, resolve),
-          },
+          state.isSnoozed
+            ? { id: "unsnooze" as const, label: resolve(msg("Wake thread")), icon: "bell-ring" }
+            : {
+                id: "snooze" as const,
+                label: resolve(msg({ context: "verb, snooze the thread" })`Snooze`),
+                icon: "clock",
+                disabled: !state.canSnoozeNow,
+                children: snoozeChildren(state.snoozePresets, resolve),
+              },
         ]
       : []),
+    ...rescheduleItems(state, snoozeChildren, resolve),
     ...(state.grouped !== undefined
       ? buildGroupMenuItems({ grouped: state.grouped, groups: state.groups ?? [] }, resolve)
       : []),

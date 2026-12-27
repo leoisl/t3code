@@ -1,11 +1,8 @@
 import { runCaseId } from "@t3tools/client-runtime/state/stuck-thread";
 import * as Schema from "effect/Schema";
 
-import {
-  readLocalStorageValue,
-  subscribeLocalStorageKey,
-  writeLocalStorageValue,
-} from "../hooks/useLocalStorage";
+import { subscribeLocalStorageKey } from "../hooks/useLocalStorage";
+import { storedValue, withNewest } from "./storedValue";
 
 /** By machine: the newest change it had when this browser first saw it with this feature. */
 const SINCE_KEY = "t3code:stuck-children-since:v1";
@@ -21,19 +18,9 @@ const AFTER = "after:";
 const Strings = Schema.Record(Schema.String, Schema.String);
 export type Strings = typeof Strings.Type;
 const NONE: Strings = {};
-const MAX_ENTRIES = 2_000;
 
 const put = (key: string, added: Strings) =>
-  writeLocalStorageValue(
-    key,
-    (current: Strings) => {
-      const kept = Object.entries(current).filter(([id]) => !(id in added));
-      return Object.fromEntries([...kept, ...Object.entries(added)].slice(-MAX_ENTRIES));
-    },
-    NONE,
-    Strings,
-    { keepRejected: true },
-  );
+  storedValue(key, NONE, Strings).update((current) => withNewest(current, added));
 
 export const noteSince = (added: Strings) => put(SINCE_KEY, added);
 
@@ -77,7 +64,7 @@ export function openStuckChildrenStore(onChange: () => void) {
   const changed = new Set([SINCE_KEY, HANDLED_KEY, TURNS_KEY]);
   const read = (key: string): Strings => {
     if (changed.delete(key))
-      known.set(key, { ...known.get(key), ...readLocalStorageValue(key, NONE, Strings) });
+      known.set(key, { ...known.get(key), ...storedValue(key, NONE, Strings).read() });
     return known.get(key) ?? NONE;
   };
   const stops = [...changed].map((key) =>

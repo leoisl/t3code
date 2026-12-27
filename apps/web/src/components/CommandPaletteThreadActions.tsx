@@ -2,13 +2,9 @@ import type { ScopedThreadRef } from "@t3tools/contracts/environment";
 import type { ContextMenuItem } from "@t3tools/contracts/ipc";
 import {
   ArchiveIcon,
-  ArrowUpRightIcon,
-  BellOffIcon,
-  BellRingIcon,
   CheckIcon,
   CircleCheckIcon,
   ClockIcon,
-  Columns2Icon,
   CopyIcon,
   FolderIcon,
   FolderPlusIcon,
@@ -38,16 +34,15 @@ import {
   type CommandPaletteSubmenuItem,
 } from "./CommandPalette.logic";
 import { THREAD_ACTION_SHORTCUTS, type ThreadActionMenuId } from "./threadActionMenu.logic";
+import { CUSTOM_MENU_ICONS } from "./customMenuIcons";
 
 const ICONS: Record<string, LucideIcon> = {
+  ...CUSTOM_MENU_ICONS,
   "list-tree": ListTreeIcon,
   ungroup: UngroupIcon,
   archive: ArchiveIcon,
-  "bell-off": BellOffIcon,
-  "bell-ring": BellRingIcon,
   "circle-check": CircleCheckIcon,
   clock: ClockIcon,
-  "columns-2": Columns2Icon,
   copy: CopyIcon,
   folder: FolderIcon,
   "folder-plus": FolderPlusIcon,
@@ -62,7 +57,6 @@ const ICONS: Record<string, LucideIcon> = {
   "refresh-cw": RefreshCwIcon,
   "square-arrow-down-left": SquareArrowDownLeftIcon,
   "square-arrow-out-up-right": SquareArrowOutUpRightIcon,
-  "arrow-up-right": ArrowUpRightIcon,
   timer: TimerIcon,
   trash: Trash2Icon,
 };

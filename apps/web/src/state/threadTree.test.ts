@@ -1,5 +1,5 @@
 import { EMPTY_SHELL_STATE, type EnvironmentShellState } from "@t3tools/client-runtime/state/shell";
-import { doneMessageId } from "@t3tools/client-runtime/state/stuck-thread";
+import { doneMessageId } from "@t3tools/client-runtime/state/automatic-message";
 import { CHILDREN_SNOOZE_UNTIL } from "@t3tools/client-runtime/state/thread-tree";
 import type { createThreadTreeCommands } from "@t3tools/client-runtime/state/thread-tree-commands";
 import * as ThreadUndo from "@t3tools/client-runtime/state/thread-undo";

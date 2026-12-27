@@ -1,8 +1,10 @@
 import { useAtomValue } from "@effect/atom-react";
-import { scopedThreadKey, scopeThreadRef } from "@t3tools/client-runtime/environment";
+import { scopeThreadRef } from "@t3tools/client-runtime/environment";
 import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/models";
+import { adjacentGroupMembers } from "@t3tools/client-runtime/state/thread-groups";
 import { resolveThreadListStatus } from "@t3tools/client-runtime/state/thread-status";
 import {
+  CHILDREN_SNOOZE_UNTIL,
   groupsOfOneTree,
   isNewsToParent,
   nestThreadChildren,
@@ -12,14 +14,22 @@ import * as Atom from "effect/reactivity/Atom";
 import * as Schema from "effect/Schema";
 import { part, plural, useGT } from "gt-react";
 import { ChevronDownIcon } from "lucide-react";
+import type { ComponentProps, ReactNode } from "react";
 
 import { useLocalStorage } from "../../hooks/useLocalStorage";
+import { threadKeyOf as keyOf } from "../../lib/threadKey";
+import { readThreadShell } from "../../state/entities";
 import { childHistoryAtom, childHistoryOf, threadParentsAtom } from "../../state/threadTree";
 import { openChildCountAtom } from "../../state/threadTreeService";
 import { useUiStateStore } from "../../uiStateStore";
 import { cn } from "~/lib/utils";
+import type { SidebarSection } from "../Sidebar.logic";
 import { resolveHeadingStatus } from "./SidebarThreadGroup";
-import { resolveThreadStatusPresentation, TopStatusIcon } from "./SidebarThreadRow";
+import {
+  resolveThreadStatusPresentation,
+  type SortableThreadRow,
+  TopStatusIcon,
+} from "./SidebarThreadRow";
 
 type Thread = EnvironmentThreadShell;
 
@@ -28,9 +38,6 @@ const FoldedKeys = Schema.Array(Schema.String);
 const NOTHING_FOLDED: ReadonlyArray<string> = [];
 const MAX_FOLDED = 200;
 const NO_THREADS: ReadonlyArray<Thread> = [];
-
-const keyOf = (thread: Pick<Thread, "environmentId" | "id">) =>
-  scopedThreadKey(scopeThreadRef(thread.environmentId, thread.id));
 
 // Kept, so that a row renders again only when its thread changes.
 const ungroupedThreads = new WeakMap<Thread, Thread>();
@@ -57,6 +64,22 @@ export function useTreesWithoutHeading(threads: ReadonlyArray<Thread>, byProject
   };
 }
 
+/** The thread with its group, which its menu and moves need although the list leaves it out. */
+export const withStoredGroup = <T extends Thread | undefined>(thread: T): T =>
+  thread && {
+    ...thread,
+    group: readThreadShell(scopeThreadRef(thread.environmentId, thread.id))?.group ?? null,
+  };
+
+/** What a group's Snooze puts to sleep: not the settled threads below a parent in the group. */
+export const membersToSnooze = (group: {
+  readonly section: SidebarSection;
+  readonly members: ReadonlyArray<Thread>;
+}) =>
+  group.members.filter(
+    (member) => group.section === "settled" || member.settledOverride !== "settled",
+  );
+
 /** Threads that sleep until their children settle keep their place, so the lists see them awake. */
 export function keepSleepingParentsListed(threads: ReadonlyArray<Thread>) {
   const sleepingKeys = new Set(threads.filter(sleepsForChildren).map(keyOf));
@@ -73,27 +96,33 @@ export function keepSleepingParentsListed(threads: ReadonlyArray<Thread>) {
 
 export type SidebarThreadTree = ReturnType<typeof useSidebarThreadTree>;
 
-/** Which rows show below which, and which of them a fold hides. */
-export function useSidebarThreadTree(input: {
+interface ThreadLists {
   readonly pinnedThreads: ReadonlyArray<Thread>;
   readonly activeThreads: ReadonlyArray<Thread>;
   readonly workingThreads: ReadonlyArray<Thread>;
   readonly settledThreads: ReadonlyArray<Thread>;
-  readonly workingShelfExpanded: boolean;
-  readonly sleepingKeys: ReadonlySet<string>;
-  readonly groupsOfOneTree: ReadonlySet<string>;
-  readonly byProject: boolean;
-  readonly routeKey: string | null;
-}) {
+}
+
+/** Which rows show below which, and which of them a fold hides. */
+export function useSidebarThreadTree(
+  lists: ThreadLists,
+  input: {
+    readonly workingShelfExpanded: boolean;
+    readonly sleepingKeys: ReadonlySet<string>;
+    readonly groupsOfOneTree: ReadonlySet<string>;
+    readonly byProject: boolean;
+    readonly routeKey: string | null;
+  },
+) {
   const parents = useAtomValue(threadParentsAtom);
   const history = useAtomValue(childHistoryAtom);
   const [storedFolds, setStoredFolds] = useLocalStorage(FOLDED_KEY, NOTHING_FOLDED, FoldedKeys);
   const folds = new Set(storedFolds);
-  const workingKeys = new Set(input.workingThreads.map(keyOf));
+  const workingKeys = new Set(lists.workingThreads.map(keyOf));
   const childrenByKey = nestThreadChildren({
     parents,
-    open: [...input.pinnedThreads, ...input.activeThreads, ...input.workingThreads],
-    settled: input.settledThreads,
+    open: [...lists.pinnedThreads, ...lists.activeThreads, ...lists.workingThreads],
+    settled: lists.settledThreads,
     isInReach: (thread) => input.workingShelfExpanded || !workingKeys.has(keyOf(thread)),
     keepsSettled: (parent, child) =>
       input.sleepingKeys.has(keyOf(parent)) &&
@@ -128,18 +157,51 @@ export function useSidebarThreadTree(input: {
     thread,
     ...visibleChildrenOf(thread).flatMap(withVisibleRows),
   ];
+  const visibleKeysFrom = (key: string): ReadonlyArray<string> => [
+    key,
+    ...(childrenByKey.get(key) ?? NO_THREADS)
+      .map(keyOf)
+      .filter((childKey) => !folds.has(key) || routePath.has(childKey))
+      .flatMap(visibleKeysFrom),
+  ];
+  /** A list without the threads that show below another one. */
+  const roots = (threads: ReadonlyArray<Thread>) =>
+    parentKeyOf.size === 0 ? threads : threads.filter((thread) => !parentKeyOf.has(keyOf(thread)));
   return {
     sleepingKeys: input.sleepingKeys,
     routeRootKey,
-    isNested: (thread: Thread) => parentKeyOf.has(keyOf(thread)),
-    /** A list without the threads that show below another one. */
-    roots: (threads: ReadonlyArray<Thread>) =>
-      parentKeyOf.size === 0
-        ? threads
-        : threads.filter((thread) => !parentKeyOf.has(keyOf(thread))),
+    /** The open thread and all rows around it in its tree. */
+    routeRowKeys: new Set(routeRootKey === null ? [] : visibleKeysFrom(routeRootKey)),
+    roots,
+    /** The lists with only the threads that have a row of their own. */
+    rowsOf: <Lists extends ThreadLists>(all: Lists): Lists => {
+      const activeThreads = roots(all.activeThreads);
+      return {
+        ...all,
+        pinnedThreads: roots(all.pinnedThreads),
+        // The order of folders can alternate between groups, but each group lists under one heading.
+        activeThreads: input.byProject ? adjacentGroupMembers(activeThreads, true) : activeThreads,
+        workingThreads: roots(all.workingThreads),
+        settledThreads: roots(all.settledThreads),
+      };
+    },
+    /** The section of each thread that shows below another one: its own if it is settled. */
+    sectionsBelow: (sections: ReadonlyMap<string, SidebarSection>) => {
+      const settledKeys = new Set(lists.settledThreads.map(keyOf));
+      return [...parentKeyOf.keys()].flatMap((key) => {
+        let root = key;
+        for (let up = parentKeyOf.get(root); up !== undefined; up = parentKeyOf.get(up)) root = up;
+        const section = settledKeys.has(key) ? "settled" : sections.get(root);
+        return section === undefined ? [] : [[key, section] as const];
+      });
+    },
     childrenOf,
     visibleChildrenOf,
     descendantsOf,
+    withDescendants: (threads: ReadonlyArray<Thread>) =>
+      parentKeyOf.size === 0
+        ? threads
+        : threads.flatMap((thread) => [thread, ...descendantsOf(thread)]),
     withVisibleRows,
     /** A thread group holds what shows under its heading. */
     asGroupMembers: (threads: ReadonlyArray<Thread>) =>
@@ -168,10 +230,89 @@ export function useSidebarThreadTree(input: {
 }
 
 /** Whether the row says what it waits for. Work and requests of its own come first. */
-export const showsChildrenWait = (tree: SidebarThreadTree, thread: Thread) =>
+const showsChildrenWait = (tree: SidebarThreadTree, thread: Thread) =>
   tree.sleepingKeys.has(keyOf(thread)) && resolveThreadListStatus(thread) === "ready";
 
-export function ThreadFoldButton(props: {
+/** Set for a row below the thread that started it. */
+export interface PlaceBelowThread {
+  readonly parentKey: string;
+  readonly isLast: boolean;
+}
+
+/** What the tree adds to a thread's row or decides otherwise. Goes after the row's own props. */
+export function threadTreeRowProps(
+  tree: SidebarThreadTree,
+  thread: Thread,
+  input: {
+    readonly variant: ComponentProps<typeof SortableThreadRow>["variant"];
+    readonly group:
+      | { readonly collapsed: boolean; readonly members: ReadonlyArray<Thread> }
+      | undefined;
+    readonly below: PlaceBelowThread | undefined;
+    readonly settledKeys: ReadonlySet<string>;
+    readonly renderBelow: (child: Thread, below: PlaceBelowThread) => ReactNode;
+  },
+): Partial<ComponentProps<typeof SortableThreadRow>> {
+  const { below, group, settledKeys } = input;
+  const variant = below ? "outline" : input.variant;
+  const waitsForChildren = showsChildrenWait(tree, thread);
+  const isDoneChild = below !== undefined && settledKeys.has(keyOf(thread));
+  const children = tree.childrenOf(thread);
+  const visibleChildren = tree.visibleChildrenOf(thread);
+  const isFolded = tree.isFolded(thread);
+  return {
+    variant,
+    ...(below ? { lastInGroup: below.isLast, navigationParent: below.parentKey } : {}),
+    ...(group && !group.collapsed
+      ? { lastInGroup: tree.roots(group.members).at(-1) === thread }
+      : {}),
+    ...(isDoneChild ? { variantAction: "unsettle" } : {}),
+    ...(waitsForChildren ? { snoozedUntil: CHILDREN_SNOOZE_UNTIL } : {}),
+    ...(waitsForChildren && variant !== "card" ? { variantAction: "unsnooze" } : {}),
+    ...(children.length === 0
+      ? {}
+      : {
+          fold: (
+            <ThreadFoldButton
+              thread={thread}
+              folded={isFolded}
+              place={
+                variant === "card" ? "line-start" : variant === "outline" ? "after-icon" : "indent"
+              }
+              onToggle={() => tree.toggleFold(thread)}
+            />
+          ),
+          childCount:
+            // The wait says the number too.
+            waitsForChildren && variant !== "card" ? null : (
+              <ThreadChildCount
+                childCount={children.length}
+                settledCount={children.filter((child) => settledKeys.has(keyOf(child))).length}
+              />
+            ),
+          foldedStatus: isFolded ? (
+            <FoldedThreadsStatus
+              threads={tree
+                .descendantsOf(thread)
+                .filter((child) => !showsChildrenWait(tree, child))}
+            />
+          ) : null,
+          below:
+            visibleChildren.length === 0 ? null : (
+              <ul role="presentation" className="flex flex-col gap-px pt-px">
+                {visibleChildren.map((child) =>
+                  input.renderBelow(child, {
+                    parentKey: keyOf(thread),
+                    isLast: child === visibleChildren.at(-1),
+                  }),
+                )}
+              </ul>
+            ),
+        }),
+  };
+}
+
+function ThreadFoldButton(props: {
   readonly thread: Thread;
   readonly folded: boolean;
   readonly place: "line-start" | "after-icon" | "indent";
@@ -214,10 +355,7 @@ export function ThreadFoldButton(props: {
 }
 
 /** How many threads are below. */
-export function ThreadChildCount(props: {
-  readonly childCount: number;
-  readonly settledCount: number;
-}) {
+function ThreadChildCount(props: { readonly childCount: number; readonly settledCount: number }) {
   const gt = useGT();
   const { childCount, settledCount } = props;
   return (
@@ -238,7 +376,7 @@ export function ThreadChildCount(props: {
 }
 
 /** The most urgent status of the threads that are folded away. */
-export function FoldedThreadsStatus(props: { readonly threads: ReadonlyArray<Thread> }) {
+function FoldedThreadsStatus(props: { readonly threads: ReadonlyArray<Thread> }) {
   const gt = useGT();
   const heading = resolveHeadingStatus(
     props.threads,

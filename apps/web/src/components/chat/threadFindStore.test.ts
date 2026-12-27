@@ -4,9 +4,9 @@ import { messageMatcher } from "@t3tools/shared/paletteSearch";
 import { countThreadSearchOccurrences } from "@t3tools/shared/threadSearch";
 import { describe, expect, it, vi } from "vite-plus/test";
 
+import { closeSidebarThreadFinds, markSidebarThreadFind } from "./sidebarThreadFind";
 import {
   attachThreadFindTimeline,
-  closeSidebarThreadFinds,
   closeThreadFind,
   closeThreadFindIn,
   findForMessageMatch,
@@ -99,7 +99,10 @@ describe("thread find store", () => {
   });
 
   it("closes a sidebar result's find with its search until the user takes it over", () => {
-    const openFromSidebar = () => openThreadFindOnQuery(threadKey, { query: "result" }, true);
+    const openFromSidebar = () => {
+      openThreadFindOnQuery(threadKey, { query: "result" });
+      markSidebarThreadFind(threadRef);
+    };
     for (const [takeOver, query] of [
       [() => {}, ""],
       [() => openThreadFind(threadKey), "result"],
@@ -136,7 +139,8 @@ describe("thread find store", () => {
       focusRequestId: 1,
     });
 
-    openThreadFindOnQuery(popoutKey, { query: "result" }, true);
+    openThreadFindOnQuery(popoutKey, { query: "result" });
+    markSidebarThreadFind(otherRef);
     closeSidebarThreadFinds();
     expect(useThreadFindStore.getState().query).toBe("main");
     expect(threadFindStoreOf(popoutWindow).getState().threadKey).toBeNull();

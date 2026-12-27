@@ -10,6 +10,7 @@ import * as Atom from "effect/reactivity/Atom";
 import { environmentCatalog } from "../connection/catalog";
 import { connectionAtomRuntime } from "../connection/runtime";
 import { appAtomRegistry } from "../rpc/atomRegistry";
+import { isThreadChanging } from "./liveThreads";
 import { createParentCharge } from "./childHandoff";
 import { answerReader } from "./plainQuestions";
 import { environmentSession, readEnvironmentScope, sessionHasScope } from "./session";
@@ -79,9 +80,8 @@ export function startThreadTreeService(): void {
     ...dependencies,
     familiesAtom,
     commands: createThreadTreeCommands(connectionAtomRuntime),
-    isChanging: ({ environmentId, threadId }: ScopedThreadRef) =>
-      appAtomRegistry.get(threadEnvironment.pendingSyncAtom(environmentId)).has(threadId) ||
-      appAtomRegistry.get(threadEnvironment.pendingThreadIdsAtom(environmentId)).has(threadId),
+    isChanging: (thread: ScopedThreadRef) =>
+      isThreadChanging((atom) => appAtomRegistry.get(atom), threadEnvironment, thread),
     canOperate,
   };
   startThreadTree(appAtomRegistry, input);

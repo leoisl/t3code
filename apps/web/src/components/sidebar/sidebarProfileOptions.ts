@@ -5,7 +5,11 @@ import * as Schema from "effect/Schema";
 
 import { useLocalStorage } from "../../hooks/useLocalStorage";
 import { formatShortcutLabel, shortcutConflictKey } from "../../keybindings";
-import { SIDEBAR_PROFILES, type SidebarProfile } from "../../sidebarProfile";
+import {
+  SIDEBAR_PROFILES,
+  type SidebarProfile,
+  useSidebarProfileStore,
+} from "../../sidebarProfile";
 
 // The server knows no command names of ours, so these keys are not in the keybindings file.
 // Ctrl+digit jumps to threads outside macOS.
@@ -46,4 +50,19 @@ export function useSidebarProfileColors() {
     DEFAULT_PROFILE_COLORS,
     SidebarProfileColors,
   );
+}
+
+// The sidebar's own pick also drops its project filter and lets go of the open thread.
+let sidebarSelect: ((profile: SidebarProfile) => void) | null = null;
+
+export function setSidebarProfileSelect(select: (profile: SidebarProfile) => void): () => void {
+  sidebarSelect = select;
+  return () => {
+    if (sidebarSelect === select) sidebarSelect = null;
+  };
+}
+
+/** Picks a profile from outside the sidebar, which Settings unmounts. */
+export function selectSidebarProfile(profile: SidebarProfile): void {
+  (sidebarSelect ?? useSidebarProfileStore.getState().setProfile)(profile);
 }

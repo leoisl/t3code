@@ -10,18 +10,16 @@ import type { ScopedThreadRef } from "@t3tools/contracts/environment";
 import * as Atom from "effect/reactivity/Atom";
 import type * as AtomRegistry from "effect/reactivity/AtomRegistry";
 
+import { liveSnapshot, isThreadChanging } from "./liveThreads";
 import {
   addPullRequestNews,
   endPullRequestNews,
   pullRequestNewsAtom,
   pullRequestWaitsAtom,
-  readThreadWait,
-  saveThreadWait,
-  type ThreadWait,
 } from "./pullRequestWaits";
 import { settleWaitsAtom } from "./settleWaits";
 import type { environmentShell } from "./shell";
-import { liveSnapshot } from "./threadTree";
+import { readThreadWait, saveThreadWait, type ThreadWait } from "./threadWait";
 import type { threadEnvironment } from "./threads";
 
 const SHELL_CATCH_UP_MS = 100;
@@ -41,9 +39,7 @@ const createUpdatesAtom = (
   Atom.make((get) => {
     const readShell = (environmentId: EnvironmentId) =>
       liveSnapshot(get(shellStateAtom(environmentId)));
-    const isChanging = ({ environmentId, threadId }: ScopedThreadRef) =>
-      get(threads.pendingSyncAtom(environmentId)).has(threadId) ||
-      get(threads.pendingThreadIdsAtom(environmentId)).has(threadId);
+    const isChanging = (thread: ScopedThreadRef) => isThreadChanging(get, threads, thread);
     const settled = endedSettleWaits(get(settleWaitsAtom), readShell, isChanging);
     return [
       ...settled.map(({ wake, ...ended }) =>

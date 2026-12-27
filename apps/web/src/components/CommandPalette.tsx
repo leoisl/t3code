@@ -66,7 +66,6 @@ import {
   BugIcon,
   ChartNoAxesColumnIcon,
   GiftIcon,
-  InboxIcon,
   CheckIcon,
   ChevronRightIcon,
   CornerLeftUpIcon,
@@ -162,9 +161,7 @@ import {
   useServerConfigs,
   useThreadHasSubagents,
   waitForProject,
-  useQuietThreadShell,
 } from "../state/entities";
-import { besideComposerOf, useFocusedBesideRef } from "../lib/besideFocus";
 import { visibleLinkedThreads } from "@t3tools/client-runtime/state/threads";
 import { filterSearchableThreads } from "@t3tools/client-runtime/state/thread-search";
 import {
@@ -311,6 +308,9 @@ import { IssueGlyph } from "~/components/issue/issuePresentation";
 import { useThreadRouteTarget } from "../hooks/useThreadRouteTarget";
 import { threadRecentUse } from "@t3tools/shared/paletteSearch";
 import { SharedTooltipTrigger } from "./ui/shared-tooltip";
+import { InboxIcon } from "lucide-react";
+import { useFocusedRoute, useFocusedThread } from "../hooks/useFocusedThread";
+import { besideComposerOf } from "../lib/besideFocus";
 import { sidebarProfilePaletteItems } from "./sidebar/sidebarProfilePaletteItems";
 
 const EMPTY_BROWSE_ENTRIES: FilesystemBrowseResult["entries"] = [];
@@ -529,16 +529,9 @@ function OpenCommandPaletteDialog(props: {
   const desktopLocalBootstraps = useDesktopLocalBootstraps();
   const primaryEnvironmentId = usePrimaryEnvironmentId();
   const settingsSearchItems = useCommandPaletteSettingsItems(deferredQuery.trim().length > 0);
-  const {
-    activeDraftThread,
-    activeThread: mainThread,
-    defaultProjectRef,
-    handleNewThread,
-  } = useHandleNewThread();
-  // The palette acts on the side it was opened from.
-  const besideThread = useQuietThreadShell(useFocusedBesideRef());
-  const activeThread = besideThread ?? mainThread;
-  const paletteRouteTarget = useThreadRouteTarget();
+  const { activeDraftThread, activeThread, defaultProjectRef, handleNewThread } =
+    useFocusedThread(useHandleNewThread());
+  const paletteRouteTarget = useFocusedRoute(useThreadRouteTarget());
   const projects = useProjects();
   const issuesPanelEnvironmentId =
     environments.find((environment) => environment.serverConfig?.environment.capabilities.issues)
@@ -575,7 +568,7 @@ function OpenCommandPaletteDialog(props: {
     canShareWithGuestAtom(activeThread?.environmentId ?? ("" as EnvironmentId)),
   );
   const activeThreadReferenceCopyTarget = useActiveCopyReferenceTarget({
-    panelRef: besideThread ? null : referencePanelRef,
+    panelRef: paletteRouteTarget?.beside ? null : referencePanelRef,
     fallbackEnvironmentId: pathname === "/issues" ? issuesPanelEnvironmentId : null,
     workspaceRoot:
       activeCopyThreadOrDraft?.worktreePath ?? activeCopyProject?.workspaceRoot ?? null,
@@ -1681,13 +1674,11 @@ function OpenCommandPaletteDialog(props: {
 
   if (portForwardItem) actionItems.push(portForwardItem);
 
-  const promptLinkTarget = besideThread
-    ? scopeThreadRef(besideThread.environmentId, besideThread.id)
-    : paletteRouteTarget
-      ? paletteRouteTarget.kind === "server"
-        ? paletteRouteTarget.threadRef
-        : paletteRouteTarget.draftId
-      : null;
+  const promptLinkTarget = paletteRouteTarget
+    ? paletteRouteTarget.kind === "server"
+      ? paletteRouteTarget.threadRef
+      : paletteRouteTarget.draftId
+    : null;
   const promptLinkProjectRef = activeThread ?? activeDraftThread;
   const promptLinkInput =
     promptLinkTarget === null

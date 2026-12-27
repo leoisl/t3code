@@ -11,8 +11,8 @@ import type * as Atom from "effect/reactivity/Atom";
 import type { EnvironmentRegistry } from "../connection/registry.ts";
 import { snoozeThread, startThreadTurn, unsnoozeThread } from "../operations/commands.ts";
 import { request } from "../rpc/client.ts";
+import { isStuckMessageId } from "./automaticMessage.ts";
 import { createEnvironmentCommand } from "./runtime.ts";
-import { isStuckMessageId } from "./stuckThread.ts";
 import { CHILDREN_SNOOZE_UNTIL } from "./threadTree.ts";
 
 type Thread = Pick<OrchestrationV2AppThread, "id" | "runtimeMode" | "interactionMode">;

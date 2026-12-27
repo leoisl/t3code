@@ -160,7 +160,6 @@ export function readLocalStorageValue<T, E>(
 
 /** Fires on writes from this tab and from other tabs. */
 export function subscribeLocalStorageKey(key: string, onChange: () => void): () => void {
-  if (typeof window === "undefined") return () => {};
   const handleStorageChange = (event: StorageEvent) => {
     if (event.key === key || event.key === null) {
       onChange();

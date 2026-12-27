@@ -156,10 +156,10 @@ const pressUntil = (isDone: () => boolean, press: () => Promise<void>) =>
   vi.waitFor(
     async () => {
       if (!isDone()) await press();
-      expect(isDone()).toBe(true);
+      // A choice moves on after 200 ms, which another press would start again.
+      await vi.waitFor(() => expect(isDone()).toBe(true), { timeout: 600 });
     },
-    // A choice moves on after 200 ms, which another press would start again.
-    { timeout: 5_000, interval: 400 },
+    { timeout: 10_000 },
   );
 
 it("sends no answer to a question that nobody has read or answered", async () => {

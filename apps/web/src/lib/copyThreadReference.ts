@@ -1,7 +1,6 @@
 import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
 import { scopeThreadRef } from "@t3tools/client-runtime/environment";
 import { formatFilePathForClipboard } from "@t3tools/client-runtime/media-actions";
-import { sideThreadKindOf } from "@t3tools/client-runtime/side-thread";
 import { sourceControlClients } from "@t3tools/client-runtime/source-control-clients";
 import {
   resolveThreadReferenceCopyTarget,
@@ -26,6 +25,7 @@ import { type ClipboardTarget, writeTextToClipboard } from "../hooks/useCopyToCl
 import type { MessageResolver } from "../i18n/messages";
 import { linkedThreadTitle } from "../linkedThreadSurface";
 import type { RightPanelSurface } from "../rightPanelStore";
+import { sideThreadKindOf } from "@t3tools/client-runtime/side-thread";
 import { readThreadShell } from "../state/entities";
 
 const COPY_FEEDBACK_TOAST_TIMEOUT_MS = 2_500;

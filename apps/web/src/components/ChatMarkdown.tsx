@@ -250,10 +250,10 @@ import {
   MarkdownLinkContext,
   markdownDestination,
   markdownImageCopy,
-  openPanelFile,
   resolvePanelFilePath,
   threadPanelRoot,
 } from "./chat/ChatMarkdownMedia";
+import { openPanelFile } from "../lib/openPanelFile";
 import { MarkdownExternalLinkContent } from "./chat/MarkdownExternalLink";
 import { MarkdownFileLink } from "./chat/MarkdownFileLink";
 import { canUseMarkdownFileShellActions } from "./chat/MarkdownFileLink.logic";

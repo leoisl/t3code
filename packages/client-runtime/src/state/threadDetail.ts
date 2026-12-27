@@ -131,11 +131,14 @@ function isNonWorkflowMessageReplacement(
   return true;
 }
 
-function isPendingRequestItem(item: TurnItem, pendingIds: ReadonlySet<string>, cmds = false) {
+/** One of the pending ids while a command waits: the items of the commands tell what it is for. */
+const PENDING_COMMAND = "pending-command";
+
+function isPendingRequestItem(item: TurnItem, pendingIds: ReadonlySet<string>): boolean {
+  if (item.type === "command_execution") return pendingIds.has(PENDING_COMMAND);
   return (
-    (cmds && item.type === "command_execution") ||
-    ((item.type === "approval_request" || item.type === "user_input_request") &&
-      pendingIds.has(item.requestId))
+    (item.type === "approval_request" || item.type === "user_input_request") &&
+    pendingIds.has(item.requestId)
   );
 }
 
@@ -750,7 +753,6 @@ export function makePendingRequestsSelector() {
   let previousSourceTurnItems: OrchestrationV2ThreadProjection["turnItems"] | null = null;
   let pendingRequests: OrchestrationV2ThreadProjection["runtimeRequests"] = [];
   let pendingIds = new Set<string>();
-  let cmds = false;
   let previous: Pick<OrchestrationV2ThreadProjection, "runtimeRequests" | "turnItems"> | null =
     null;
   let value: PendingThreadRequests | null = null;
@@ -761,7 +763,6 @@ export function makePendingRequestsSelector() {
       previousSourceTurnItems = null;
       pendingRequests = [];
       pendingIds = new Set();
-      cmds = false;
       previous = null;
       value = null;
       return value;
@@ -778,8 +779,8 @@ export function makePendingRequestsSelector() {
           : getProjectionArrayReplacementIndex(previousSourceTurnItems, projection.turnItems);
       if (
         replacedIndex !== undefined &&
-        !isPendingRequestItem(previousSourceTurnItems![replacedIndex]!, pendingIds, cmds) &&
-        !isPendingRequestItem(projection.turnItems[replacedIndex]!, pendingIds, cmds)
+        !isPendingRequestItem(previousSourceTurnItems![replacedIndex]!, pendingIds) &&
+        !isPendingRequestItem(projection.turnItems[replacedIndex]!, pendingIds)
       ) {
         previousSourceTurnItems = projection.turnItems;
         return value;
@@ -791,13 +792,13 @@ export function makePendingRequestsSelector() {
         (request) => request.status === "pending",
       );
       pendingIds = new Set(pendingRequests.map((request) => request.id));
-      cmds = pendingRequests.some((request) => request.kind === "command");
+      if (pendingRequests.some(({ kind }) => kind === "command")) pendingIds.add(PENDING_COMMAND);
     }
     previousSourceTurnItems = projection.turnItems;
     const turnItems =
       pendingIds.size === 0
         ? []
-        : projection.turnItems.filter((item) => isPendingRequestItem(item, pendingIds, cmds));
+        : projection.turnItems.filter((item) => isPendingRequestItem(item, pendingIds));
     if (
       previous === null ||
       !arrayElementsEqual(previous.runtimeRequests, pendingRequests) ||

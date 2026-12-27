@@ -5,13 +5,13 @@ import type { ScopedThreadRef } from "@t3tools/contracts/environment";
 import * as Atom from "effect/reactivity/Atom";
 import type * as AtomRegistry from "effect/reactivity/AtomRegistry";
 
+import { liveSnapshot } from "./liveThreads";
 import { createParentLookups } from "./threadParentLookups";
 import {
   childHistoryAtom,
   type createThreadFamiliesAtom,
   type Dependencies,
   isOwnSleep,
-  liveSnapshot,
   noteParents,
   noteReported,
   noteReturnedMachines,

@@ -5,7 +5,7 @@ import {
   useSetThreadGroups,
 } from "../components/ThreadGroupDialog";
 import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
-import { scopedThreadKey, scopeProjectRef } from "@t3tools/client-runtime/environment";
+import { scopeProjectRef } from "@t3tools/client-runtime/environment";
 import { requestCustomSnooze } from "../components/customSnoozeDialogStore";
 import { openGuestShareDialog } from "../components/chat/guestShareDialogState";
 import {
@@ -27,14 +27,12 @@ import {
   buildThreadActionMenuItems,
   canMarkLatestRunUnread,
   isThreadTriageAction,
-  joinMenuGroups,
   threadActionRequiresOperate,
   type ThreadActionMenuId,
   type ThreadActionMenuState,
 } from "../components/threadActionMenu.logic";
 import { titleRegenerationToast } from "../components/threadTitleRegenerationToast";
 import { stackedThreadToast, toastManager } from "../components/ui/toast";
-import { openBesideMenuItems, runOpenBesideMenuItem } from "../lib/openBeside";
 import { copyThreadReference } from "../lib/copyThreadReference";
 import { popOutThread } from "../threadPopoutActions";
 import { closeThreadPopout, isThreadPoppedOut, threadPopoutsSupported } from "../threadPopoutStore";
@@ -66,9 +64,13 @@ import { threadRuntimeCanArchive } from "@t3tools/client-runtime/state/models";
 import { useCopyToClipboard } from "./useCopyToClipboard";
 import { useNewThreadHandler } from "./useHandleNewThread";
 import { useClientSettings } from "./useSettings";
-import { appAtomRegistry } from "../rpc/atomRegistry";
-import { setThreadMuted, threadMutedAtom } from "../state/threadMute";
 import { canTurnThreadIntoProject, useThreadActions } from "./useThreadActions";
+import {
+  readAlertsMuted,
+  runCustomThreadMenuItem,
+  withOpenBeside,
+} from "../components/customThreadMenu";
+import { threadWaitPresets } from "../components/threadWaitPresets";
 
 function failureToast(title: string, error: unknown, m: M) {
   toastManager.add(
@@ -153,12 +155,12 @@ export function useThreadActionMenu(input: {
       timestampFormat,
       threadRef.environmentId,
       m,
-      thread,
+      threadWaitPresets(thread, m),
     );
     const groups = joinableGroups([thread]);
     // The menu item the user reads decides the action, also when the pop-out closes meanwhile.
     const wasPoppedOut = isThreadPoppedOut(threadRef);
-    const threadItems = buildThreadActionMenuItems(
+    const items = buildThreadActionMenuItems(
       {
         canOperate: readEnvironmentScope(threadRef.environmentId, AuthOrchestrationOperateScope),
         canTriage: threadTriagePermitted(threadRef.environmentId),
@@ -177,7 +179,7 @@ export function useThreadActionMenu(input: {
         isRegeneratingTitle,
         isRunning: !threadRuntimeCanArchive(thread.runtime),
         hasCompletedRun: canMarkLatestRunUnread(thread.latestRun, thread.source),
-        alertsMuted: appAtomRegistry.get(threadMutedAtom(scopedThreadKey(threadRef))),
+        alertsMuted: readAlertsMuted(threadRef),
         supports,
         snoozePresets,
         canShareWithGuest,
@@ -189,11 +191,10 @@ export function useThreadActionMenu(input: {
       },
       m,
     );
-    const items = joinMenuGroups([openBesideMenuItems(threadRef, m, router), threadItems]);
     const run = async (action: ThreadActionMenuId) => {
       const api = readLocalApi();
       if (!api) return;
-      if (runOpenBesideMenuItem(action, threadRef, router)) return;
+      if (runCustomThreadMenuItem(action, threadRef, router)) return;
       if (
         threadActionRequiresOperate(action) &&
         !(isThreadTriageAction(action)
@@ -345,10 +346,6 @@ export function useThreadActionMenu(input: {
         case "mark-unread":
           markThreadUnread(threadRef);
           return;
-        case "mute":
-        case "unmute":
-          setThreadMuted(appAtomRegistry, threadRef, action === "mute");
-          return;
         case "move-workspace":
           openThreadWorkspaceDialog(threadRef, "project");
           return;
@@ -462,7 +459,7 @@ export function useThreadActionMenu(input: {
           return;
       }
     };
-    return { items, run };
+    return { items: withOpenBeside(items, threadRef, m, router), run };
   };
 
   const openMenu = (position: { x: number; y: number }, source?: ContextMenuSource) => {

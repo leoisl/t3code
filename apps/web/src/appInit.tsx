@@ -68,11 +68,7 @@ import { useThreadPopoutStore } from "./threadPopoutStore";
 import { appAtomRegistry } from "./rpc/atomRegistry";
 import { environmentProjects } from "./state/projects";
 import { primaryRelayTracingAllowedAtom, primaryServerConfigAtom } from "./state/server";
-import { startAwayTime } from "./state/awayTime";
-import { startPlainQuestions } from "./state/plainQuestions";
 import { environmentShell } from "./state/shell";
-import { startThreadTreeService } from "./state/threadTreeService";
-import { startThreadWaits } from "./state/threadWaits";
 import { startWorkspaceFocus } from "./lib/workspaceFocus";
 import { startI18n, whenLocaleReady } from "./i18n/runtime";
 import { guardDomAgainstPageTranslation } from "./lib/pageTranslationGuard";
@@ -83,6 +79,10 @@ import {
   threadEnvironment,
 } from "./state/threads";
 import { resolveActiveThreadRouteRef, resolveThreadRouteTarget } from "./threadRoutes";
+import { startAwayTime } from "./state/awayTime";
+import { startPlainQuestions } from "./state/plainQuestions";
+import { startThreadTreeService } from "./state/threadTreeService";
+import { startThreadWaits } from "./state/threadWaits";
 
 /** Writes appearance settings onto the document, touching only the groups that changed. */
 function startClientAppearance(): void {
