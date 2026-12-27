@@ -226,6 +226,7 @@ it("keeps an answer typed above a manager's message box when an option is picked
 
   const draft = { environmentId: ENVIRONMENT_ID, threadId: child.id };
   expect(useComposerDraftStore.getState().getComposerDraft(draft)?.prompt).toBe("Green, as before");
+  await expect.element(page.getByText("Your typed text was set aside")).toBeVisible();
 });
 
 it("sends an answer typed above a manager's message box to the child that asked, and keeps it on an error", async () => {

@@ -37,10 +37,9 @@ import { isAsShown, NeedsMeAnswer } from "./NeedsMeAnswer";
 import { NeedsMeKindLabel } from "./NeedsMeKindLabel";
 import { NeedsMeSnoozeMenu } from "./NeedsMeSnoozeMenu";
 import { ThreadOriginLine } from "./ThreadOriginLine";
+import type { AnswerState } from "./ThreadQuestion";
 import { useInputHold } from "./useInputHold";
 import { usePageKeys } from "./usePageKeys";
-
-export type AnswerState = "sending" | "failed";
 
 // Undo is offered for 5 seconds.
 const UNDO_MS = 6_000;
@@ -168,7 +167,7 @@ export function NeedsMeCard({
     void router.navigate({ to: "/$environmentId/$threadId", params: buildThreadRouteParams(ref) });
   };
 
-  const { hold, holdClick } = useInputHold();
+  const { hold, holdClick } = useInputHold(section, true);
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- the hold starts when the card or what it asks comes on screen
   useLayoutEffect(hold, [hold, entry.signature]);
   const startOnRequest = useStableCallback(() => {

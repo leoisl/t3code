@@ -14,8 +14,9 @@ import { isEditableFocused } from "../../lib/editableFocus";
 import { environmentThreadStateAtom } from "../../state/threads";
 import { Button } from "../ui/button";
 import { PageEmptyState } from "../PageEmptyState";
-import { NeedsMeCard, type AnswerState } from "./NeedsMeCard";
+import { NeedsMeCard } from "./NeedsMeCard";
 import { clearReplyDrafts, hasReplyDraft } from "./replyDrafts";
+import type { AnswerState } from "./ThreadQuestion";
 
 const MOVED_ON_MS = 2_500;
 
