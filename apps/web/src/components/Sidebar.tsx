@@ -314,6 +314,7 @@ import {
   SidebarSectionPlaceholder,
 } from "./sidebar/SidebarListMarkers";
 import { openBeside } from "../lib/openBeside";
+import { projectGroupHolds } from "../lib/projectGroupHolds";
 import { useSidebarProfileStore } from "../sidebarProfile";
 import { closeSidebarThreadFinds, markSidebarThreadFind } from "./chat/sidebarThreadFind";
 import type { SnoozeChoice } from "./customSnoozeDialogStore";
@@ -336,7 +337,6 @@ import {
 } from "./sidebar/SidebarThreadTree";
 import {
   ownFolderOfDragged,
-  projectGroupHolds,
   useFolderDrag,
   useFolderGroupMoves,
 } from "./sidebar/useFolderGroupMoves";

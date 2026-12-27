@@ -14,6 +14,7 @@ import { useRef, type RefObject } from "react";
 import { useStableCallback } from "../../hooks/useStableCallback";
 import type { useThreadActions } from "../../hooks/useThreadActions";
 import { threadKeyOf as keyOf } from "../../lib/threadKey";
+import { projectGroupHolds } from "../../lib/projectGroupHolds";
 import type { SidebarProjectSnapshot } from "../../sidebarProjectGrouping";
 import { readEnvironmentThreadGroupsEnabled, readThreadShell } from "../../state/entities";
 import { readEnvironmentScope } from "../../state/session";
@@ -25,15 +26,6 @@ import type { useSidebarOutlines } from "./SidebarThreadGroup";
 
 type Thread = EnvironmentThreadShell;
 type Point = { readonly x: number; readonly y: number };
-
-export function projectGroupHolds(
-  group: SidebarProjectSnapshot,
-  thread: Pick<Thread, "environmentId" | "projectId">,
-): boolean {
-  return group.memberProjectRefs.some(
-    (ref) => ref.environmentId === thread.environmentId && ref.projectId === thread.projectId,
-  );
-}
 
 /** The project folder that a grouped thread leaves its group for. It lists during the drag only. */
 export function ownFolderOfDragged(
