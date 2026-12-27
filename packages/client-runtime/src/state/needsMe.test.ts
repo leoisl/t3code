@@ -242,3 +242,16 @@ describe("deriveAwaySections", () => {
     expect(sections.pullRequests.map(({ link }) => link.url)).toEqual(["new"]);
   });
 });
+
+describe("BUG HUNT: While you were away", () => {
+  it("lists an unread thread that T3 Code settled by itself", () => {
+    // The server dates its own settle back to the last activity. Only `updatedAt` says when it was.
+    const thread = shell("a", {
+      settledOverride: "settled",
+      settledAt: at(20),
+      updatedAt: at(40),
+    });
+    const sections = deriveAwaySections([thread], Date.parse(at(30)), () => at(10));
+    expect(sections.settledUnread.map(({ id }) => id)).toEqual(["a"]);
+  });
+});
