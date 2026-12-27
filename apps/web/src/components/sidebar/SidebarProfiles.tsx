@@ -1,8 +1,10 @@
 import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/models";
+import { filterVisibleThreadListThreads } from "@t3tools/client-runtime/state/thread-list";
+import { effectiveSnoozed } from "@t3tools/client-runtime/state/thread-settled";
 import { useAtomValue } from "@effect/atom-react";
 import type { ProjectIconColor } from "@t3tools/contracts/project";
 import { matchesKeybindingShortcut } from "@t3tools/shared/keybindings";
-import { msg, useGT, useMessages } from "gt-react";
+import { msg, T, useGT, useMessages } from "gt-react";
 import { LayersIcon } from "lucide-react";
 import { useState, type MouseEvent } from "react";
 
@@ -56,7 +58,7 @@ function useSidebarProfileColor(profile: SidebarProfile): ProjectIconColor | nul
   return profile === "all" ? null : colors[profile];
 }
 
-export function useSidebarProfileLabel(profile: SidebarProfile): string {
+function useSidebarProfileLabel(profile: SidebarProfile): string {
   return useMessages()(PROFILE_LABELS[profile]);
 }
 
@@ -87,16 +89,22 @@ function ProfileAvatar({
 /** Picks which accounts' threads the sidebar lists. Profiles not selected show the project folders' status dot. */
 export function SidebarProfileSwitcher(props: {
   selected: SidebarProfile;
-  /** The threads still in play, in any profile. */
+  /** In any profile. */
   threads: ReadonlyArray<EnvironmentThreadShell>;
+  delegatedUnderParent: ReadonlySet<string>;
+  now: string;
   profileOf: (thread: EnvironmentThreadShell) => SidebarProfile;
   onSelect: (profile: SidebarProfile) => void;
 }) {
   const gt = useGT();
   const localLastVisitedAtById = useUiStateStore((state) => state.threadLastVisitedAtById);
+  const { delegatedUnderParent, now } = props;
+  const threadsInPlay = filterVisibleThreadListThreads(props.threads, {
+    delegatedUnderParent,
+  }).filter((thread) => thread.settledOverride !== "settled" && !effectiveSnoozed(thread, { now }));
   const dotOf = (profile: SidebarProfile) =>
     resolveSidebarThreadsDot(
-      props.threads.filter((thread) => profile === "all" || props.profileOf(thread) === profile),
+      threadsInPlay.filter((thread) => profile === "all" || props.profileOf(thread) === profile),
       localLastVisitedAtById,
     );
   const onKeyDown = useStableCallback((event: KeyboardEvent) => {
@@ -286,6 +294,36 @@ function ProfileButton(props: {
         />
       ) : null}
     </SharedTooltipTrigger>
+  );
+}
+
+/** What a list without threads says in a profile. */
+export function EmptySidebarProfile(props: {
+  profile: SidebarProfile;
+  /** The projects the list is filtered to. */
+  projects: ReadonlyArray<{ readonly displayName: string }>;
+  hasSettled: boolean;
+  onShowAll: () => void;
+}) {
+  const gt = useGT();
+  const label = useSidebarProfileLabel(props.profile);
+  const names = props.projects.map((project) => project.displayName).join(", ");
+  const project = names === "" ? label : `${names} · ${label}`;
+  return (
+    <>
+      <span>
+        {props.hasSettled
+          ? gt`No active threads in ${{ project }}`
+          : gt`No threads in ${{ project }} yet`}
+      </span>
+      <button
+        type="button"
+        onClick={props.onShowAll}
+        className="inline-flex cursor-pointer items-center gap-1.5 rounded-md border border-sidebar-border px-2.5 py-1 text-2xs font-medium text-sidebar-muted-foreground transition-colors hover:bg-sidebar-row-hover hover:text-sidebar-foreground"
+      >
+        <T>Show all projects</T>
+      </button>
+    </>
   );
 }
 
