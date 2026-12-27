@@ -17,6 +17,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test"
 import { createMemoryStorage } from "../lib/storage";
 import { childHandoffAtom, createParentCharge } from "./childHandoff";
 import { startStuckChildren } from "./stuckChildren";
+import { handOver, openStuckChildrenStore } from "./stuckChildrenStore";
 import { createAnsweredShellAtom, createThreadFamiliesAtom } from "./threadTree";
 
 type Row = Partial<OrchestrationV2ThreadShell>;
@@ -267,6 +268,17 @@ describe("startStuckChildren", () => {
     server.show(parent, failed("a"), failed("b"));
     await minutes(3);
     expect(server.messages).toHaveLength(1);
+  });
+
+  it("remembers whom it handed over, also when that is more than is stored", () => {
+    const store = openStuckChildrenStore(() => {});
+    const handOverKid = (index: number) => ({ key: `kid-${index}`, case: { id: "run:1" } });
+    handOver(Array.from({ length: 2_000 }, (_, index) => handOverKid(index)));
+    expect(store.handled()["kid-0"]).toBe("run:1");
+    handOver([handOverKid(2_000)]);
+    // Else it would hand over the first one again, which pushes out the next, without end.
+    expect(store.handled()).toMatchObject({ "kid-0": "run:1", "kid-2000": "run:1" });
+    store.close();
   });
 
   it("repeats a lost answer without a second message, and gives a refusal to the user", async () => {
