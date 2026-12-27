@@ -150,7 +150,6 @@ const removedMachinesAtom = Atom.make((get) => {
   return read();
 });
 
-/** Only for a machine the user removes. The app itself also drops machines that come back later. */
 export function forgetThreadTreeEnvironment(environmentId: EnvironmentId): void {
   update(
     REMOVED_KEY,
