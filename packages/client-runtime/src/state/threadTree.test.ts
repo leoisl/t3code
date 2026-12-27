@@ -105,6 +105,15 @@ describe("shouldSleepForChildren", () => {
   });
 });
 
+describe("BUG HUNT: a child the server settled during the parent's turn", () => {
+  it("puts the parent to sleep, so that it hears of it", () => {
+    // After a merge the server dates the settle back to the child's last activity, here before the
+    // parent's turn from 10:10 to 10:20. Only `updatedAt` says when it happened.
+    const done = child({ ...settled(8), createdAt: at(6), updatedAt: at(15) });
+    expect(shouldSleepForChildren(shell("parent"), [done], at(30))).toBe(true);
+  });
+});
+
 describe("planContinuation", () => {
   const parent = shell("parent", { snoozedAt: at(21) });
   const record = (
