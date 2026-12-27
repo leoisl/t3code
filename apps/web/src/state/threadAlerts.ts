@@ -100,11 +100,10 @@ export function createThreadAlerts(registry: AtomRegistry.AtomRegistry) {
   const allows = (thread: EnvironmentThreadShell): boolean => {
     const threadKey = keyOf(thread.environmentId, thread);
     const { sideChat, parentThreadId } = thread.lineage;
-    const owner =
-      sideChat === true && parentThreadId !== null
-        ? keyOf(thread.environmentId, { id: parentThreadId })
-        : threadKey;
-    if (get(threadMutedAtom(owner))) return false;
+    if (get(threadMutedAtom(threadKey))) return false;
+    // A muted thread mutes its side chats, too.
+    const owner = sideChat === true && parentThreadId !== null ? { id: parentThreadId } : null;
+    if (owner && get(threadMutedAtom(keyOf(thread.environmentId, owner)))) return false;
     const { profile } = useSidebarProfileStore.getState();
     if (profile === "all" || !get(followsProfileAtom)) return true;
     const names = get(accountNamesAtom);
