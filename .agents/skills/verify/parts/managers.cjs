@@ -1,5 +1,5 @@
 // Managers hear about stuck children, ask when they can't help, and show what their children ask.
-exports.stuckWait = 4000;
+exports.stuckWait = 3500;
 
 exports.run = async (app) => {
   const { answers, becomes, page, report, start, stays, told } = app;
@@ -114,7 +114,7 @@ exports.run = async (app) => {
   // A fourth message would come about nine seconds after the third.
   report(
     "and not a fourth time",
-    await stays(() => told(stubborn).length === 3, thirdAt + 12_000 - Date.now()),
+    await stays(() => told(stubborn).length === 3, thirdAt + 11_000 - Date.now()),
     `${told(stubborn).length} messages`,
   );
 };

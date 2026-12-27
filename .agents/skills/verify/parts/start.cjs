@@ -2,7 +2,7 @@
 // Every change in the thread list makes the window look at everything again, and so does a thread it doesn't know yet.
 // That hides a service that looks only once and too early. So the bug of 2026-12-27, about a stuck child, has a
 // start of its own, and this checks that it was quiet.
-const QUIET_MS = 12_500;
+const QUIET_MS = 12_000;
 /** Longer than the ten seconds after which a parent that is not back counts as absent. */
 const STUCK_WAIT_MS = 13_000;
 exports.needsQuiet = true;
@@ -66,6 +66,8 @@ exports.run = async (app, [asking, waiting, blocker, reviewed]) => {
   );
   report("a manager is told about a child that was stuck before", isTold(before));
   report("a manager is told about a child that got stuck meanwhile", isTold(during));
+  // To tell a manager, its messages are read. So this shows that reads are counted.
+  const isCounting = app.reads.has(before);
 
   await becomes(() => app.isDone(before, 2) && app.isDone(during, 2), 5000);
   // A second message about the same child would now come soon.
@@ -102,11 +104,11 @@ exports.run = async (app, [asking, waiting, blocker, reviewed]) => {
     await becomes(() => /are done:/.test(app.told(family)[0]), 12_000),
   );
   // For ten seconds it was read again and again, with all its messages.
-  const reads = app.reads.get(before) ?? 0;
+  const most = Math.max(0, ...app.reads.values());
   report(
-    "a start reads the messages of a settled manager once or twice",
-    reads >= 1 && reads <= 2,
-    `${reads} times`,
+    "a start reads no manager's messages more than twice",
+    isCounting && most <= 2,
+    isCounting ? `${most} times` : "no read was counted",
   );
   const counts = () => [before, during, family, parent].map((id) => app.told(id).length).join();
   report("and nothing happens twice", await stays(() => counts() === "1,1,1,0", 2000), counts());

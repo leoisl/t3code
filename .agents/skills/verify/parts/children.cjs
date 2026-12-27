@@ -19,7 +19,7 @@ exports.run = async (app) => {
     await page.keyboard.press("Enter");
   };
   await app.select("Busy");
-  await write("wait 5");
+  await write("wait 4");
   await app.until("the parent's answer to the user", () => app.turns(busy).length === 2);
   await app.settle(app.children(busy).Slow);
   await app.select("Written to");
@@ -54,7 +54,7 @@ exports.run = async (app) => {
   // It would continue six seconds after the last child was settled.
   report(
     "undoing the last settle keeps the parent asleep",
-    await stays(() => told(parent).length === 0 && app.sleepsForChildren(parent), 8000),
+    await stays(() => told(parent).length === 0 && app.sleepsForChildren(parent), 7300),
   );
   await becomes(() => told(written).length > 0 && told(busy).length > 0, 15_000);
   await app.reload();
