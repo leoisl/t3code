@@ -65,7 +65,7 @@ function createApp(folder, isDesktop) {
     run,
     isDesktop,
     startedAt,
-    changedAt: [],
+    changes: [],
     sleep,
     becomes,
     until,
@@ -106,18 +106,20 @@ function createApp(folder, isDesktop) {
     made.push(id);
     return id;
   };
-  /** The accounts that ran the message `text`, sent in the window. Counts their threads as this part's. */
-  app.accountsOf = (text) => {
+  /** Which accounts ran the message `text`, sent in the window, and where. Their threads are this part's. */
+  app.runsOf = (text) => {
     const found = rows(
-      `SELECT run.thread_id AS id, run.provider_instance_id AS account
+      `SELECT run.thread_id AS id, run.provider_instance_id AS account, project.title AS project
        FROM orchestration_v2_projection_messages AS message
        JOIN orchestration_v2_projection_runs AS run
          ON json_extract(run.payload_json, '$.userMessageId') = message.message_id
+       JOIN orchestration_v2_projection_threads AS thread ON thread.thread_id = run.thread_id
+       JOIN projection_projects AS project ON project.project_id = thread.project_id
        WHERE json_extract(message.payload_json, '$.text') = ?`,
       text,
     );
     for (const { id } of found) if (!made.includes(id)) made.push(id);
-    return found.map(({ account }) => account);
+    return found;
   };
   app.send = (id, text) => inThread("send", id, text);
   app.settle = (id) => inThread("settle", id);
@@ -212,13 +214,25 @@ function createApp(folder, isDesktop) {
     await until("the pull request in the sidebar", isShown);
   };
 
+  const settleAll = (ids) => Promise.all(ids.map((id) => app.settle(id).catch(() => {})));
+  /** Settles what a run left that was stopped halfway. Its sleeping parents would disturb this one. */
+  app.clear = async () => {
+    const left = (condition) =>
+      rows(
+        `SELECT thread_id AS id FROM orchestration_v2_projection_threads
+         WHERE title GLOB '*-[0-9]*' AND archived_at IS NULL AND deleted_at IS NULL
+           AND json_extract(payload_json, '$.settledOverride') IS NOT 'settled'
+           AND json_extract(payload_json, '$.launchedFrom') IS ${condition}`,
+      ).map(({ id }) => id);
+    await settleAll(left("NULL"));
+    await settleAll(left("NOT NULL"));
+  };
   /** Settles what the parts made, parents first, so that others find a quiet app. */
   app.tidy = async () => {
     const parents = made;
     made = [];
-    const settle = (ids) => Promise.all(ids.map((id) => app.settle(id).catch(() => {})));
-    await settle(parents);
-    await settle(parents.flatMap((id) => Object.values(app.children(id))));
+    await settleAll(parents);
+    await settleAll(parents.flatMap((id) => Object.values(app.children(id))));
   };
 
   let browser;
@@ -247,14 +261,15 @@ function createApp(folder, isDesktop) {
       app.page = await context.newPage();
     }
     app.page.setDefaultTimeout(10_000);
-    // When the server told this window about a change in its thread list, after what it had missed.
+    // What changed in the thread list, after what the window had missed.
     app.page.on("websocket", (socket) =>
       socket.on("framereceived", ({ payload }) => {
         const text = String(payload);
         if (app.inStepAt === null && text.includes('"kind":"synchronized"')) {
           app.inStepAt = Date.now();
-          app.changedAt = [];
-        } else if (text.includes('"kind":"thread.')) app.changedAt.push(Date.now());
+          app.changes = [];
+        } else if (text.includes('"kind":"thread.'))
+          app.changes.push({ at: Date.now(), title: /"title":"([^"]*)"/.exec(text)?.[1] });
       }),
     );
     // How often it read all messages of a thread since the last start.

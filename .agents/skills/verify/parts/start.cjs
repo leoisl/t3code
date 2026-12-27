@@ -58,11 +58,11 @@ exports.run = async (app, [asking, waiting, blocker, reviewed]) => {
   const isTold = (id) => app.told(id).length === 1 && /stuck:/.test(app.told(id)[0]);
   await becomes(() => isTold(before) && isTold(during), STUCK_WAIT_MS + 5000);
   // Its own messages are the first change. Any other one makes these two cases worthless.
-  const early = app.changedAt.filter((at) => at < startedAt + 10_500);
+  const early = app.changes.filter(({ at }) => at < startedAt + 10_500);
   report(
     "nothing else changed in the first ten seconds after that start",
     app.inStepAt !== null && early.length === 0 && (await knownParents()) === parents,
-    `${early.length} changes, or a new thread`,
+    early.map(({ title }) => title).join() || "a new thread",
   );
   report("a manager is told about a child that was stuck before", isTold(before));
   report("a manager is told about a child that got stuck meanwhile", isTold(during));

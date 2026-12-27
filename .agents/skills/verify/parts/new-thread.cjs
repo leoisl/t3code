@@ -12,23 +12,28 @@ exports.run = async (app) => {
       .first()
       .click();
     // The same empty thread can come back, so its address may stay.
-    await becomes(() => page.url() !== before, 1500);
+    await becomes(() => page.url() !== before, 800);
     await text.waitFor();
   };
   const isPersonal = () => becomes(async () => /^P[CT]/.test(await name()), 4000);
-  /** Sends a message and tells which accounts ran it. */
-  const send = async (words) => {
-    const message = words + app.run;
+  /** Sends a message, of which `typed` is there already, and tells which accounts ran it. */
+  const send = async (words, typed = "") => {
+    const message = typed + words + app.run;
     await text.click();
-    await page.keyboard.type(message);
+    await page.keyboard.press("Control+End");
+    await page.keyboard.type(words + app.run);
     await page.keyboard.press("Enter");
-    await becomes(() => app.accountsOf(message).length > 0, 8000);
+    await becomes(() => app.runsOf(message).length > 0, 8000);
     // A second model starts a second thread a moment later.
     await app.sleep(700);
-    return app.accountsOf(message).join();
+    return app
+      .runsOf(message)
+      .map(({ account, project }) => `${project} on ${account}`)
+      .join();
   };
-  const isRight = (accounts) =>
-    accounts !== "" && accounts.split(",").every((each) => each.endsWith("_personal"));
+  const isRight = (runs, project = "storefront") =>
+    runs !== "" &&
+    runs.split(",").every((run) => run.startsWith(`${project} on `) && run.endsWith("_personal"));
   const pick = async (index, options) => {
     const before = await name();
     await picker.click();
@@ -73,9 +78,8 @@ exports.run = async (app) => {
   await app.profile("Personal");
   await newThread();
   await isPersonal();
-  const message = "in another project";
   await text.click();
-  await page.keyboard.type("typed ");
+  await page.keyboard.type("typed, ");
   await app.profile("All projects");
   await page.getByRole("combobox", { name: "storefront" }).click();
   await page
@@ -83,8 +87,10 @@ exports.run = async (app) => {
     .first()
     .click();
   await becomes(() => page.getByRole("combobox", { name: "recipes" }).count(), 3000);
-  await text.click();
-  await page.keyboard.press("Control+a");
-  const moved = await send(message);
-  report("a typed text keeps its account in another project", isRight(moved), moved);
+  const moved = await send("then moved", "typed, ");
+  report(
+    "a typed text keeps its account in another project",
+    isRight(moved, "recipes"),
+    moved || "nothing was sent",
+  );
 };
