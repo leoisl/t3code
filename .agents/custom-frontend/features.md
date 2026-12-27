@@ -8,9 +8,14 @@ what each one does and which upstream changes would replace it.
 feature's own files (without `src/` and endings), names that stand for it in upstream's files, and
 its commits.
 
-**After each merge**, run `node .agents/custom-frontend/features.cjs`. It names the files and commits
-that belong to no feature yet. Add them to the lists below. It compares with the nightly that was
-merged last; `--nightly=COMMIT` names another one.
+**After each merge**, also of a new nightly, run `node .agents/custom-frontend/features.cjs`. It names
+the files and commits that belong to no feature yet. Add them to the lists below. It compares with the
+nightly that was merged last; `--nightly=COMMIT` names another one.
+
+**A new feature** gets a section like the others: a title with its key, its files and its commits. Run
+the script with the key. If a place of the feature is missing, or shows up under another one, add a
+name to `Names` that only that place has. Then write down what the script can't know: which features
+have to go with it, what needs a hand, and what it stores.
 
 ## How to do it
 
@@ -19,9 +24,11 @@ Take ours out first, and merge the nightly that has upstream's version afterward
 1. **Look.** `node .agents/custom-frontend/features.cjs KEY` lists the feature's files and places. If
    a recipe below names several keys, give them all: they go together.
 2. **Take it out.** The same command with `remove` at the end deletes the files, and puts upstream's
-   lines back wherever a place belongs to the feature alone. It then lists what is left for you.
+   lines back wherever a place belongs to the feature alone. It then lists what is left for you. Keep
+   that list, because it comes only once.
 3. **Finish by hand.** In a place that several features share, take out only what belongs to this one.
-   `git show <nightly>:<file>` shows upstream's version. The recipe says what else is worth knowing.
+   `git show NIGHTLY:FILE` shows upstream's version; the script says which commit the nightly is. The
+   recipe says what else is worth knowing.
 4. **Texts.** Take its sentences out of `docs/user/` and its cases out of tests of other features. The
    script takes a paragraph of the docs as a whole: put back what is still true. Then run
    `vp run i18n:generate` in `apps/web`, and `vp fmt apps/web/src/i18n/translations docs/user` in the
