@@ -10,7 +10,11 @@ import type { ModelSelection } from "@t3tools/contracts/modelSelection";
 import type { ProviderInstanceId } from "@t3tools/contracts/providerInstance";
 import { resolveProjectSettings } from "@t3tools/shared/projectSettings";
 
-import { type DraftId, useComposerDraftStore } from "../composerDraftStore";
+import {
+  composerDraftHasUserContent,
+  type DraftId,
+  useComposerDraftStore,
+} from "../composerDraftStore";
 import {
   getDefaultProviderInstanceModel,
   providerInstanceEntriesFor,
@@ -116,9 +120,12 @@ export function readProfileModelSelection(
     profile,
     startsOn: startsOn.filter((instanceId) => instanceId != null),
     entries: accounts?.entries ?? null,
-    threads: readVisibleThreadShells().filter(
-      (thread) => thread.environmentId === projectRef.environmentId,
-    ),
+    // Only read when the thread has to change its account, which is rare.
+    get threads() {
+      return readVisibleThreadShells().filter(
+        (thread) => thread.environmentId === projectRef.environmentId,
+      );
+    },
     pickedModels: useComposerDraftStore.getState().stickyModelSelectionByProvider,
   });
 }
@@ -147,9 +154,12 @@ export function readDraftProfile(draftId: DraftId): SidebarProfile {
   const { profile } = useSidebarProfileStore.getState();
   const store = useComposerDraftStore.getState();
   const session = store.getDraftSession(draftId);
-  if (profile === "all" || session === null) return profile;
+  if (session === null) return profile;
+  const draft = store.getComposerDraft(draftId);
+  // In "All projects", only what the user typed ties a thread to its account.
+  if (profile === "all" && !composerDraftHasUserContent(draft)) return profile;
   const accounts = readProjectAccounts(scopeProjectRef(session.environmentId, session.projectId));
-  const instanceId = store.getComposerDraft(draftId)?.activeProvider ?? accounts?.defaultInstanceId;
+  const instanceId = draft?.activeProvider ?? accounts?.defaultInstanceId;
   if (!instanceId) return profile;
   return resolveProviderInstanceProfile(
     instanceId,

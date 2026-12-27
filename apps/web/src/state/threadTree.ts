@@ -23,12 +23,14 @@ import {
   isChildrenSnooze,
   isIdleParent,
   mayHaveParent,
+  owedSince,
+  owedToParent,
   planContinuation,
   ReportedChildren,
   shouldSleepForChildren,
   ThreadParents,
 } from "@t3tools/client-runtime/state/thread-tree";
-import { unheardSince } from "@t3tools/client-runtime/state/stuck-thread";
+import { doneMessageId, wasToldDone } from "@t3tools/client-runtime/state/stuck-thread";
 import type { createThreadTreeCommands } from "@t3tools/client-runtime/state/thread-tree-commands";
 import * as ThreadUndo from "@t3tools/client-runtime/state/thread-undo";
 import { threadReferenceRef } from "@t3tools/client-runtime/thread-origin";
@@ -118,29 +120,22 @@ export function forgetThreadTreeEnvironment(environmentId: EnvironmentId): void 
   );
 }
 
-/**
- * By parent: the last turn that a message about a stuck child started, since when the parent has
- * not heard which children are done, and the id of that message. Or `after:` and the sleep it is to end.
- */
-export const AUTOMATIC_TURNS_KEY = "t3code:stuck-children-turns:v1";
-const AutomaticTurns = Schema.Record(Schema.String, Schema.String);
-const NO_TURNS: typeof AutomaticTurns.Type = {};
-/** A turn about a stuck child did not tell the parent which others were done. */
-const heardUntil = (parent: EnvironmentThreadShell, since: string | null) =>
-  since && parent.latestRun
-    ? { ...parent, latestRun: { ...parent.latestRun, requestedAt: since } }
-    : parent;
-const withoutAutomaticTurn = (
-  parentKey: string,
-  parent: EnvironmentThreadShell,
-): EnvironmentThreadShell => {
-  const turn = readLocalStorageValue(AUTOMATIC_TURNS_KEY, NO_TURNS, AutomaticTurns)[parentKey];
-  const [runId, since] = turn?.split(" ") ?? [];
-  return parent.latestRun?.runId === runId && since ? heardUntil(parent, since) : parent;
-};
-
 const keepNewest = <T>(entries: Record<string, T>) =>
   Object.fromEntries(Object.entries(entries).slice(-MAX_ENTRIES));
+
+const noteReported = (added: ReportedChildren) => {
+  if (Object.keys(added).length === 0) return;
+  writeLocalStorageValue(
+    REPORTED_KEY,
+    (reported: ReportedChildren) => {
+      const kept = Object.entries(reported).filter(([key]) => !(key in added));
+      return keepNewest({ ...Object.fromEntries(kept), ...added });
+    },
+    NO_REPORTS,
+    ReportedChildren,
+    { keepRejected: true },
+  );
+};
 
 interface Dependencies {
   readonly catalogAtom: Atom.Atom<EnvironmentCatalogState>;
@@ -362,7 +357,7 @@ export function startThreadTree(
   const childrenWithHistory = (family: ThreadFamily) => {
     const history = registry.get(childHistoryAtom);
     return family.children.flatMap(({ ref, row }) =>
-      row === null ? [] : [{ ...row, ...childHistoryOf(history, ref) }],
+      row === null ? [] : [{ ...row, ref, ...childHistoryOf(history, ref) }],
     );
   };
   const joinedSleepingGroup = (thread: EnvironmentThreadShell) =>
@@ -404,11 +399,7 @@ export function startThreadTree(
         ? { kind: "wake", id: `wake:${parent.snoozedAt}:${childKeys}`, delay: WAKE_DELAY_MS }
         : null;
     }
-    return shouldSleepForChildren(
-      withoutAutomaticTurn(parentKey, parent),
-      childrenWithHistory(family),
-      now,
-    )
+    return shouldSleepForChildren(parent, childrenWithHistory(family), now)
       ? {
           kind: "sleep",
           id: `sleep:${parent.latestRun?.runId}:${childKeys}`,
@@ -444,25 +435,18 @@ export function startThreadTree(
     timers.set(parentKey, { id: plan.id, timer });
   };
 
-  /** A sleeping parent waits for an open child, so what was reported about it is out of date. */
-  const refreshReported = (families: ReadonlyMap<string, ThreadFamily>) => {
+  /** Each parent is owed news of the children that are open while it works or sleeps. */
+  const noteOwed = (families: ReadonlyMap<string, ThreadFamily>) => {
     const { reported } = registry.get(childHistoryAtom);
-    const outdated = new Set(
-      [...families.values()].flatMap(({ parent, children }) =>
-        isChildrenSnooze(parent?.snoozedUntil)
-          ? children.flatMap(({ ref, isOpen }) => (isOpen ? [scopedThreadKey(ref)] : []))
-          : [],
-      ),
-    );
-    if (!Object.keys(reported).some((key) => outdated.has(key))) return;
-    writeLocalStorageValue(
-      REPORTED_KEY,
-      (current: ReportedChildren) =>
-        Object.fromEntries(Object.entries(current).filter(([key]) => !outdated.has(key))),
-      NO_REPORTS,
-      ReportedChildren,
-      { keepRejected: true },
-    );
+    const owed = [...families.values()].flatMap(({ parent, children }) => {
+      const note = parent && owedToParent(parent);
+      if (!note) return [];
+      return children.flatMap(({ ref, isOpen, isKnown }) => {
+        const key = scopedThreadKey(ref);
+        return isOpen && isKnown && reported[key] !== note ? [[key, note] as const] : [];
+      });
+    });
+    noteReported(Object.fromEntries(owed));
   };
 
   /** A machine that is back in the catalog can only go again without the user removing it. */
@@ -485,7 +469,7 @@ export function startThreadTree(
     const since = readSince();
     const lookups = lookUpParents(since);
     const families = registry.get(familiesAtom);
-    refreshReported(families);
+    noteOwed(families);
     for (const [parentKey, { timer }] of timers) {
       if (families.has(parentKey)) continue;
       clearTimeout(timer);
@@ -513,6 +497,19 @@ export function startThreadTree(
       { reportFailure: false },
     );
 
+  /** One piece of work on a child, as the messages to its parent name it. */
+  const workOf = (ref: ScopedThreadRef, child: Parameters<typeof childWorkStartedAt>[0]) => ({
+    childKey: scopedThreadKey(ref),
+    caseId: childWorkStartedAt(child),
+  });
+  /** What the parent heard, from any browser, is only in its own turns. */
+  const wasTold = (
+    parentRuns: Parameters<typeof wasToldDone>[0],
+    ref: ScopedThreadRef,
+    child: Parameters<typeof childWorkStartedAt>[0],
+    reported: string | undefined,
+  ) => wasToldDone(parentRuns, workOf(ref, child), owedSince(reported));
+
   const act = async (
     parentKey: string,
     plan: Plan,
@@ -535,25 +532,46 @@ export function startThreadTree(
     const isoOf = (time: DateTime.Utc | null | undefined) =>
       time == null ? null : DateTime.formatIso(time);
 
+    const readRuns = () =>
+      runAtomCommand(
+        registry,
+        commands.readRecords,
+        { environmentId, input: { threadId, fields: ["runs"] } },
+        { reportFailure: false },
+      );
+
     if (plan.kind === "sleep") {
+      // The list can be behind another window, or behind the user on the phone.
+      if ((isoOf(thread.snoozedUntil) ?? "") > nowIso()) return "done";
       const current = readCurrent();
       if (current === null) return "done";
       const parent = { ...current.parent, lastSnoozeWakeAt: isoOf(thread.lastSnoozeWakeAt) };
       const children = childrenWithHistory(current.family);
+      const isReason = (some: typeof children) => shouldSleepForChildren(parent, some, nowIso());
       const runId = parent.latestRun?.runId;
-      if (
-        runId === undefined ||
-        !shouldSleepForChildren(
-          { ...withoutAutomaticTurn(parentKey, parent), lastSnoozeWakeAt: parent.lastSnoozeWakeAt },
-          children,
-          nowIso(),
-        )
-      )
-        return "decline";
+      if (runId === undefined || !isReason(children)) return "decline";
+      if (!isReason(children.filter(({ settledOverride }) => settledOverride !== "settled"))) {
+        // It would only sleep to hear of what is done, unless it did.
+        const turns = await readRuns();
+        if (turns._tag === "Failure") return "retry";
+        const told = children.filter((child) =>
+          wasTold(turns.value.runs, child.ref, child, child.reported),
+        );
+        noteReported(
+          Object.fromEntries(
+            told.map((child) => [scopedThreadKey(child.ref), childWorkStartedAt(child)]),
+          ),
+        );
+        if (!isReason(children.filter((child) => !told.includes(child)))) return "decline";
+        if (readCurrent() === null) return "done";
+      }
       const slept = await runAtomCommand(
         registry,
         commands.sleep,
-        { environmentId, input: { threadId, runId, lastSnoozeWakeAt: parent.lastSnoozeWakeAt } },
+        {
+          environmentId,
+          input: { threadId, runId, updatedAt: DateTime.formatIso(thread.updatedAt) },
+        },
         { reportFailure: false },
       );
       if (slept._tag === "Success") {
@@ -576,15 +594,8 @@ export function startThreadTree(
       !isChildrenSnooze(isoOf(thread.snoozedUntil))
     )
       return "done";
-    // Another browser may have sent it a message about a stuck child.
-    const turns = await runAtomCommand(
-      registry,
-      commands.readRecords,
-      { environmentId, input: { threadId, fields: ["runs"] } },
-      { reportFailure: false },
-    );
+    const turns = await readRuns();
     if (turns._tag === "Failure") return "retry";
-    const unheard = unheardSince(turns.value.runs);
     const children: Array<ChildRecord> = [];
     const history = registry.get(childHistoryAtom);
     const { entries } = registry.get(input.catalogAtom);
@@ -597,9 +608,10 @@ export function startThreadTree(
       for (const [index, answer] of answers.entries()) {
         if (answer._tag === "Failure") return "retry";
         const child = answer.value;
+        const ref = batch[index]!;
         children.push({
-          ref: batch[index]!,
-          history: childHistoryOf(history, batch[index]!),
+          ref,
+          history: childHistoryOf(history, ref),
           thread: child && {
             title: child.title,
             settledOverride: child.settledOverride,
@@ -623,36 +635,39 @@ export function startThreadTree(
     )
       return "undoable";
     const current = readCurrent();
-    const continuation = current && planContinuation(heardUntil(current.parent, unheard), children);
-    if (current === null || continuation === null) return "done";
-    const { text } = continuation;
-    const saveReported = () =>
-      writeLocalStorageValue(
-        REPORTED_KEY,
-        (reported: ReportedChildren) =>
-          keepNewest({
-            ...reported,
-            ...Object.fromEntries(
-              children.flatMap(({ ref, thread }) =>
-                thread === null ? [] : [[scopedThreadKey(ref), childWorkStartedAt(thread)]],
-              ),
-            ),
-          }),
-        NO_REPORTS,
-        ReportedChildren,
-        { keepRejected: true },
+    const continuation =
+      current &&
+      planContinuation(
+        current.parent,
+        children.map((child) => {
+          const { ref, thread, history } = child;
+          return thread && wasTold(turns.value.runs, ref, thread, history.reported)
+            ? { ...child, history: { ...history, reported: childWorkStartedAt(thread) } }
+            : child;
+        }),
       );
+    if (current === null || continuation === null) return "done";
+    const { text, news } = continuation;
     if (text !== null) {
       const sent: AtomCommandResult<unknown, unknown> = await runAtomCommand(
         registry,
         commands.continue,
-        { environmentId, input: { thread, snoozedAt, text } },
+        {
+          environmentId,
+          input: {
+            thread,
+            snoozedAt,
+            text,
+            messageId: doneMessageId(
+              threadId,
+              snoozedAt,
+              news.map(({ ref, thread }) => workOf(ref, thread)),
+            ),
+          },
+        },
         { reportFailure: false },
       );
-      if (sent._tag === "Success") {
-        saveReported();
-        return "done";
-      }
+      if (sent._tag === "Success") return "done";
       // A lost answer is asked for again under the same id. A refusal only wakes the parent.
       const sendCount = (sends.get(parentKey) ?? 0) + 1;
       sends.set(parentKey, sendCount);
@@ -665,9 +680,7 @@ export function startThreadTree(
       { environmentId, input: { threadId, snoozedAt } },
       { reportFailure: false },
     );
-    if (woken._tag !== "Success") return "retry";
-    saveReported();
-    return "done";
+    return woken._tag === "Success" ? "done" : "retry";
   };
 
   // A turn changes the shells many times a second.
@@ -679,7 +692,6 @@ export function startThreadTree(
     }, EVALUATE_DELAY_MS);
   };
   const unsubscribe = registry.subscribe(familiesAtom, evaluateSoon);
-  const unsubscribeTurns = subscribeLocalStorageKey(AUTOMATIC_TURNS_KEY, evaluateSoon);
   // Also a change that belongs to no family yet, such as a new child.
   const shellsAtom = Atom.make((get) =>
     [...enabledEnvironmentIds(get(input.catalogAtom))].map((id) => get(input.shellStateAtom(id))),
@@ -688,7 +700,6 @@ export function startThreadTree(
   const interval = setInterval(evaluate, RETRY_MS);
   return () => {
     unsubscribe();
-    unsubscribeTurns();
     unsubscribeShells();
     clearInterval(interval);
     clearTimeout(pending);

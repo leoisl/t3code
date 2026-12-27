@@ -55,6 +55,7 @@ export function NeedsMeAnswer({
   cwd,
   isClosed,
   onNewRequest,
+  onNewQuestion,
   onAnswer,
   onReplied,
   onOpenThread,
@@ -65,6 +66,7 @@ export function NeedsMeAnswer({
   /** Nothing can be sent any more. */
   isClosed: boolean;
   onNewRequest: () => void;
+  onNewQuestion: () => void;
   onAnswer: (state: AnswerState) => void;
   onReplied: () => void;
   onOpenThread: (ref?: ScopedThreadRef) => void;
@@ -88,6 +90,7 @@ export function NeedsMeAnswer({
           cwd={cwd}
           isClosed={isClosed}
           onNewRequest={onNewRequest}
+          onNewQuestion={onNewQuestion}
           onAnswer={onAnswer}
           onOpenThread={onOpenThread}
         />
@@ -129,6 +132,7 @@ function ThreadRequests({
   cwd,
   isClosed,
   onNewRequest,
+  onNewQuestion,
   onAnswer,
   onOpenThread,
 }: {
@@ -139,6 +143,7 @@ function ThreadRequests({
   cwd: string | undefined;
   isClosed: boolean;
   onNewRequest: () => void;
+  onNewQuestion: () => void;
   onAnswer: (state: AnswerState) => void;
   onOpenThread: (ref?: ScopedThreadRef) => void;
 }) {
@@ -176,6 +181,11 @@ function ThreadRequests({
   useEffect(() => {
     if (requestId !== undefined) onNewRequest();
   }, [requestId, onNewRequest]);
+  const questionId = draft.activePendingProgress?.activeQuestion?.id;
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- nor one for the question before, which a choice leaves by itself
+  useEffect(() => {
+    if (questionId !== undefined) onNewQuestion();
+  }, [questionId, onNewQuestion]);
 
   if (pendingApprovals.length === 0 && question === null) {
     if (projection === null || isClosed) return null;
@@ -190,6 +200,9 @@ function ThreadRequests({
   const { activePendingProgress: progress } = draft;
   const isResponding = requests.activePendingIsResponding || isClosed;
   const canSubmit = !isResponding && progress?.canAdvance === true;
+  // Nothing chosen can mean "none of these". Only a click on the button says so, never a key.
+  const isAnswered =
+    progress !== null && (progress.selectedOptionValues.length > 0 || progress.usingCustomAnswer);
   const keepUnsent = (text: string) => setReplyDraft(questionKey(cardKey), text);
   const submit = () => {
     if (!canSubmit) return;
@@ -199,6 +212,9 @@ function ThreadRequests({
       onAnswer("sending");
     }
     requests.onAdvanceActivePendingUserInput();
+  };
+  const submitByKey = () => {
+    if (isAnswered) submit();
   };
   const active = progress?.activeQuestion ?? null;
   return (
@@ -228,7 +244,7 @@ function ThreadRequests({
               return requests.onSelectActivePendingUserInputOption(questionId, value);
             }}
             onAdvance={submit}
-            onSubmit={submit}
+            onSubmit={submitByKey}
             onDismiss={(id) => {
               onAnswer("sending");
               void requests.onDismissUserInput(id);
@@ -245,7 +261,7 @@ function ThreadRequests({
                 }}
                 label={gt`Your own answer`}
                 isReadOnly={isResponding}
-                onSend={canSubmit ? submit : null}
+                onSend={canSubmit && isAnswered ? submitByKey : null}
               />
             ) : null}
             <div className="flex items-center gap-2">
@@ -261,7 +277,7 @@ function ThreadRequests({
               ) : null}
               <Button
                 size="sm"
-                data-sends-answer
+                data-sends-answer={isAnswered || undefined}
                 className="ms-auto"
                 disabled={!canSubmit}
                 onClick={submit}

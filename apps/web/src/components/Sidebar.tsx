@@ -161,7 +161,7 @@ import { isCommandPaletteOpen, openCommandPalette } from "../commandPaletteBus";
 import { registerAdvanceToNextThread } from "../advanceToNextThread";
 import { registerSettleAndAdvance, registerSnoozeAndAdvance } from "../settleAndAdvance";
 import { resolveThreadActionProjectRef, startNewThreadFromContext } from "../lib/chatThreadActions";
-import { moveUntouchedDraftToProfile } from "../lib/seedDraftModelSelection";
+import { showDraftInProfile } from "../lib/draftFollowsProfile";
 import { readNewThreadProjectRef } from "../lib/newThreadProject";
 import { useClientSettings } from "../hooks/useSettings";
 import { useCopyToClipboard } from "../hooks/useCopyToClipboard";
@@ -1555,7 +1555,6 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
     }
     setProfile(next);
     setProjectScopeKeys([]);
-    if (routeTarget?.kind === "draft") moveUntouchedDraftToProfile(routeTarget.draftId);
   });
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- writes the profile that went along with the open thread back to the persisted one and clears selection
   useEffect(() => {
@@ -1633,6 +1632,10 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
       : { environmentLabels: searchEnvironmentLabels }),
   });
   const routeDraftIdForRows = routeTarget?.kind === "draft" ? routeTarget.draftId : null;
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- an empty new thread goes along with the profile, also when it comes back on screen
+  useLayoutEffect(() => {
+    if (routeDraftIdForRows !== null) showDraftInProfile(routeDraftIdForRows, chosenProfile);
+  }, [chosenProfile, routeDraftIdForRows]);
   const draftTerminalLabels = useDraftTerminalLabels();
 
   const openProjectSettings = useStableCallback(

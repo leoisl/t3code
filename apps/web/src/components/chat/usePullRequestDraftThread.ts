@@ -19,7 +19,7 @@ import {
   useComposerDraftStore,
   DraftId,
 } from "../../composerDraftStore";
-import { moveUntouchedDraftToProfile } from "../../lib/seedDraftModelSelection";
+import { moveUntouchedDraftToProfile } from "../../lib/draftFollowsProfile";
 import { openPullRequestThreadDialog } from "./ChatOverlayHosts";
 interface PullRequestDraftThreadInput {
   readonly routeKind: "server" | "draft";

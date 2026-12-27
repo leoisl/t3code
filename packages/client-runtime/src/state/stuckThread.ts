@@ -81,6 +81,7 @@ export function stuckCase(
 /** All messages the thread tree sends start with this, so they never count as the user's. */
 const AUTOMATIC_ID = "thread-tree:";
 const STUCK_ID = `${AUTOMATIC_ID}stuck:`;
+const DONE_ID = `${AUTOMATIC_ID}done:`;
 export const isAutomaticMessageId = (id: string) => id.startsWith(AUTOMATIC_ID);
 /** Agents that can't help each other stop here, until the user writes to one of them. */
 const MAX_MESSAGES_PER_CHILD = 3;
@@ -104,19 +105,36 @@ interface CaseRef {
  * The id of the message about these cases. The parent's own server keeps it, so every window and
  * every device can read there what the parent was told.
  */
-export const stuckMessageId = (
-  parentId: string,
-  snoozedAt: string,
-  cases: ReadonlyArray<CaseRef>,
-): string =>
-  `${STUCK_ID}${parentId}:${snoozedAt}:${cases
-    .map(({ childKey, caseId }) => `${hash(childKey)}.${hash(caseId)}`)
-    .join(",")}`;
+const messageIdOf =
+  (kind: string) =>
+  (parentId: string, snoozedAt: string, cases: ReadonlyArray<CaseRef>): string =>
+    `${kind}${parentId}:${snoozedAt}:${cases
+      .map(({ childKey, caseId }) => `${hash(childKey)}.${hash(caseId)}`)
+      .join(",")}`;
+export const stuckMessageId = messageIdOf(STUCK_ID);
+/** The id of the message that these children are done. A case is when the work on one had started. */
+export const doneMessageId = messageIdOf(DONE_ID);
 
 export const isStuckMessageId = (id: string) => id.startsWith(STUCK_ID);
 const casesIn = (messageId: string) => messageId.slice(messageId.lastIndexOf(":") + 1).split(",");
 export const isCaseIn = (messageId: string, { childKey, caseId }: CaseRef): boolean =>
   casesIn(messageId).includes(`${hash(childKey)}.${hash(caseId)}`);
+
+/**
+ * Whether the parent was told, from any browser, that this work on a child is done. One that is owed
+ * news counts only messages since then: a child can be reopened and get its old start back.
+ */
+export function wasToldDone(
+  parentRuns: ReadonlyArray<Pick<OrchestrationV2Run, "userMessageId">>,
+  about: CaseRef,
+  owedSince: string | null,
+): boolean {
+  return parentRuns.some(({ userMessageId: id }) => {
+    if (!id.startsWith(DONE_ID) || !isCaseIn(id, about)) return false;
+    const end = id.lastIndexOf(":");
+    return owedSince === null || id.slice(end - CHILDREN_SNOOZE_UNTIL.length, end) >= owedSince;
+  });
+}
 
 type Message = Pick<
   OrchestrationV2ConversationMessage,
@@ -139,28 +157,6 @@ export const userWroteAt = (messages: ReadonlyArray<Message>): number =>
         : latest,
     Number.NEGATIVE_INFINITY,
   );
-
-/**
- * Since when a parent has not heard which children are done, when its last turns only answered
- * messages about stuck ones. Those messages name the sleep they ended. Null after any other turn.
- */
-export function unheardSince(
-  parentRuns: ReadonlyArray<Pick<OrchestrationV2Run, "ordinal" | "userMessageId" | "requestedAt">>,
-): string | null {
-  let since: string | null = null;
-  for (const run of [...parentRuns].sort((left, right) => right.ordinal - left.ordinal)) {
-    const id = run.userMessageId;
-    const isStuck = isStuckMessageId(id);
-    if (since === null && !isStuck) return null;
-    const end = id.lastIndexOf(":");
-    const at = isStuck
-      ? id.slice(end - CHILDREN_SNOOZE_UNTIL.length, end)
-      : DateTime.formatIso(run.requestedAt);
-    if (since === null || at < since) since = at;
-    if (!isStuck) break;
-  }
-  return since;
-}
 
 /**
  * What the turns of the parent say about a case. Only an "untold" one may be sent. The server gives

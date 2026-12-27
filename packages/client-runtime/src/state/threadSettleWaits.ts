@@ -10,6 +10,7 @@ import type { EnvironmentThreadShell } from "./models.ts";
 import { filterSearchableThreads } from "./threadSearch.ts";
 import { isIndefiniteSnooze, type SnoozePreset } from "./threadSettled.ts";
 import { sortThreads } from "./threadSort.ts";
+import { isChildrenSnooze, type ThreadParents } from "./threadTree.ts";
 
 const SettleWait = Schema.Struct({
   blocker: ScopedThreadRef,
@@ -30,12 +31,16 @@ export function settleWaitPresets(
   thread: EnvironmentThreadShell,
   candidates: ReadonlyArray<EnvironmentThreadShell>,
   waits: SettleWaits,
+  parents: ThreadParents,
   liveEnvironmentIds: ReadonlySet<EnvironmentId>,
 ): ReadonlyArray<SnoozePreset> {
   const refOf = (shell: EnvironmentThreadShell) => scopeThreadRef(shell.environmentId, shell.id);
   // The thread and all that wait on it, also through others: the loop visits what it adds.
   const waiting = new Set([scopedThreadKey(refOf(thread))]);
   for (const key of waiting) {
+    // A parent sleeps until its children are settled.
+    const parentKey = parents[key];
+    if (parentKey) waiting.add(parentKey);
     for (const [waitingKey, wait] of Object.entries(waits)) {
       if (scopedThreadKey(wait.blocker) === key) waiting.add(waitingKey);
     }
@@ -75,8 +80,9 @@ export function endedSettleWaits(
     const thread = parseScopedThreadKey(key);
     const shell = thread && readShell(thread.environmentId);
     if (!shell || shell.snapshotSequence < wait.sequence || isChanging(thread)) return [];
-    const snoozedUntil = shell.threads.find((row) => row.id === thread.threadId)?.snoozedUntil;
-    if (!snoozedUntil || !isIndefiniteSnooze(DateTime.formatIso(snoozedUntil))) {
+    const row = shell.threads.find(({ id }) => id === thread.threadId);
+    const snoozedUntil = row?.snoozedUntil && DateTime.formatIso(row.snoozedUntil);
+    if (!snoozedUntil || !isIndefiniteSnooze(snoozedUntil) || isChildrenSnooze(snoozedUntil)) {
       return [{ key, thread, wait, wake: false }];
     }
     const blockerShell = readShell(wait.blocker.environmentId);
@@ -89,19 +95,27 @@ export function endedSettleWaits(
   });
 }
 
+/**
+ * The waits after the user removed a machine. Those of its own threads stay, because their server
+ * keeps them asleep, and the machine can be added again.
+ */
 export function settleWaitsWithoutEnvironment(
   waits: SettleWaits,
   environmentId: EnvironmentId,
 ): SettleWaits {
   return Object.fromEntries(
-    Object.entries(waits).flatMap(([key, wait]) => {
+    Object.entries(waits).map(([key, wait]) => {
       const thread = parseScopedThreadKey(key);
-      if (thread?.environmentId === environmentId) return [];
-      if (!thread || wait.blocker.environmentId !== environmentId) return [[key, wait]];
+      if (
+        !thread ||
+        thread.environmentId === environmentId ||
+        wait.blocker.environmentId !== environmentId
+      )
+        return [key, wait];
       // A removed machine is never live again. On the waiting thread's own machine the blocker is
       // missing from the live list, so the wait ends as for a deleted thread.
       const blocker = { ...wait.blocker, environmentId: thread.environmentId };
-      return [[key, { ...wait, blocker }]];
+      return [key, { ...wait, blocker }];
     }),
   );
 }

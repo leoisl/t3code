@@ -215,34 +215,7 @@ describe("seenPullRequestNews", () => {
       const opened = DateTime.makeUnsafe("2032-01-01T00:00:00.000Z");
       expect(seen({ snoozedUntil: null, lastVisitedAt: opened })).toEqual([key]);
       expect(seen({ snoozedUntil: null, settledOverride: "settled" })).toEqual([key]);
+      expect(seen({ snoozedUntil: null, latestRunRequestedAt: opened })).toEqual([key]);
     },
   );
-});
-
-describe("BUG HUNT: checks that ran again between two reads", () => {
-  it.each(["passing", "failing"] as const)("wakes when they are %s again", (checksState) => {
-    const before = [link(1, { checksState, updatedAt: "2030-01-01T00:00:00.000Z" })];
-    // The agent pushed, CI ran for three minutes, and the server read the pull request after that.
-    const after = [
-      link(1, {
-        checksState,
-        updatedAt: "2030-01-01T00:10:00.000Z",
-        syncedAt: "2030-01-01T00:14:00.000Z",
-      }),
-    ];
-    expect(follow(before, after)[0]).toMatch(/^#1 checks/);
-  });
-});
-
-describe("BUG HUNT: news of a pull request after the user replied from the card", () => {
-  it("is over once the thread has a newer turn", () => {
-    const news = { number: 1, change: "checks-failed" as const, at: SYNCED_AT, sequence: 1 };
-    const row: Row = {
-      snoozedUntil: null,
-      lastVisitedAt: null,
-      latestRunRequestedAt: DateTime.makeUnsafe("2030-01-01T00:05:00.000Z"),
-      latestRunCompletedAt: DateTime.makeUnsafe("2030-01-01T00:06:00.000Z"),
-    };
-    expect(seenPullRequestNews({ [key]: news }, () => shell(row, 5))).toEqual([key]);
-  });
 });

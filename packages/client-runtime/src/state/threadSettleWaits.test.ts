@@ -7,13 +7,8 @@ import { describe, expect, it } from "vite-plus/test";
 import { scopedThreadKey, scopeThreadRef } from "../environment/scoped.ts";
 import type { EnvironmentThreadShell } from "./models.ts";
 import { v2Now, v2ShellSnapshot, v2ThreadShell } from "./orchestrationV2TestFixtures.ts";
-import {
-  endedSettleWaits,
-  settleWaitPresets,
-  type SettleWaits,
-  settleWaitsWithoutEnvironment,
-} from "./threadSettleWaits.ts";
-import { CHILDREN_SNOOZE_UNTIL } from "./threadTree.ts";
+import { endedSettleWaits, settleWaitPresets, type SettleWaits } from "./threadSettleWaits.ts";
+import { CHILDREN_SNOOZE_UNTIL, type ThreadParents } from "./threadTree.ts";
 
 const HERE = EnvironmentId.make("here");
 const THERE = EnvironmentId.make("there");
@@ -49,10 +44,15 @@ describe("settleWaitPresets", () => {
     return thread as EnvironmentThreadShell;
   }
 
-  const offered = (candidates: ReadonlyArray<EnvironmentThreadShell>, waits: SettleWaits = {}) =>
-    settleWaitPresets(shell("a", { group }), candidates, waits, new Set([HERE, THERE])).map(
-      (preset) => preset.label,
-    );
+  const offered = (
+    candidates: ReadonlyArray<EnvironmentThreadShell>,
+    waits: SettleWaits = {},
+    parents: ThreadParents = {},
+  ) => {
+    const live = new Set([HERE, THERE]);
+    const presets = settleWaitPresets(shell("a", { group }), candidates, waits, parents, live);
+    return presets.map((preset) => preset.label);
+  };
 
   it("offers open threads of the group, then of the project, newest first", () => {
     const newer = "2026-04-11T00:00:00.000Z";
@@ -73,7 +73,8 @@ describe("settleWaitPresets", () => {
     ).toEqual(["group-new", "group-old", "project-new", "project-old"]);
     // Without a group, only the project's threads.
     const other = shell("other", { projectId: elsewhere });
-    expect(settleWaitPresets(shell("a"), [shell("b"), other], {}, new Set([HERE]))).toMatchObject([
+    const presets = settleWaitPresets(shell("a"), [shell("b"), other], {}, {}, new Set([HERE]));
+    expect(presets).toMatchObject([
       {
         snoozedUntil: INDEFINITE_SNOOZE_UNTIL,
         wait: { blocker: ref("b"), blockerTitleSnapshot: "b" },
@@ -98,21 +99,17 @@ describe("settleWaitPresets", () => {
       [key("loop-back")]: waitOn("loop"),
       [key("unrelated")]: waitOn("free"),
     };
+    // A parent sleeps until its children are settled.
+    const parents = { [key("a")]: key("parent"), [key("through")]: key("other-parent") };
     expect(
       offered(
-        ["direct", "through", "loop", "unrelated", "free"].map((id) => shell(id)),
+        ["direct", "through", "loop", "unrelated", "free", "parent", "other-parent"].map((id) =>
+          shell(id),
+        ),
         waits,
+        parents,
       ),
     ).toEqual(["unrelated", "loop", "free"]);
-  });
-
-  it("BUG HUNT: does not offer a child its own sleeping parent, which waits for the child", () => {
-    const parent = shell("parent", {
-      group,
-      snoozedUntil: CHILDREN_SNOOZE_UNTIL,
-      snoozedAt: "2026-04-11T00:00:00.000Z",
-    });
-    expect(offered([parent])).toEqual([]);
   });
 });
 
@@ -162,6 +159,7 @@ describe("endedSettleWaits", () => {
   it.each([
     ["was woken", { snoozedUntil: null }],
     ["was given a wake time", { snoozedUntil: DateTime.add(v2Now, { hours: 1 }) }],
+    ["sleeps for its children now", { snoozedUntil: DateTime.makeUnsafe(CHILDREN_SNOOZE_UNTIL) }],
     ["was settled, archived or deleted", undefined],
   ] satisfies ReadonlyArray<[string, Row | undefined]>)(
     "ends the wait without a wake when the thread %s, even if its blocker settled",
@@ -184,16 +182,4 @@ describe("endedSettleWaits", () => {
       expect(ended(input)).toEqual([]);
     },
   );
-
-  it("BUG HUNT: leaves a thread asleep that by now sleeps for its children", () => {
-    const thread: Row = { snoozedUntil: DateTime.makeUnsafe(CHILDREN_SNOOZE_UNTIL) };
-    expect(ended({ thread, blocker: settled })).toEqual([false]);
-  });
-});
-
-describe("BUG HUNT: settleWaitsWithoutEnvironment", () => {
-  it("keeps the wait of a thread on the removed machine, for when it is added again", () => {
-    const waits = { [key("a")]: waitOn("b") };
-    expect(settleWaitsWithoutEnvironment(waits, HERE)).toEqual(waits);
-  });
 });

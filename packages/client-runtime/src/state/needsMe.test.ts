@@ -225,7 +225,8 @@ describe("deriveAwaySections", () => {
       shell("finished"),
       shell("before", { latestRun: { ...run, completedAt: at(12) } }),
       shell("failed", { latestRun: { ...run, status: "failed" } }),
-      shell("settled-unread", settled),
+      // By the server, which dates it back to the last activity.
+      shell("settled-unread", { ...settled, settledAt: at(12), updatedAt: at(22) }),
       shell("settled-read", settled),
       shell("works", { latestRun: { ...run, status: "running", completedAt: null } }),
       shell("merged", {
@@ -240,18 +241,5 @@ describe("deriveAwaySections", () => {
     expect(sections.failed.map(({ id }) => id)).toEqual(["failed"]);
     expect(sections.settledUnread.map(({ id }) => id)).toEqual(["settled-unread"]);
     expect(sections.pullRequests.map(({ link }) => link.url)).toEqual(["new"]);
-  });
-});
-
-describe("BUG HUNT: While you were away", () => {
-  it("lists an unread thread that T3 Code settled by itself", () => {
-    // The server dates its own settle back to the last activity. Only `updatedAt` says when it was.
-    const thread = shell("a", {
-      settledOverride: "settled",
-      settledAt: at(20),
-      updatedAt: at(40),
-    });
-    const sections = deriveAwaySections([thread], Date.parse(at(30)), () => at(10));
-    expect(sections.settledUnread.map(({ id }) => id)).toEqual(["a"]);
   });
 });

@@ -13,7 +13,7 @@ The app remembers your choices on this device. New environments appear by defaul
 On web and desktop, the icons above **Settings** switch the sidebar between **All projects**, **Work**, and **Personal**. A thread is personal when the name of the account that runs it starts with "Personal", and work otherwise. An account without a name of its own, only its provider's, such as "Claude", goes by its ID instead: `personal-claude` is personal. To move an account to the other profile, change its **Display name** in **Settings → Providers**.
 
 - Opening a thread from another profile, for example from the command palette, switches the sidebar to that profile. So does continuing the open thread on an account from another profile. Reloading keeps the profile you chose.
-- In **Work** or **Personal**, a new thread uses an account of that profile: the open thread's if it belongs there, otherwise the one you used last. A model default that a project sets for itself still applies. Once you have typed something, the thread keeps its account when you pick another profile.
+- In **Work** or **Personal**, a new thread uses an account of that profile: the open thread's if it belongs there, otherwise the one you used last. A model default that a project sets for itself still applies. Until you type something, the thread goes along when you pick another profile, also with a model you picked by hand. After that it keeps its account.
 - A dot marks a profile with threads that are running, finished, failed, or waiting for you.
 - Choosing a profile clears the project filter.
 - **Keys**: `Ctrl+1` for **All projects**, `Ctrl+2` for **Work** and `Ctrl+3` for **Personal** on macOS; `Alt+1`, `Alt+2` and `Alt+3` on Windows and Linux. They work while you type, but not in the terminal. A key that you bind to something else in **Settings → Keybindings** is yours. The command palette has **Switch to Work** and so on.
@@ -111,7 +111,7 @@ Enable **Settings → Labs → Thread groups** for each machine. The setting bel
 - **Collapse a group**: Click or tap its heading. Groups in **Snoozed** and **Settled** start collapsed. On web and desktop, a collapsed group shows its most urgent thread status in place of the count. Mobile shows a status dot. Working and waiting threads take priority over unread results. The thread you have open stays visible. Each device remembers which groups you opened or closed.
 - **Act on the group**: Right-click the group's heading or open its **⋯** menu (web/desktop), or long press the heading or tap its **⋯** (mobile). It ungroups the group's threads, or opens **Edit group** to change its name and icon. Pin, settle, reopen, snooze, and wake act on the threads under that heading. **Unpin group** in **Pinned** unpins every pinned thread in the group, also threads in other projects and snoozed threads. Snoozed threads stay snoozed. A group with threads in more than one section has a heading in each. Each thread still has its own menu and hover controls. **Settled** lists a large group one page at a time: a count such as **10+** means more of the group's settled threads are below **Show more**.
 - **Order**: A group stays in place while its threads run, ask for input, or finish, also with the **Working** section on. The first thread in the group lists first, and new threads join below the others. Snoozed and settled threads stay in their sections.
-- **Snoozed groups**: A thread you add to a group whose open threads on that machine are all snoozed is snoozed with them, until the latest wake time set when it joins. Settled and archived threads do not count, and a thread that waits on you stays awake.
+- **Snoozed groups**: A thread you add to a group whose open threads on that machine are all snoozed is snoozed with them, until the latest wake time set when it joins. Settled and archived threads do not count, and a thread that waits on you stays awake. On web and desktop, a thread also stays awake when the group sleeps until another thread settles or a pull request changes.
 
 While the setting is off for a machine, its threads list as normal threads on every device, and its agents cannot see or change groups. The threads keep their groups, which show again when you turn the setting on. A group with threads on several machines shows only the threads from machines that have it on.
 
@@ -133,13 +133,14 @@ The page shows one card per thread, with your last message, the agent's last ans
 | ---------- | ---------------------------------------------------------- |
 | `A`, `D`   | Approve or decline the first approval                      |
 | `1` to `9` | Choose an answer to a question                             |
-| `Enter`    | Send the answer, or go to the next question                |
+| `Enter`    | Send what you chose or typed, or go to the next question   |
 | `R`        | Write a reply                                              |
 | `S`, `Z`   | Settle or snooze the thread                                |
 | `J`, `K`   | Next or previous card. A skipped card comes round again    |
 | `O`        | Open the thread. Back returns to its place among the cards |
 | `Esc`      | Leave the text box, or the page. It never settles anything |
 
+- To answer a question with none of its choices, click the button. No key does that.
 - If a thread moves on without you, for example because you answered on your phone, the card says so and nothing is sent. Text you typed stays until you go on.
 - A child thread whose parent sleeps until it is settled stays on the page until you settle it, also when you have read it.
 - A thread that waits on an approval or a question can't be settled before you answer.

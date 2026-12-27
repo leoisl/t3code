@@ -1,16 +1,10 @@
-import { scopeProjectRef } from "@t3tools/client-runtime/environment";
 import type { ScopedProjectRef } from "@t3tools/contracts/environment";
 import { resolveProjectSettings } from "@t3tools/shared/projectSettings";
 import { resolveNewThreadModelSelection } from "@t3tools/shared/usageLimits";
 
-import { hasPendingKeys } from "../components/chat/pendingKeys";
-import {
-  composerDraftHasUserContent,
-  type DraftId,
-  useComposerDraftStore,
-} from "../composerDraftStore";
+import { type DraftId, useComposerDraftStore } from "../composerDraftStore";
 import { resolveProjectDefaultProviderModelSelection } from "../providerInstances";
-import { type SidebarProfile, useSidebarProfileStore } from "../sidebarProfile";
+import type { SidebarProfile } from "../sidebarProfile";
 import { readProject } from "../state/entities";
 import { readEnvironment, readEnvironmentProviders } from "../state/environments";
 import { hasExplicitComposerModelSelection } from "./chatThreadActions";
@@ -59,25 +53,4 @@ export function seedDraftModelSelection(
     resolution.fallback?.provider.instanceId,
   );
   if (selection) store.setModelSelection(draftId, selection, { replaceOptions: true });
-}
-
-/** Moves an open new thread to the sidebar's profile, unless the user has begun with it. */
-export function moveUntouchedDraftToProfile(draftId: DraftId): void {
-  const { profile } = useSidebarProfileStore.getState();
-  const store = useComposerDraftStore.getState();
-  const session = store.getDraftSession(draftId);
-  const composer = store.getComposerDraft(draftId);
-  if (
-    session === null ||
-    session.promotedTo != null ||
-    hasPendingKeys(draftId) ||
-    composerDraftHasUserContent(composer) ||
-    hasExplicitComposerModelSelection(composer)
-  ) {
-    return;
-  }
-  const projectRef = scopeProjectRef(session.environmentId, session.projectId);
-  // Null also when the profile has no account here, and then the thread stays as it is.
-  if (readProfileModelSelection(profile, projectRef, [composer?.activeProvider]) === null) return;
-  seedDraftModelSelection(draftId, projectRef, profile);
 }

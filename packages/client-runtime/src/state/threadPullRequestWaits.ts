@@ -230,7 +230,7 @@ export function pullRequestWaitUpdates(
   });
 }
 
-/** The threads whose news is over: opened since, or no longer awake in the list. */
+/** The threads whose news is over: opened or given a turn since, or no longer awake in the list. */
 export const seenPullRequestNews = (
   newsByThread: PullRequestNewsByThread,
   readShell: (environmentId: EnvironmentId) => OrchestrationV2ShellSnapshot | null,
@@ -240,14 +240,13 @@ export const seenPullRequestNews = (
     const shell = thread && readShell(thread.environmentId);
     if (!shell || shell.snapshotSequence < news.sequence) return [];
     const row = shell.threads.find(({ id }) => id === thread.threadId);
+    const newsAt = DateTime.toEpochMillis(DateTime.makeUnsafe(news.at));
     const isShown =
       row &&
       row.settledOverride !== "settled" &&
       row.snoozedUntil == null &&
-      !(
-        row.lastVisitedAt &&
-        DateTime.toEpochMillis(row.lastVisitedAt) >=
-          DateTime.toEpochMillis(DateTime.makeUnsafe(news.at))
+      ![row.lastVisitedAt, row.latestRunRequestedAt].some(
+        (at) => at && DateTime.toEpochMillis(at) >= newsAt,
       );
     return isShown ? [] : [key];
   });

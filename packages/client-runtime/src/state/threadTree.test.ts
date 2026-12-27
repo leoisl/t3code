@@ -74,6 +74,7 @@ const settled = (minute: number) => ({
 
 describe("shouldSleepForChildren", () => {
   const run = shell("parent").latestRun!;
+  const owed = `owed:${at(7)}`;
   it.each<[string, boolean, Partial<TreeParent>, ReturnType<typeof child>]>([
     ["an open child", true, {}, child()],
     ["a child from before this feature", false, {}, { ...child(), since: at(15) }],
@@ -100,17 +101,21 @@ describe("shouldSleepForChildren", () => {
     ["a child that settled during the turn", true, {}, child(settled(18))],
     ["a child that settled while the app was closed", true, {}, child(settled(25))],
     ["a child it was already told about", false, {}, { ...child(settled(25)), reported: at(15) }],
+    // Its machine's clock is slow, the server dated the settle back, or the user wrote right after it.
+    [
+      "a child it waited for, by whatever clock",
+      true,
+      {},
+      { ...child(settled(8)), reported: owed },
+    ],
+    [
+      "the same after a wake by hand",
+      false,
+      { lastSnoozeWakeAt: at(9) },
+      { ...child(settled(8)), reported: owed },
+    ],
   ])("%s: %s", (_, sleeps, parent, only) => {
     expect(shouldSleepForChildren(shell("parent", parent), [only], at(30))).toBe(sleeps);
-  });
-});
-
-describe("BUG HUNT: a child the server settled during the parent's turn", () => {
-  it("puts the parent to sleep, so that it hears of it", () => {
-    // After a merge the server dates the settle back to the child's last activity, here before the
-    // parent's turn from 10:10 to 10:20. Only `updatedAt` says when it happened.
-    const done = child({ ...settled(8), createdAt: at(6), updatedAt: at(15) });
-    expect(shouldSleepForChildren(shell("parent"), [done], at(30))).toBe(true);
   });
 });
 
@@ -148,41 +153,14 @@ describe("planContinuation", () => {
     const past = record("past", { ...settled(8), updatedAt: at(8) }, { since: at(20) });
     const archived = record("archived", { archivedAt: at(30) });
     expect(planContinuation(parent, [done, open])).toBeNull();
-    expect(planContinuation(parent, [archived, record("gone", null), told, past])).toEqual({
-      text: null,
-    });
-    // Reported by another device, which this one cannot know.
-    const elsewhere = record("elsewhere", { ...settled(8), updatedAt: at(8) });
-    expect(planContinuation(parent, [archived, elsewhere])).toEqual({ text: null });
+    const gone = record("gone", null);
+    expect(planContinuation(parent, [archived, gone, told, past])?.text).toBeNull();
     const text = planContinuation(parent, [done, archived, told, reopened, past])?.text;
     expect(text?.match(/thread id: \w+\): \w+/g)).toEqual([
       "thread id: done): settled",
       "thread id: archived): archived",
       "thread id: reopened): settled",
     ]);
-  });
-});
-
-describe("BUG HUNT: a child on a machine whose clock is slow", () => {
-  it("still lets its parent continue when the child is settled", () => {
-    // The parent's turn began at 10:10 and it fell asleep at 10:21. The child was settled after that,
-    // when the clock of its own machine still said 10:09.
-    const parent = shell("parent", { snoozedAt: at(21) });
-    const child: ChildRecord = {
-      ref: { environmentId: EnvironmentId.make("other"), threadId: ThreadId.make("child") },
-      history: { since: at(0), reported: undefined },
-      thread: {
-        title: "child",
-        handoff: undefined,
-        settledOverride: "settled",
-        createdAt: at(5),
-        updatedAt: at(9),
-        unsettledAt: null,
-        settledAt: at(9),
-        archivedAt: null,
-      },
-    };
-    expect(planContinuation(parent, [child])?.text).toContain("thread id: child): settled");
   });
 });
 

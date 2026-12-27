@@ -273,7 +273,9 @@ export function deriveAwaySections(
     if (run?.completedAt == null) continue;
     const isSettled = thread.settledOverride === "settled";
     if (isSettled && run.status === "completed" && hasUnseenCompletion(seen)) {
-      if (Date.parse(thread.settledAt ?? "") > since) settledUnread.push(thread);
+      // The server dates its own settles back to the last activity.
+      if (Math.max(Date.parse(thread.settledAt ?? ""), Date.parse(thread.updatedAt)) > since)
+        settledUnread.push(thread);
       continue;
     }
     if (!(Date.parse(run.completedAt) > since)) continue;

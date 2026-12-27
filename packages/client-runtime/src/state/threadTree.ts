@@ -63,9 +63,30 @@ export type TreeChild = Pick<
   "createdAt" | "settledAt" | "settledOverride" | "unsettledAt" | "updatedAt"
 >;
 
-/** For each done child its parent was told about, when that work on it had started. */
+/**
+ * For each child, when the work had started that its parent was told about. Or `owed:` and since
+ * when the parent, by its own clock, works or sleeps while this browser sees the child open.
+ */
 export const ReportedChildren = Schema.Record(Schema.String, Schema.String);
 export type ReportedChildren = typeof ReportedChildren.Type;
+
+const OWED = "owed:";
+/** The parent hears of such a child however the clocks of the machines date the settle. */
+export const owedSince = (reported: string | undefined): string | null =>
+  reported?.startsWith(OWED) ? reported.slice(OWED.length) : null;
+
+/** What to note for the open children of a parent. Null while it neither works nor sleeps for them. */
+export function owedToParent(
+  parent: Pick<EnvironmentThreadShell, "snoozedUntil" | "snoozedAt" | "latestRun">,
+): string | null {
+  const run = parent.latestRun;
+  const since = isChildrenSnooze(parent.snoozedUntil)
+    ? parent.snoozedAt
+    : run?.completedAt === null
+      ? run.requestedAt
+      : null;
+  return since ? `${OWED}${since}` : null;
+}
 
 /** Reopening a child starts new work on it, which its parent is told about again. */
 export const childWorkStartedAt = (child: Pick<TreeChild, "createdAt" | "unsettledAt">): string =>
@@ -93,8 +114,10 @@ export const isNewsToParent = (
   { since, reported }: ChildHistory,
 ): boolean =>
   reported !== childWorkStartedAt(child) &&
-  // What was reported before this feature or on another device is not known here.
-  ((since !== undefined && ms(child.createdAt) > ms(since)) || isDoneSinceTurn(parent, child));
+  // What was reported before this feature is not known here.
+  (owedSince(reported) !== null ||
+    (since !== undefined && ms(child.createdAt) > ms(since)) ||
+    isDoneSinceTurn(parent, child));
 
 /** Nothing runs or is queued, and nothing waits for the user. */
 export const isIdleParent = (parent: TreeParent, now: string): boolean =>
@@ -127,6 +150,14 @@ export function shouldSleepForChildren(
     ms(parent.unsettledAt),
   );
   const askedSince = ms(parent.latestUserAuthoredMessageAt) >= releasedAt;
+  // Also news when it settled during the turn, or while the app was closed.
+  const isUnheard = (child: TreeChild & ChildHistory) => {
+    const owed = owedSince(child.reported);
+    return (
+      child.reported !== childWorkStartedAt(child) &&
+      ((owed !== null && ms(owed) >= releasedAt) || ms(child.settledAt) >= ms(run.requestedAt))
+    );
+  };
   return children.some(
     (child) =>
       child.since !== undefined &&
@@ -134,11 +165,7 @@ export function shouldSleepForChildren(
       (askedSince || ms(child.createdAt) > releasedAt) &&
       // A child reopened after the turn is the user looking at it, not work the parent waits for.
       ms(child.unsettledAt) <= ms(run.completedAt) &&
-      // One that settled during the turn or while the app was closed is still news to the parent. One
-      // from before the turn may have been reported by another device.
-      (child.settledOverride !== "settled" ||
-        (ms(child.settledAt) >= ms(run.requestedAt) &&
-          child.reported !== childWorkStartedAt(child))),
+      (child.settledOverride !== "settled" || isUnheard(child)),
   );
 }
 
@@ -152,27 +179,33 @@ export type ChildRecord = {
     | null;
 };
 
+type DoneChild = ChildRecord & { readonly thread: NonNullable<ChildRecord["thread"]> };
+
 /** What waking the parent takes: null while a child is open, no text when none was settled. */
 export function planContinuation(
   parent: Pick<EnvironmentThreadShell, "environmentId" | "snoozedAt" | "latestRun">,
   children: ReadonlyArray<ChildRecord>,
-): { readonly text: string | null } | null {
+): { readonly text: string | null; readonly news: ReadonlyArray<DoneChild> } | null {
   let settled = false;
+  const news: Array<DoneChild> = [];
   const lines: Array<string> = [];
-  for (const { ref, history, thread } of children) {
+  for (const child of children) {
+    const { ref, history, thread } = child;
     if (thread === null || thread.handoff?.state === "departed") continue;
     const isSettled = thread.archivedAt === null;
     if (isSettled && thread.settledOverride !== "settled") return null;
     if (!isNewsToParent(parent, thread, history)) continue;
-    settled ||= isSettled && isDoneSinceTurn(parent, thread);
+    settled ||= isSettled;
+    news.push({ ...child, thread });
     lines.push(
       `- ${formatThreadLink(ref, thread.title)} (thread id: ${ref.threadId}${
         ref.environmentId === parent.environmentId ? "" : `, environment: ${ref.environmentId}`
       }): ${isSettled ? "settled" : "archived"}`,
     );
   }
-  if (!settled) return { text: null };
+  if (!settled) return { text: null, news };
   return {
+    news,
     text: [
       "Automatic message from T3 Code, not written by the user. All threads you started are done:",
       "",
