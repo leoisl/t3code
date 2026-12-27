@@ -373,6 +373,9 @@ it("does not press another button with a key that is still down", async () => {
   expect(press(approve.last().element(), false)).toBe(true);
   // The focus goes there by itself once the first one is gone, see workspaceFocus.ts.
   expect(press(approve.first().element(), true)).toBe(false);
+  // Pressed somewhere else in the chat.
+  press(document.body, false);
+  expect(press(approve.first().element(), true)).toBe(false);
   expect(press(approve.first().element(), false)).toBe(true);
 });
 

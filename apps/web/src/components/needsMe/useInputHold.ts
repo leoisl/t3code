@@ -46,8 +46,8 @@ export function useInputHold(
     const isStillDown =
       event.repeat &&
       (isEnter || event.key === " ") &&
-      pressed.current !== null &&
-      (pressed.current !== target || target.closest("button") !== null);
+      ((isMeant && target.closest("button") !== null) ||
+        (pressed.current !== null && pressed.current !== target));
     // By then workspaceFocus.ts can have moved the focus into another text box.
     if (isPlain && last !== null && !last.box.isConnected && now < last.at + HOLD_MS) {
       typed.current = { ...last, at: now };
