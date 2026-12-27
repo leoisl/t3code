@@ -58,6 +58,7 @@ t3 usage cost --since 2026-09-01 --until 2026-09-26
 
 **Usage → Limits** pools subscription quotas per provider across connected environments and hubs (deduplicating the same account signed in on multiple machines).
 
+- **In the model picker** (web/desktop): Two thin bars under an account show its 5-hour and weekly limits, and the composer's model button shows them for the current account. Hover an account in the picker for the numbers, when each limit resets, and when it was last checked. A bar warns when 15% or less is left, and fades once its limit has reset after that check. Opening the picker checks again, at most every five minutes. The bars follow **Settings → Appearance → Show usage consumed**. Accounts that report no limit for the whole account, such as Antigravity, have no bars.
 - **In chat**: Run `/usage-limits` in the composer to view the current model's snapshot without running the agent, or enable **Settings → Appearance → Thread details → Usage limits** (web/desktop). Drag the grip at an item's left edge to move it on the thread details card.
 - **Reset credits**: Click an account segment/row to inspect plan details and redeem banked Codex/Claude reset credits via **Use reset** (Claude resets unavailable on macOS Keychain logins).
 - **Provider notes**:

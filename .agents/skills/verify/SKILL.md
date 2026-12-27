@@ -43,4 +43,5 @@ phone apps, use `test-t3-mobile` instead.
 These look like bugs but aren't: threads from `seed.sh` count as an agent's, so "the account used last"
 needs a message sent in the app first. Rows outside the visible part have `textContent` but no
 `innerText`, and a click in the same instant as scrolling to one is lost. A row that just moved by
-itself ignores clicks for half a second. A thread that waits on a question can't be settled.
+itself ignores clicks for half a second. The stand-in accounts have no usage limits: to see the bars in
+the model picker, add `usageLimits` to the providers in the socket messages with `routeWebSocket`. A thread that waits on a question can't be settled.
