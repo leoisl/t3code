@@ -30,9 +30,13 @@ import { T, useGT, useMessages, Var } from "gt-react";
 import { useLayoutEffect, useRef, useState } from "react";
 
 import { cn } from "~/lib/utils";
+import { useComposerDraftStore } from "../../composerDraftStore";
 import { useStableCallback } from "../../hooks/useStableCallback";
 import { openBeside } from "../../lib/openBeside";
-import { derivePendingUserInputProgress } from "../../pendingUserInput";
+import {
+  carryDisplacedCustomAnswerIntoPrompt,
+  derivePendingUserInputProgress,
+} from "../../pendingUserInput";
 import {
   usePendingUserInputAnswers,
   usePendingUserInputQuestionIndex,
@@ -46,6 +50,7 @@ import { ChildrenWaitLabel } from "../sidebar/SidebarThreadTree";
 import { resolveThreadStatusPresentation, TopStatusIcon } from "../sidebar/SidebarThreadRow";
 import { Button, InlineButton } from "../ui/button";
 import { Input } from "../ui/input";
+import { toastManager } from "../ui/toast";
 import { HiddenThreadContext } from "./backgroundThread";
 import { ChildApproval } from "./ChildThreadApprovals";
 import { ComposerPendingUserInputPanel } from "./ComposerPendingUserInputPanel";
@@ -173,6 +178,22 @@ function ChildQuestion(props: {
     usePendingUserInputAnswers.setState((state) => ({
       [draftKey]: { ...state[draftKey], [questionId]: change(state[draftKey]?.[questionId]) },
     }));
+  /** As in the child's own chat, where an option sends a typed answer back to the message box. */
+  const setTypedAnswerAside = (questionId: string) => {
+    const { getComposerDraft, setPrompt } = useComposerDraftStore.getState();
+    const prompt = getComposerDraft(refOf(thread))?.prompt ?? "";
+    const withAnswer = carryDisplacedCustomAnswerIntoPrompt(
+      prompt,
+      readDrafts()[questionId]?.customAnswer,
+    );
+    if (withAnswer === prompt) return;
+    setPrompt(refOf(thread), withAnswer);
+    toastManager.add({
+      type: "info",
+      title: gt`Your typed text was set aside`,
+      description: gt`It will be back in the composer once the question is answered.`,
+    });
+  };
   // An option submits a moment after the click, so the answer is read then.
   const readDrafts = () =>
     seedUserInputDraftAnswers(
@@ -227,6 +248,7 @@ function ChildQuestion(props: {
           onToggleOption={(questionId, value) => {
             const target = request.questions.find(({ id }) => id === questionId);
             if (!target || isHeld()) return false;
+            setTypedAnswerAside(questionId);
             setDraft(questionId, (draft) =>
               togglePendingUserInputOptionSelection(target, draft, value),
             );
