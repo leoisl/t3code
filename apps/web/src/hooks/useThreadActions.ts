@@ -16,7 +16,10 @@ import {
   isIndefiniteSnooze,
   threadWokeAt,
 } from "@t3tools/client-runtime/state/thread-settled";
-import { threadRuntimeCanArchive } from "@t3tools/client-runtime/state/models";
+import {
+  type EnvironmentThreadShell,
+  threadRuntimeCanArchive,
+} from "@t3tools/client-runtime/state/models";
 import {
   AuthOrchestrationOperateScope,
   AuthSourceControlWriteScope,
@@ -27,6 +30,7 @@ import { EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
 import type { ScopedThreadRef } from "@t3tools/contracts/environment";
 import { INDEFINITE_SNOOZE_UNTIL } from "@t3tools/contracts/settings";
 import { resolveWorktreeCleanup } from "@t3tools/shared/projectSettings";
+import { visibleThreadPullRequests } from "@t3tools/client-runtime/thread-pull-requests";
 import * as Cause from "effect/Cause";
 import * as Schema from "effect/Schema";
 import * as AsyncResult from "effect/reactivity/AsyncResult";
@@ -87,6 +91,7 @@ import {
   saveThreadWait,
   type ThreadWait,
 } from "../state/pullRequestWaits";
+import { pullRequestEnvironment } from "../state/pullRequests";
 import { readSettleWaits, readSettleWaitsFor } from "../state/settleWaits";
 import { liveShellEnvironmentIdsAtom } from "../state/shell";
 import { useAtomCommand } from "../state/use-atom-command";
@@ -423,6 +428,9 @@ export function useThreadActions() {
     { reportFailure: false },
     threadTriagePermitted,
   );
+  const invalidatePullRequest = useAtomCommand(pullRequestEnvironment.invalidate, {
+    reportFailure: false,
+  });
   const markThreadUnread = useMarkThreadUnread();
   const createProjectFromThread = useAtomCommand(projectEnvironment.createFromThread, {
     reportFailure: false,
@@ -1218,6 +1226,23 @@ export function useThreadActions() {
     saveThreadWait(target, wait && { ...wait, sequence: accepted.sequence });
   };
 
+  /**
+   * Once for each wait. The server reads a quiet pull request only every five minutes, and a push
+   * makes no difference until it has seen it. Checks that ran again meanwhile would look unchanged.
+   */
+  const readPullRequestsAgain = (
+    thread: Pick<EnvironmentThreadShell, "environmentId" | "projectId" | "pullRequests">,
+  ) => {
+    for (const link of visibleThreadPullRequests(thread.pullRequests)) {
+      const { host, repository, number, snapshot } = link;
+      if (snapshot?.state !== "open") continue;
+      void invalidatePullRequest({
+        environmentId: thread.environmentId,
+        input: { reference: { projectId: thread.projectId, host, repository, number } },
+      });
+    }
+  };
+
   const snoozeThread = async (
     target: ScopedThreadRef,
     snoozedUntil: string,
@@ -1258,6 +1283,7 @@ export function useThreadActions() {
       return result;
     }
     replaceThreadWait(target, snoozedUntil, wait, result.value);
+    if (resolved && opts.wait === "pull-request") readPullRequestsAgain(resolved.thread);
     showThreadUndoNotice({
       // A batch can mix snoozed and awake threads; one label keeps it one notice with one Undo.
       action: !opts.bulk && ThreadUndo.isReschedule(undoPlan) ? "Rescheduled" : "Snoozed",
