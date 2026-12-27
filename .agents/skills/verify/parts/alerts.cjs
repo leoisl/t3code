@@ -93,7 +93,11 @@ exports.run = async (app, muted) => {
   ];
   for (const [title, id] of asking) {
     await app.select(title);
-    await page.locator('button[data-decision="accept"]').click();
+    const accept = page.locator('button[data-decision="accept"]');
+    await accept.waitFor();
+    // A request ignores clicks in its first half second.
+    await app.sleep(700);
+    await accept.click();
     await becomes(() => app.answers(id).at(-1) === "npm test: yes", 5000);
   }
   report(

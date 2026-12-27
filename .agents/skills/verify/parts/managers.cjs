@@ -1,10 +1,12 @@
 // Managers hear about stuck children, ask when they can't help, and show what their children ask.
+const SEND = /^(Submit|Send) answer$/;
+const NEXT_OR_SEND = /^(Next question|(Submit|Send) answer)$/;
 exports.stuckWait = 3500;
 
 exports.run = async (app) => {
   const { answers, becomes, page, report, start, stays, told } = app;
   const name = (title) => title + app.run;
-  const [helpless, offered, careful, stubborn] = await Promise.all([
+  const [helpless, offered, careful, twins, quiz, stubborn] = await Promise.all([
     start(
       "Helpless",
       "tree_work",
@@ -12,6 +14,8 @@ exports.run = async (app) => {
     ),
     start("Offered", "tree_work", `launch ${name("Offer")} [question]`),
     start("Careful", "tree_work", `launch ${name("Loose")} [ask loose]`),
+    start("Twins", "tree_work", `launch ${name("Una")} [approve], ${name("Duo")} [approve]`),
+    start("Quiz", "tree_work", `launch ${name("Quin")} [ask one]`),
     // Its help is another failure, again and again.
     start("Stubborn", "tree_work", `launch ${name("Never")} [fail]\nthen fail`),
   ]);
@@ -63,8 +67,8 @@ exports.run = async (app) => {
   await question.getByText("Small", { exact: true }).click();
   await question.getByRole("button", { name: "Next question" }).click();
   await step(question, "What should it be called?");
-  await question.getByLabel("Your answer").fill("Dawn");
-  await question.getByRole("button", { name: "Submit answer" }).dblclick();
+  await question.getByLabel(/^Your (own )?answer$/).fill("Dawn");
+  await question.getByRole("button", { name: SEND }).dblclick();
   const fix = app.children(helpless).Fix;
   const given = () => answers(fix).filter((text) => text.startsWith("Answers:"));
   await becomes(() => given().length > 0, 8000);
@@ -82,17 +86,57 @@ exports.run = async (app) => {
   await looseCard.getByText("Red", { exact: true }).click();
   // By now it shows the second question, and the button there sends. `click` would wait until it is ready.
   await app.sleep(300);
-  await looseCard.locator("button[type=submit]").evaluate((button) => button.click());
+  await looseCard.getByRole("button", { name: NEXT_OR_SEND }).evaluate((button) => button.click());
   const isUnsent = await stays(() => answers(loose).length === 0, 1000);
   if (isUnsent) {
     await looseCard.getByText("Small", { exact: true }).click();
-    await looseCard.getByRole("button", { name: "Submit answer" }).dblclick();
+    await looseCard.getByRole("button", { name: SEND }).dblclick();
   }
   await becomes(() => answers(loose).length > 0, 5000);
   report(
     "a click meant for a child's first question does not send the second one",
     isUnsent && answers(loose).length === 1 && /Red.*Small/.test(answers(loose)[0]),
     `unsent ${isUnsent}, ${answers(loose).join()}`,
+  );
+
+  // The lower of two approvals. When it goes, the other one moves to where the second click lands.
+  await app.select("Twins");
+  const accept = page.locator('button[data-decision="accept"]');
+  await app.until("two approvals", async () => (await accept.count()) === 2);
+  await app.sleep(700);
+  const { x, y, width, height } = await accept.last().boundingBox();
+  const spot = [x + width / 2, y + height / 2];
+  await page.mouse.click(...spot);
+  await app.until("one approval less", async () => (await accept.count()) === 1, 5000);
+  await page.mouse.click(...spot);
+  await page.mouse.click(...spot);
+  const both = Object.values(app.children(twins));
+  const approved = () => both.map(app.responses).sort().join();
+  report(
+    "a double click approves for one child only",
+    await stays(() => approved() === "0,1", 1000),
+    approved(),
+  );
+  if (approved() === "0,1") await accept.click();
+  await becomes(() => approved() === "1,1", 4000);
+
+  await app.select("Quiz");
+  const { Quin } = app.children(quiz);
+  const lastQuestion = page.getByRole("region", { name: `Question from ${name("Quin")}` });
+  await lastQuestion.getByLabel(/^Your (own )?answer$/).click();
+  await page.keyboard.type("half an ans");
+  await app.send(Quin, "from elsewhere");
+  const isGone = await becomes(async () => (await lastQuestion.count()) === 0, 5000);
+  // The user thinks for a moment, without looking up. For two seconds, keys still count as part of the answer.
+  await app.sleep(1500);
+  await page.keyboard.type("wer");
+  await page.keyboard.press("Enter");
+  const box = page.getByTestId("composer-editor").last();
+  await app.sleep(700);
+  report(
+    "the rest of an answer goes nowhere when its question was settled elsewhere",
+    isGone && (await box.innerText()).trim() === "" && app.written(quiz).length === 1,
+    `gone ${isGone}, box: ${await box.innerText()}, sent: ${app.written(quiz).slice(1).join()}`,
   );
 
   report(

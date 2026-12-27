@@ -39,7 +39,7 @@ exports.run = async (app) => {
 
   await app.select("Parent");
   await app.palette("mute alerts", /^Mute alerts$/);
-  const bells = app.list().getByRole("img", { name: "Alerts muted" });
+  const bells = family.getByRole("img", { name: "Alerts muted" });
   const muted = await becomes(async () => (await bells.count()) === 3, 4000);
   await app.palette("unmute alerts", /^Unmute alerts$/);
   const unmuted = await becomes(async () => (await bells.count()) === 0, 4000);

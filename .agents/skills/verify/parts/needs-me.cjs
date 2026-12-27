@@ -10,10 +10,11 @@ exports.before = ({ start }) =>
     start("Moves on", "tree_personal", OFFER),
     start("Loose", "tree_personal", "ask loose"),
     start("None of these", "tree_personal", "ask loose"),
+    start("Asks, then runs", "tree_personal", "ask one then approve"),
     start("Finished at work", "tree_work", "say All done.\n."),
   ]);
 
-exports.run = async (app, [approval, card, asking, finished, moving, loose, none]) => {
+exports.run = async (app, [approval, card, asking, finished, moving, loose, none, then]) => {
   const { answers, becomes, page, report, stays } = app;
   await app.profile("Personal");
   const asks = async (title) => /Asks you/.test(await app.label(title));
@@ -37,7 +38,7 @@ exports.run = async (app, [approval, card, asking, finished, moving, loose, none
   const work = await waiting();
   report(
     "each profile has its own cards",
-    personal >= 7 && work >= 1 && personal + work === all,
+    personal >= 8 && work >= 1 && personal + work === all,
     `${personal} + ${work} of ${all}`,
   );
   await app.profile("Personal");
@@ -163,6 +164,24 @@ exports.run = async (app, [approval, card, asking, finished, moving, loose, none
       (await becomes(async () => (await shown()) === `Finished${app.run}`, 5000)),
     await shown(),
   );
+
+  await app.goToCard("Asks, then runs");
+  await page.keyboard.press("r");
+  // Its next request is a command, and "a" would approve it. The user types on without a pause.
+  await Promise.all([
+    page.keyboard.type("banananananananananananana", { delay: 120 }),
+    app.send(then, "from elsewhere"),
+  ]);
+  report(
+    "the rest of an answer approves nothing when its question was settled elsewhere",
+    await stays(() => app.responses(then) === 1, 1000),
+    `${app.responses(then)} answers`,
+  );
+  // Approved, because a thread that asks can't be settled.
+  await app.reload();
+  await app.goToCard("Asks, then runs");
+  await page.keyboard.press("a");
+  await becomes(() => app.responses(then) === 2, 4000);
 
   await app.goToCard("Moves on");
   await page.keyboard.press("r");

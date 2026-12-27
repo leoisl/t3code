@@ -1,6 +1,6 @@
 // A free ACP agent. Prompts: "start A, B" (create_threads), "start 30 idle", "launch A, B" (t3_thread_launch), "wait 5",
 // "say <text>" up to a line with only a dot, "question" (plain text), "ask" (a card with three), "ask loose" (a card
-// with two that need no answer, like Claude's), "run A, B" and "approve" (approvals, in Supervised), "fail". It
+// with two that need no answer, like Claude's), "ask one" (your own words; also "ask one then approve"), "run A, B" and "approve" (approvals, in Supervised), "fail". It
 // answers anything else at once, as its children do.
 const readline = require("node:readline");
 
@@ -58,7 +58,7 @@ async function callTool(session, name, args) {
   return (result?.content ?? []).map((part) => part.text).join("\n");
 }
 
-async function askQuestions(sessionId, isLoose) {
+async function askQuestions(sessionId, kind) {
   const requestedSchema = {
     type: "object",
     properties: {
@@ -74,7 +74,11 @@ async function askQuestions(sessionId, isLoose) {
     },
     required: ["color", "sizes", "name"],
   };
-  if (isLoose) {
+  if (kind === " one") {
+    requestedSchema.properties = { name: requestedSchema.properties.name };
+    requestedSchema.required = ["name"];
+  }
+  if (kind === " loose") {
     delete requestedSchema.required;
     delete requestedSchema.properties.sizes.minItems;
     delete requestedSchema.properties.name;
@@ -103,7 +107,7 @@ async function runCommands(sessionId, commands) {
 }
 
 // After a title that it launches: [personal] (account tree_personal), [notify] (reports the end of its first turn),
-// @<project id>, and [wait 5], [question], [ask], [ask loose], [approve] or [fail] for what the thread does. With "then <prompt>" on
+// @<project id>, and [wait 5], [question], [ask], [ask loose], [ask one], [approve] or [fail] for what the thread does. With "then <prompt>" on
 // the next line it sends that prompt to each thread that T3 Code says is stuck, and with "then ask me" it asks you.
 async function answer(session, prompt, sessionId) {
   session.help = /^then (.+)$/m.exec(prompt)?.[1] ?? session.help;
@@ -122,8 +126,11 @@ async function answer(session, prompt, sessionId) {
   if (/^question$/m.test(prompt))
     return "I found two ways. Should I use the old one or the new one?";
   if (/^approve$/m.test(prompt)) return runCommands(sessionId, ["npm test"]);
-  const asks = /^ask( loose)?$/m.exec(prompt);
-  if (asks) return `Answers: ${JSON.stringify(await askQuestions(sessionId, asks[1]))}`;
+  const asks = /^ask( loose| one)?( then approve)?$/m.exec(prompt);
+  if (asks) {
+    const answers = `Answers: ${JSON.stringify(await askQuestions(sessionId, asks[1]))}`;
+    return asks[2] ? `${answers}\n${await runCommands(sessionId, ["npm test"])}` : answers;
+  }
   if (/^fail$/m.test(prompt)) throw new Error(ON_PURPOSE);
   const commands = /^run (.+)$/m.exec(prompt);
   if (commands)
@@ -154,7 +161,8 @@ async function answer(session, prompt, sessionId) {
     const projectId = / @(\S+)/.exec(title)?.[1];
     const input = {
       title: title.replace(/ (\[|@).*/, ""),
-      message: /\[(wait [\d.]+|question|ask|ask loose|approve|fail)\]/.exec(title)?.[1] ?? "go",
+      message:
+        /\[(wait [\d.]+|question|ask|ask loose|ask one|approve|fail)\]/.exec(title)?.[1] ?? "go",
     };
     if (projectId) input.projectId = projectId;
     if (title.includes("[personal]"))

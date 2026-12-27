@@ -152,13 +152,18 @@ function createApp(folder, isDesktop) {
       id,
       role,
     );
+  const isAutomatic = ({ id, text }) =>
+    id.startsWith(AUTOMATIC) || text.startsWith("Automatic message");
   /** What T3 Code told a parent by itself. */
   app.told = (id) =>
-    texts(id, "user").flatMap((message) =>
-      message.id.startsWith(AUTOMATIC) || message.text.startsWith("Automatic message")
-        ? [message.text]
-        : [],
-    );
+    texts(id, "user")
+      .filter(isAutomatic)
+      .map(({ text }) => text);
+  /** What a thread was told otherwise, with the message that started it. */
+  app.written = (id) =>
+    texts(id, "user")
+      .filter((message) => !isAutomatic(message))
+      .map(({ text }) => text);
   /** How many answers and approvals the server passed on to a thread's agent. */
   app.responses = (id) =>
     rows(
