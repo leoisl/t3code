@@ -140,12 +140,14 @@ import {
   useLinkedThreadPullRequestWithSupport,
   ThreadSearchPullRequestNumber,
 } from "../ThreadStatusIndicators";
+import { pickSnoozePreset, resolveSnoozePresets, snoozeWakeLabel } from "../Sidebar.snooze";
+import type { SnoozeChoice } from "../customSnoozeDialogStore";
 import {
-  pickSnoozePreset,
-  resolveSnoozePresets,
-  snoozeWakeLabel,
-  type SnoozePreset,
-} from "../Sidebar.snooze";
+  pullRequestSnoozePresets,
+  PullRequestWaitLabel,
+  usePullRequestNews,
+  usePullRequestWait,
+} from "../pullRequestSnooze";
 import { useQuietThreadShell } from "../../state/entities";
 import { ProjectFavicon, type ProjectFaviconProject } from "../ProjectFavicon";
 import { ThreadSearchMatchExcerpt } from "../ThreadSearchMatch";
@@ -223,8 +225,12 @@ export function SnoozeWakeLabel(props: { snoozedUntil: string; thread: SidebarTh
   const m = useMessages();
   const { environmentId, id } = props.thread;
   const wait = useAtomValue(settleWaitsAtom)[scopedThreadKey(scopeThreadRef(environmentId, id))];
+  const pullRequestWait = usePullRequestWait(scopeThreadRef(environmentId, id));
   const liveTitle = useQuietThreadShellSelector(wait?.blocker ?? null, (shell) => shell?.title);
   if (isChildrenSnooze(props.snoozedUntil)) return <ChildrenWaitLabel thread={props.thread} />;
+  if (pullRequestWait && isIndefiniteSnooze(props.snoozedUntil)) {
+    return <PullRequestWaitLabel wait={pullRequestWait} />;
+  }
   if (!wait || !isIndefiniteSnooze(props.snoozedUntil)) {
     return snoozeWakeLabel(props.snoozedUntil, { now: `${nowMinute}:00.000Z` }, m);
   }
@@ -387,7 +393,8 @@ function SidebarThreadTooltip({
     .map((instanceId) => providerEntryByInstanceId.get(instanceId)?.displayName ?? instanceId);
   const supportsMultiplePullRequests = useSupportsMultiplePullRequests(thread.environmentId);
   const threadKey = scopedThreadKey(scopeThreadRef(thread.environmentId, thread.id));
-  const waits = useAtomValue(settleWaitsAtom)[threadKey] !== undefined;
+  const pullRequestWait = usePullRequestWait(scopeThreadRef(thread.environmentId, thread.id));
+  const waits = useAtomValue(settleWaitsAtom)[threadKey] !== undefined || pullRequestWait;
   const gt = useGT();
   const m = useMessages();
   return (
@@ -536,7 +543,8 @@ function SidebarThreadTooltip({
 function SnoozeMenuButton(props: {
   open: boolean;
   onOpenChange: (open: boolean) => void;
-  onSnooze: (preset: Pick<SnoozePreset, "snoozedUntil">) => void;
+  onSnooze: (preset: SnoozeChoice) => void;
+  thread: SidebarThreadSummary;
   timestampFormat: TimestampFormat;
   environmentId: EnvironmentId;
   /** Set while the thread shows Woke: the button turns into the Woke alarm and the menu leads with Dismiss. */
@@ -546,8 +554,11 @@ function SnoozeMenuButton(props: {
   const gt = useGT();
   const messages = useMessages();
   const presets = open
-    ? // oxlint-disable-next-line react/purity -- Presets are resolved only while the menu is open, so each opening reads a fresh time.
-      resolveSnoozePresets(new Date(), timestampFormat, environmentId, messages)
+    ? [
+        // oxlint-disable-next-line react/purity -- Presets are resolved only while the menu is open, so each opening reads a fresh time.
+        ...resolveSnoozePresets(new Date(), timestampFormat, environmentId, messages),
+        ...pullRequestSnoozePresets([props.thread], messages),
+      ]
     : [];
   return (
     <Menu open={open} onOpenChange={onOpenChange}>
@@ -1007,7 +1018,7 @@ type SidebarThreadRowProps = {
     event: PointerEvent,
   ) => void;
   onUnsettle: (threadRef: ScopedThreadRef) => void;
-  onSnooze: (threadRef: ScopedThreadRef, preset: Pick<SnoozePreset, "snoozedUntil">) => void;
+  onSnooze: (threadRef: ScopedThreadRef, preset: SnoozeChoice) => void;
   onUnsnooze: (threadRef: ScopedThreadRef) => void;
   onUnpin: (threadRef: ScopedThreadRef) => void;
   onAcknowledgeWoke: (threadRef: ScopedThreadRef, visitedAt: string) => void;
@@ -1184,12 +1195,18 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
     ? resolveThreadCurrentPullRequestLink(thread.pullRequests)
     : null;
 
-  const { isUnread, status, isWoke, topStatus } = resolveSidebarThreadStatus(
+  const news = usePullRequestNews(threadRef);
+  const latestWakeAt = news?.at ?? props.wokeAt;
+  const { isUnread, status, isWoke, ...resolved } = resolveSidebarThreadStatus(
     thread,
     lastVisitedAt,
-    props.wokeAt,
+    latestWakeAt,
     gt,
   );
+  const topStatus =
+    news && resolved.topStatus?.icon === "woke"
+      ? { ...resolved.topStatus, label: news.label }
+      : resolved.topStatus;
   const waitsForChildren = isChildrenSnooze(props.snoozedUntil);
   const childrenWait = useChildrenWait(waitsForChildren ? thread : null);
   const shouldRecede = shouldRecedeThreadListRow({
@@ -1248,7 +1265,7 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
   const handleClick = (event: ReactMouseEvent) => {
     onThreadClick(event, threadRef);
   };
-  const wokeAt = isWoke ? props.wokeAt : null;
+  const wokeAt = isWoke ? latestWakeAt : null;
   const handleDismissWoke = wokeAt === null ? null : () => onAcknowledgeWoke(threadRef, wokeAt);
   const handleContextMenu = (event: ReactMouseEvent) => {
     event.preventDefault();
@@ -1321,7 +1338,7 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
     event.stopPropagation();
     onUnpin(threadRef);
   };
-  const handleSnoozePreset = (preset: Pick<SnoozePreset, "snoozedUntil">) => {
+  const handleSnoozePreset = (preset: SnoozeChoice) => {
     onSnooze(threadRef, preset);
   };
   const [snoozeMenuOpenRaw, setSnoozeMenuOpen] = useState(false);
@@ -2187,7 +2204,7 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
                     </span>
                   ) : (inFolder || isWokeStatus) && topStatus ? (
                     // Folder rows have no status line, so the status takes the time slot.
-                    // Outline rows keep the room for the title and show the icon alone.
+                    // Outline rows keep the room for the title and show the icon alone, except for news.
                     <span
                       className={cn(
                         "inline-flex items-center gap-1 text-xs font-medium",
@@ -2195,7 +2212,7 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
                       )}
                     >
                       <TopStatusIcon icon={topStatus.icon} />
-                      {outline ? null : topStatus.label}
+                      {outline && topStatus.label !== news?.label ? null : topStatus.label}
                     </span>
                   ) : isDoneChild ? (
                     <span className="inline-flex items-center gap-1 text-xs text-success-foreground">
@@ -2264,6 +2281,7 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
                       <SnoozeMenuButton
                         open={snoozeMenuOpen}
                         onOpenChange={setSnoozeMenuOpen}
+                        thread={thread}
                         onSnooze={handleSnoozePreset}
                         timestampFormat={props.timestampFormat}
                         environmentId={thread.environmentId}
@@ -2443,6 +2461,7 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
                       <SnoozeMenuButton
                         open={snoozeMenuOpen}
                         onOpenChange={setSnoozeMenuOpen}
+                        thread={thread}
                         onSnooze={handleSnoozePreset}
                         timestampFormat={props.timestampFormat}
                         environmentId={thread.environmentId}

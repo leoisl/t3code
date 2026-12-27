@@ -280,7 +280,8 @@ function snoozeChildren(
   resolve: MessageResolver,
 ): ReadonlyArray<ContextMenuItem<ThreadActionMenuId>> {
   const times = presets.filter((preset) => !preset.wait);
-  const threads = presets.filter((preset) => preset.wait);
+  const threads = presets.filter((preset) => preset.wait && preset.wait !== "pull-request");
+  const pullRequest = presets.filter((preset) => preset.wait === "pull-request");
   return [
     ...times.map((preset) => ({
       id: `snooze:${preset.id}` as const,
@@ -292,6 +293,7 @@ function snoozeChildren(
       label: resolve(msg("Custom…")),
       separatorBefore: times.length > 0,
     },
+    ...pullRequest.map(({ id, label }) => ({ id: `snooze:${id}` as const, label })),
     ...(threads.length > 0
       ? [
           {

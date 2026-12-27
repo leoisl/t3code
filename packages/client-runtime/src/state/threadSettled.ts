@@ -223,9 +223,10 @@ export interface SnoozePreset {
   readonly label: string;
   readonly whenLabel: string;
   readonly snoozedUntil: string;
-  /** The snooze also ends once this thread settles. */
+  /** The snooze also ends once this thread settles, or one of its open pull requests changes. */
   readonly wait?:
     | { readonly blocker: ScopedThreadRef; readonly blockerTitleSnapshot: string }
+    | "pull-request"
     | undefined;
 }
 

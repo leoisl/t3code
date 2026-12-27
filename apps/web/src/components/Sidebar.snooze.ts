@@ -18,6 +18,7 @@ import { serverEnvironment } from "../state/server";
 import { readSettleWaits } from "../state/settleWaits";
 import { liveShellEnvironmentIdsAtom } from "../state/shell";
 import { formatShortTimestamp } from "../timestampFormat";
+import { pullRequestSnoozePresets } from "./pullRequestSnooze";
 import { toastManager } from "./ui/toast";
 
 export { snoozeWakeLabel, type SnoozePreset };
@@ -28,7 +29,7 @@ export function resolveSnoozePresets(
   timestampFormat: TimestampFormat,
   environmentId: EnvironmentId,
   resolve: MessageResolver = mSource,
-  /** Adds the threads it can sleep until. */
+  /** Adds its pull request, and the threads it can sleep until. */
   thread?: EnvironmentThreadShell,
 ): ReadonlyArray<SnoozePreset> {
   const options = snoozeOptions(timestampFormat, environmentId);
@@ -37,6 +38,7 @@ export function resolveSnoozePresets(
   const live = appAtomRegistry.get(liveShellEnvironmentIdsAtom);
   return [
     ...times,
+    ...pullRequestSnoozePresets([thread], resolve),
     ...settleWaitPresets(thread, readVisibleThreadShells(), readSettleWaits(), live),
   ];
 }

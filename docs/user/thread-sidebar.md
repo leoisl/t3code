@@ -133,6 +133,17 @@ Customize presets in **Settings → Threads → Snooze options** (durations like
 
 On web and desktop, pick **Snooze → Until thread settles…** to keep a thread snoozed until another thread is settled, archived, deleted, or moved to another machine. The menu lists up to 12 open threads: those in the same group first, then those in the same project. The choice is saved in the app or browser where you made it, so the thread wakes while that one is open, or the next time you open it.
 
+On web and desktop, a thread with an open linked pull request also has **Snooze → Until the pull request changes**. The thread wakes, without starting a turn, when one of its open pull requests:
+
+- is approved or gets changes requested,
+- finishes its checks (one failed check is enough, the others may still run),
+- starts to conflict with its base branch,
+- is merged or closed. If [automatic settlement](#settlement-rules-and-hooks) applies, the thread moves to **Settled** instead. To leave time for that, it wakes a minute and a half after its last open pull request is merged or closed.
+
+Only changes after you snoozed it count: checks that had already failed don't wake it, but checks that run again do. New comments, reviews without a verdict, and pushes don't wake it. It also wakes when you remove its last pull request link. The row then says why, for example **#123: checks failed**, until you open the thread.
+
+The server looks at the pull request about once a minute, or every 5 minutes when nobody has updated it for half an hour. Like the wait for a thread, this one is saved in the app or browser where you chose it. While that is closed, the thread sleeps on, and it catches up the next time you open it.
+
 ## Link a pull request
 
 The server automatically links open PRs matching an unsettled thread's branch. On web/desktop, right-click any PR link in a thread and choose **Link to thread** or **Unlink from thread** to override it.
