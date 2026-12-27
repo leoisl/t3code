@@ -1,12 +1,9 @@
 import * as Schema from "effect/Schema";
 import * as Atom from "effect/reactivity/Atom";
 
-import {
-  readLocalStorageValue,
-  subscribeLocalStorageKey,
-  writeLocalStorageValue,
-} from "../hooks/useLocalStorage";
+import { writeLocalStorageValue } from "../hooks/useLocalStorage";
 import { useThreadPopoutStore } from "../threadPopoutStore";
+import { storedValue } from "./storedValue";
 
 const BREAK_MS = 30 * 60_000;
 // Every write reaches all windows, so moving the mouse saves at most twice a minute.
@@ -21,7 +18,7 @@ const Activity = Schema.Struct({
 type Activity = typeof Activity.Type;
 const NO_ACTIVITY: Activity = { activeAt: 0, leftAt: null };
 
-const read = () => readLocalStorageValue(STORAGE_KEY, NO_ACTIVITY, Activity);
+const activityAtom = storedValue(STORAGE_KEY, NO_ACTIVITY, Activity).atom;
 
 /** The user is active at `now`. A longer gap since the last time was a break. */
 const withActivity = (activity: Activity, now: number): Activity => ({
@@ -33,10 +30,7 @@ const withActivity = (activity: Activity, now: number): Activity => ({
 });
 
 /** When the user left for their latest break, in any window. */
-export const leftAtAtom = Atom.make((get) => {
-  get.addFinalizer(subscribeLocalStorageKey(STORAGE_KEY, () => get.setSelf(read().leftAt)));
-  return read().leftAt;
-});
+export const leftAtAtom = Atom.make((get) => get(activityAtom).leftAt);
 
 /** Remembers when the user last did something in the app. */
 export function startAwayTime(): void {

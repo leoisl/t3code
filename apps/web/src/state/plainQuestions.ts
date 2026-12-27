@@ -10,16 +10,11 @@ import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import type { ScopedThreadRef } from "@t3tools/contracts/environment";
 import { isListedThreadLineage } from "@t3tools/contracts/orchestrationV2";
 import * as Schema from "effect/Schema";
-import * as Atom from "effect/reactivity/Atom";
 
 import { connectionAtomRuntime } from "../connection/runtime";
-import {
-  readLocalStorageValue,
-  subscribeLocalStorageKey,
-  writeLocalStorageValue,
-} from "../hooks/useLocalStorage";
 import { appAtomRegistry } from "../rpc/atomRegistry";
 import { liveShellEnvironmentIdsAtom } from "./shell";
+import { storedValue, withNewest } from "./storedValue";
 import { environmentThreadShells } from "./threads";
 
 // By scoped thread key: the last run whose answer was read, and whether that ends with a question.
@@ -29,9 +24,7 @@ const ReadAnswers = Schema.Record(
 );
 type ReadAnswers = typeof ReadAnswers.Type;
 
-const STORAGE_KEY = "t3code:plain-questions:v1";
 const NONE_READ: ReadAnswers = {};
-const MAX_ENTRIES = 2_000;
 const MAX_READS = 3;
 const MAX_FAILURES = 3;
 const EVALUATE_DELAY_MS = 500;
@@ -39,12 +32,8 @@ const RETRY_MS = 30_000;
 
 export const lastAnswers = createLastAnswerAtoms(connectionAtomRuntime);
 
-const readStored = () => readLocalStorageValue(STORAGE_KEY, NONE_READ, ReadAnswers);
-
-export const readAnswersAtom = Atom.make((get) => {
-  get.addFinalizer(subscribeLocalStorageKey(STORAGE_KEY, () => get.setSelf(readStored())));
-  return readStored();
-});
+const storedAnswers = storedValue("t3code:plain-questions:v1", NONE_READ, ReadAnswers);
+export const readAnswersAtom = storedAnswers.atom;
 
 type AskingThread = Pick<EnvironmentThreadShell, "latestRun" | "settledOverride">;
 
@@ -72,18 +61,7 @@ function createAnswerReader() {
     if (Object.keys(read).length === 0) return;
     const added = read;
     read = {};
-    writeLocalStorageValue(
-      STORAGE_KEY,
-      (stored: ReadAnswers) => {
-        // Writing a key again keeps its place, so the oldest thread would go first and not the
-        // one that was read longest ago.
-        const others = Object.entries(stored).filter(([key]) => !(key in added));
-        return Object.fromEntries([...others, ...Object.entries(added)].slice(-MAX_ENTRIES));
-      },
-      NONE_READ,
-      ReadAnswers,
-      { keepRejected: true },
-    );
+    storedAnswers.update((stored) => withNewest(stored, added));
   };
   const isLive = (environmentId: EnvironmentId) =>
     appAtomRegistry.get(liveShellEnvironmentIdsAtom).has(environmentId);

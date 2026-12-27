@@ -23,24 +23,22 @@ import * as Atom from "effect/reactivity/Atom";
 import type * as AtomRegistry from "effect/reactivity/AtomRegistry";
 import { msg, part, plural } from "gt-react";
 
-import { writeLocalStorageValue } from "../hooks/useLocalStorage";
 import type { MessageResolver } from "../i18n/messages";
 import { deriveProviderEntriesByEnvironment } from "../providerInstances";
 import { resolveThreadSidebarProfile, useSidebarProfileStore } from "../sidebarProfile";
 import { BETWEEN_TURNS_MS, childHandoffAtom } from "./childHandoff";
 import { environmentPresentations, environmentSummaries } from "./presentation";
 import { environmentShell } from "./shell";
-import { mutedThreadsAtom, storedAtom, threadMutedAtom } from "./threadMute";
+import { storedValue, withNewest } from "./storedValue";
+import { mutedThreadsAtom, threadMutedAtom } from "./threadMute";
 import { type ThreadFamily, threadParentsAtom } from "./threadTree";
 import { familiesAtom, parentCharge } from "./threadTreeService";
 
 export const ALERTS_FOLLOW_PROFILE_KEY = "t3code:alerts-follow-profile:v1";
 export const QUIET_CHILDREN_KEY = "t3code:quiet-child-threads:v1";
-const FINISHED_KEY = "t3code:finished-children-alerted:v1";
-const MAX_ENTRIES = 2_000;
 
-const followsProfileAtom = storedAtom(ALERTS_FOLLOW_PROFILE_KEY, true, Schema.Boolean);
-const quietChildrenAtom = storedAtom(QUIET_CHILDREN_KEY, true, Schema.Boolean);
+const followsProfileAtom = storedValue(ALERTS_FOLLOW_PROFILE_KEY, true, Schema.Boolean).atom;
+const quietChildrenAtom = storedValue(QUIET_CHILDREN_KEY, true, Schema.Boolean).atom;
 
 const accountNamesAtom = Atom.make((get) => {
   const providers = get(environmentPresentations.providersByEnvironmentAtom);
@@ -63,7 +61,8 @@ const FINISHED_DELAY_MS = 5_000;
 const CHECK_DELAY_MS = 250;
 const Finished = Schema.Record(Schema.String, Schema.String);
 const NONE_FINISHED: typeof Finished.Type = {};
-const finishedAtom = storedAtom(FINISHED_KEY, NONE_FINISHED, Finished);
+const storedFinished = storedValue("t3code:finished-children-alerted:v1", NONE_FINISHED, Finished);
+const finishedAtom = storedFinished.atom;
 
 /** Whether the user snoozed it as it is. A new question or failure ends that. */
 const isPutAside = (environmentId: EnvironmentId, thread: OrchestrationV2ThreadShell): boolean => {
@@ -221,17 +220,7 @@ export function createThreadAlerts(registry: AtomRegistry.AtomRegistry) {
     const timers = new Map<string, ReturnType<typeof setTimeout>>();
     const seen = new Map<string, string>();
     const store = (entries: ReadonlyArray<readonly [string, string]>) =>
-      writeLocalStorageValue(
-        FINISHED_KEY,
-        (current: typeof Finished.Type) => {
-          const added = Object.fromEntries(entries);
-          const kept = Object.entries(current).filter(([key]) => !(key in added));
-          return Object.fromEntries([...kept, ...entries].slice(-MAX_ENTRIES));
-        },
-        NONE_FINISHED,
-        Finished,
-        { keepRejected: true },
-      );
+      storedFinished.update((current) => withNewest(current, Object.fromEntries(entries)));
     const newlyFinished = (parentKey: string) => {
       const family = get(familiesAtom).get(parentKey);
       if (!family?.parent || !get(quietChildrenAtom)) return null;

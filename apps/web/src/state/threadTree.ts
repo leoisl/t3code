@@ -30,63 +30,44 @@ import * as Schema from "effect/Schema";
 import * as Atom from "effect/reactivity/Atom";
 import type * as AtomRegistry from "effect/reactivity/AtomRegistry";
 
-import {
-  readLocalStorageValue,
-  subscribeLocalStorageKey,
-  writeLocalStorageValue,
-} from "../hooks/useLocalStorage";
+import { newestEntries, storedValue, withNewest } from "./storedValue";
 
-const PARENTS_KEY = "t3code:thread-parents:v1";
-const SINCE_KEY = "t3code:thread-tree-since:v1";
-const REPORTED_KEY = "t3code:thread-tree-reported:v1";
-const REMOVED_KEY = "t3code:thread-tree-removed-machines:v1";
-const SLEEPS_KEY = "t3code:thread-tree-sleeps:v1";
-// The parents this browser put to sleep. It has seen what they wait for.
-const OwnSleeps = Schema.Record(Schema.String, Schema.Boolean);
-const NO_SLEEPS: typeof OwnSleeps.Type = {};
 const NO_PARENTS: ThreadParents = {};
+const storedParents = storedValue("t3code:thread-parents:v1", NO_PARENTS, ThreadParents);
+export const threadParentsAtom = storedParents.atom;
+
 const NO_REPORTS: ReportedChildren = {};
-const RemovedMachines = Schema.Array(Schema.String);
-const NONE_REMOVED: typeof RemovedMachines.Type = [];
-const MAX_ENTRIES = 2_000;
+const storedReports = storedValue("t3code:thread-tree-reported:v1", NO_REPORTS, ReportedChildren);
+
 // By environment: the newest thread it had when this feature first saw it.
 const Since = Schema.Record(Schema.String, Schema.String);
 export type Since = typeof Since.Type;
 const NO_SINCE: Since = {};
+const storedSince = storedValue("t3code:thread-tree-since:v1", NO_SINCE, Since);
 
-const keepNewest = <T>(entries: Record<string, T>) =>
-  Object.fromEntries(Object.entries(entries).slice(-MAX_ENTRIES));
+// The parents this browser put to sleep. It has seen what they wait for.
+const OwnSleeps = Schema.Record(Schema.String, Schema.Boolean);
+const NO_SLEEPS: typeof OwnSleeps.Type = {};
+const storedSleeps = storedValue("t3code:thread-tree-sleeps:v1", NO_SLEEPS, OwnSleeps);
 
-const update = <T, E>(
-  key: string,
-  change: (current: T) => T,
-  initial: T,
-  schema: Schema.Codec<T, E>,
-) => writeLocalStorageValue(key, change, initial, schema, { keepRejected: true });
-
-const readParents = () => readLocalStorageValue(PARENTS_KEY, NO_PARENTS, ThreadParents);
-
-export const threadParentsAtom = Atom.make((get) => {
-  get.addFinalizer(subscribeLocalStorageKey(PARENTS_KEY, () => get.setSelf(readParents())));
-  return readParents();
-});
+const RemovedMachines = Schema.Array(Schema.String);
+const NONE_REMOVED: typeof RemovedMachines.Type = [];
+const storedRemoved = storedValue(
+  "t3code:thread-tree-removed-machines:v1",
+  NONE_REMOVED,
+  RemovedMachines,
+);
 
 export const noteParents = (added: ThreadParents) => {
   if (Object.keys(added).length === 0) return;
-  update(PARENTS_KEY, (parents) => keepNewest({ ...parents, ...added }), NO_PARENTS, ThreadParents);
+  storedParents.update((parents) => newestEntries({ ...parents, ...added }));
 };
 
 /** What was reported, and since when this feature knows each machine. */
-export const childHistoryAtom = Atom.make((get) => {
-  const read = () => ({
-    since: readLocalStorageValue(SINCE_KEY, NO_SINCE, Since),
-    reported: readLocalStorageValue(REPORTED_KEY, NO_REPORTS, ReportedChildren),
-  });
-  for (const key of [SINCE_KEY, REPORTED_KEY]) {
-    get.addFinalizer(subscribeLocalStorageKey(key, () => get.setSelf(read())));
-  }
-  return read();
-});
+export const childHistoryAtom = Atom.make((get) => ({
+  since: get(storedSince.atom),
+  reported: get(storedReports.atom),
+}));
 export type ChildHistories = Atom.Type<typeof childHistoryAtom>;
 
 export const childHistoryOf = (history: ChildHistories, child: ScopedThreadRef): ChildHistory => ({
@@ -96,15 +77,7 @@ export const childHistoryOf = (history: ChildHistories, child: ScopedThreadRef):
 
 export const noteReported = (added: ReportedChildren) => {
   if (Object.keys(added).length === 0) return;
-  update(
-    REPORTED_KEY,
-    (reported) => {
-      const kept = Object.entries(reported).filter(([key]) => !(key in added));
-      return keepNewest({ ...Object.fromEntries(kept), ...added });
-    },
-    NO_REPORTS,
-    ReportedChildren,
-  );
+  storedReports.update((reported) => withNewest(reported, added));
 };
 
 /** The newest time on each machine this browser sees for the first time. All up to then is past. */
@@ -129,34 +102,17 @@ export function readSince(registry: AtomRegistry.AtomRegistry, input: Dependenci
   const added = firstSights(registry, input, since, (thread) => thread.createdAt);
   if (Object.keys(added).length === 0) return since;
   const next = { ...added, ...since };
-  update(SINCE_KEY, () => next, NO_SINCE, Since);
+  storedSince.update(() => next);
   return next;
 }
 
-export const isOwnSleep = (parentKey: string): boolean =>
-  readLocalStorageValue(SLEEPS_KEY, NO_SLEEPS, OwnSleeps)[parentKey] === true;
+export const isOwnSleep = (parentKey: string): boolean => storedSleeps.read()[parentKey] === true;
 
 export const noteOwnSleep = (parentKey: string) =>
-  update(
-    SLEEPS_KEY,
-    (sleeps) => keepNewest({ ...sleeps, [parentKey]: true }),
-    NO_SLEEPS,
-    OwnSleeps,
-  );
-
-const removedMachinesAtom = Atom.make((get) => {
-  const read = () => readLocalStorageValue(REMOVED_KEY, NONE_REMOVED, RemovedMachines);
-  get.addFinalizer(subscribeLocalStorageKey(REMOVED_KEY, () => get.setSelf(read())));
-  return read();
-});
+  storedSleeps.update((sleeps) => newestEntries({ ...sleeps, [parentKey]: true }));
 
 export function forgetThreadTreeEnvironment(environmentId: EnvironmentId): void {
-  update(
-    REMOVED_KEY,
-    (ids) => [...new Set([...ids, environmentId])],
-    NONE_REMOVED,
-    RemovedMachines,
-  );
+  storedRemoved.update((ids) => [...new Set([...ids, environmentId])]);
 }
 
 /** A machine that is back in the catalog can only go again without the user removing it. */
@@ -164,14 +120,9 @@ export function noteReturnedMachines(
   registry: AtomRegistry.AtomRegistry,
   { entries }: EnvironmentCatalogState,
 ): void {
-  const removed = registry.get(removedMachinesAtom);
+  const removed = registry.get(storedRemoved.atom);
   if (![...entries.keys()].some((id) => removed.includes(id))) return;
-  update(
-    REMOVED_KEY,
-    (ids) => ids.filter((id) => !entries.has(EnvironmentId.make(id))),
-    NONE_REMOVED,
-    RemovedMachines,
-  );
+  storedRemoved.update((ids) => ids.filter((id) => !entries.has(EnvironmentId.make(id))));
 }
 
 export interface Dependencies {
@@ -278,7 +229,7 @@ export function createThreadFamiliesAtom(input: Dependencies) {
             const row = rows.get(scopedThreadKey(ref)) ?? null;
             const isKnown = catalog.entries.has(ref.environmentId)
               ? shells.get(ref.environmentId)?.isLive === true
-              : get(removedMachinesAtom).includes(ref.environmentId);
+              : get(storedRemoved.atom).includes(ref.environmentId);
             return { ref, row, isOpen: row !== null && isOpen(row), isKnown };
           }),
         },
