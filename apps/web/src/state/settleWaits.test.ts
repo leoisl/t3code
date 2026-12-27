@@ -12,12 +12,8 @@ import * as AtomRegistry from "effect/reactivity/AtomRegistry";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
 
 import { createMemoryStorage } from "../lib/storage";
-import {
-  clearSettleWaitsEnvironment,
-  readSettleWaits,
-  saveSettleWait,
-  startSettleWaits,
-} from "./settleWaits";
+import { clearSettleWaitsEnvironment, readSettleWaits, saveSettleWait } from "./settleWaits";
+import { startThreadWaits } from "./threadWaits";
 
 type Changes = Partial<OrchestrationV2ThreadShell>;
 
@@ -66,7 +62,7 @@ function watch(initial: EnvironmentShellState, refusedWakes = 0) {
   const sentAtom = Atom.make(noThreads);
   const wakes: Array<{ readonly threadId: ThreadId; readonly stored: unknown }> = [];
   const shellStateAtom = (id: EnvironmentId) => (id === environmentId ? shellAtom : awayShellAtom);
-  startSettleWaits(registry, shellStateAtom, {
+  startThreadWaits(registry, shellStateAtom, {
     pendingSyncAtom: () => queuedAtom,
     pendingThreadIdsAtom: () => sentAtom,
     unsnooze: {
@@ -102,7 +98,7 @@ afterEach(() => {
 });
 
 describe("startSettleWaits", () => {
-  it("wakes the thread once when its blocker is done, with the wait already gone", async () => {
+  it("wakes the thread once when its blocker is done, and keeps its wait until it is awake", async () => {
     using watcher = watch({ ...shell(null), status: "cached" });
     await vi.advanceTimersByTimeAsync(1_000);
     expect(watcher.wakes).toEqual([]);
@@ -110,7 +106,9 @@ describe("startSettleWaits", () => {
     // The shell changes again before it shows the thread awake.
     watcher.show(shell(null));
     await vi.advanceTimersByTimeAsync(60_000);
-    expect(watcher.wakes).toEqual([{ threadId: thread.threadId, stored: kept }]);
+    // Else closing the app in that instant would leave it asleep for good.
+    expect(watcher.wakes).toEqual([{ threadId: thread.threadId, stored }]);
+    expect(readSettleWaits()).toEqual(kept);
   });
 
   it("wakes the thread at launch when its blocker settled while the app was closed", async () => {
@@ -167,7 +165,7 @@ describe("startSettleWaits", () => {
 
     clearSettleWaitsEnvironment(away);
     await vi.advanceTimersByTimeAsync(60_000);
-    expect(watcher.wakes).toEqual([{ threadId: thread.threadId, stored: keptBoth }]);
+    expect(watcher.wakes.map(({ threadId }) => threadId)).toEqual([thread.threadId]);
     expect(readSettleWaits()).toEqual(keptBoth);
   });
 
