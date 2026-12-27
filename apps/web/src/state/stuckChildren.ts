@@ -20,7 +20,6 @@ import {
   type Knowledge,
   newsFor,
   newsOfTurn,
-  seenKey,
   stuckIn,
   withoutHandled,
 } from "./stuckChildrenPlan";
@@ -137,8 +136,19 @@ export function startStuckChildren(registry: AtomRegistry.AtomRegistry, input: I
     }
   };
 
-  /** Since when each case is seen here. */
-  const seenAt = new Map<string, number>();
+  /** By child: its case, and since when it is seen here. */
+  const seen = new Map<string, { readonly caseId: string; readonly at: number }>();
+  const noteSeen = (known: Knowledge, family: ThreadFamily) => {
+    const cases = new Map(stuckIn(known, family).map((entry) => [entry.key, entry.case.id]));
+    for (const { ref, isKnown } of family.children) {
+      const key = scopedThreadKey(ref);
+      const caseId = cases.get(key);
+      // While its machine is away, nobody can say that it is over.
+      if (!isKnown || seen.get(key)?.caseId === caseId) continue;
+      if (caseId === undefined) seen.delete(key);
+      else seen.set(key, { caseId, at: Date.now() });
+    }
+  };
   const running = new Set<string>();
   /** Tries to end one sleep of a parent with a message. */
   const tries = new Map<string, { sleep: string; count: number; nextAt: number }>();
@@ -161,7 +171,7 @@ export function startStuckChildren(registry: AtomRegistry.AtomRegistry, input: I
       handOver(open);
       return Number.POSITIVE_INFINITY;
     }
-    const firstSeenAt = Math.min(...open.map((entry) => seenAt.get(seenKey(entry)) ?? now));
+    const firstSeenAt = Math.min(...open.map((entry) => seen.get(entry.key)?.at ?? now));
     const due = Math.max(firstSeenAt + tellAfter, nextAt);
     if (due > now) return due;
     running.add(parentKey);
@@ -202,7 +212,6 @@ export function startStuckChildren(registry: AtomRegistry.AtomRegistry, input: I
   const evaluate = () => {
     const now = Date.now();
     noteNewMachines();
-    const stillSeen = new Set<string>();
     let next = Number.POSITIVE_INFINITY;
     for (const [parentKey, family] of registry.get(familiesAtom)) {
       const { parent, children } = family;
@@ -213,14 +222,9 @@ export function startStuckChildren(registry: AtomRegistry.AtomRegistry, input: I
       if (!running.has(parentKey) && isLive(parent.environmentId)) void findTurn(parentKey, parent);
       const known = look();
       readAnswers(known, parentKey, family);
-      for (const entry of stuckIn(known, family)) {
-        const key = seenKey(entry);
-        stillSeen.add(key);
-        if (!seenAt.has(key)) seenAt.set(key, now);
-      }
+      noteSeen(known, family);
       next = Math.min(next, tellWhenDue(known, parentKey, family));
     }
-    for (const key of seenAt.keys()) if (!stillSeen.has(key)) seenAt.delete(key);
     clearTimeout(wakeUp);
     if (Number.isFinite(next)) wakeUp = setTimeout(evaluate, Math.max(0, next - now));
     publish();
