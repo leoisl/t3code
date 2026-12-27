@@ -75,6 +75,16 @@ With thread groups on, a parent and its child threads share a group named after 
 
 T3 Code has to be open for a parent to fall asleep, get a message, or continue. If it was closed, it catches up at the next start. Child threads from before your first start with this feature are listed below their parents, but never put one to sleep.
 
+### Alerts
+
+On web and desktop, these rules apply to sounds, system notifications, and notices in the app. They come on top of your choices in **Settings → General → Notifications**, where you can switch off the first two.
+
+- **Profiles**: In **Work**, only work threads alert you, and in **Personal** only personal ones. **All projects** alerts for every thread. The dots on the profile icons don't change.
+- **Child threads**: One that finishes stays quiet while its parent works or sleeps for it. When all are finished, you get one alert for the parent, because they wait for you to settle them. An approval alerts you at once. A failure or a question alerts you only if the child thread is still stuck after its parent's turn.
+- **Mute**: Choose **Mute alerts** from a thread's menu or the command palette. This also mutes the threads it started. To hear from one of them again, choose **Unmute alerts** there. A crossed-out bell marks muted threads.
+
+This browser or app remembers these choices. They don't change the alerts on your phone.
+
 ### Working section (beta)
 
 Enabled by default (**Settings → General → Working section**, per device). Unpinned threads that are actively running—or waiting on subagents, watched PRs, or monitors—collapse into a **Working** section below Active, and return to the top of Active when they finish, fail, or need input. Threads in a group (beta) stay with their group in Active or Pinned.

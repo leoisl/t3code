@@ -123,6 +123,7 @@ import {
   rememberEnabledProjectGroupingMode,
   syncAutoSettleDaysField,
 } from "./SettingsPanels.logic";
+import { ThreadAlertSettings } from "./ThreadAlertSettings";
 import {
   SETTINGS_PICKER_TRIGGER_CLASSNAME,
   SettingResetButton,
@@ -907,6 +908,7 @@ export function GeneralSettingsPanel() {
             />
           }
         />
+        <ThreadAlertSettings />
         <SettingsRow
           {...setting("in-app-notifications")}
           description={

@@ -901,6 +901,18 @@ const SETTINGS_SEARCH_ITEMS = [
     searchTerms: [msg("notification sound quiet completion finished approval input failure")],
   },
   {
+    id: "alerts-follow-profile",
+    title: msg("Alerts follow the sidebar profile"),
+    to: "/settings/general",
+    searchTerms: [msg("notification work personal account quiet")],
+  },
+  {
+    id: "quiet-child-threads",
+    title: msg("Quiet child threads"),
+    to: "/settings/general",
+    searchTerms: [msg("notification agent parent finished completion mute")],
+  },
+  {
     id: "host-request-notifications",
     title: msg("T3 Connect join requests"),
     to: "/settings/general",

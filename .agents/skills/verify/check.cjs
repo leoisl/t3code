@@ -187,6 +187,16 @@ async function main() {
   await family.locator("[data-sidebar-fold]").first().click();
   await pause(500);
   report("the parent folds", folded === 0 && (await below()) === 2);
+  await family
+    .getByText(parent + run)
+    .first()
+    .click();
+  await pause(1000);
+  await palette("mute alerts", /^Mute alerts$/);
+  const bells = list.getByRole("img", { name: "Alerts muted" });
+  const muted = await bells.count();
+  await palette("unmute alerts", /^Unmute alerts$/);
+  report("muting a parent mutes its children", muted === 3 && (await bells.count()) === 0);
   const settleChild = async (title) => {
     await family.getByText(title).click();
     await pause(1000);
