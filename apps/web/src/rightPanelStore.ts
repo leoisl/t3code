@@ -19,6 +19,7 @@ import {
 } from "./linkedThreadSurface";
 import type { ThreadPanelPresentation } from "./rightPanelLayout";
 import type { ChatFileAttachment } from "./types";
+import { isThreadTabInUse } from "./lib/besideThreadTab";
 
 const RIGHT_PANEL_KINDS = [
   "diff",
@@ -209,8 +210,6 @@ interface RightPanelStoreState {
       | { kind: "diff"; turnId: RunId },
     expectedUserActionRevision: number,
     activateExisting?: boolean,
-    /** The active thread tab shows no composer, so an offer may take its place. */
-    activeThreadYields?: boolean,
   ) => boolean;
   open: (
     ref: ScopedThreadRef,
@@ -1109,21 +1108,13 @@ export const useRightPanelStore = create<RightPanelStoreState>()(
         }));
         return revision;
       },
-      openProactive: (
-        ref,
-        request,
-        expectedUserActionRevision,
-        activateExisting = false,
-        activeThreadYields = false,
-      ) => {
+      openProactive: (ref, request, expectedUserActionRevision, activateExisting = false) => {
         let opened = false;
         set((state) => {
           const threadKey = scopedThreadKey(ref);
-          // A thread beside this one keeps its place: the user may be typing there.
-          const joinsBehind =
-            !activateExisting &&
-            !activeThreadYields &&
-            selectActiveRightPanelSurface(state.byThreadKey, ref)?.kind === "thread";
+          const activates =
+            activateExisting ||
+            !isThreadTabInUse(ref, selectActiveRightPanelSurface(state.byThreadKey, ref));
           if (request.kind === "diff") {
             const current = selectThreadRightPanelState(state.byThreadKey, ref);
             if (current.proactiveDiffTurnId === request.turnId) return state;
@@ -1137,7 +1128,7 @@ export const useRightPanelStore = create<RightPanelStoreState>()(
               !pullRequestActive;
             // Record the offer even when refused, so a revisit does not retry this turn.
             return automaticUpdate(state, threadKey, (thread) => ({
-              ...(opened ? upsertSurface(thread, singletonSurface("diff"), !joinsBehind) : thread),
+              ...(opened ? upsertSurface(thread, singletonSurface("diff"), activates) : thread),
               proactiveDiffTurnId: request.turnId,
             }));
           }
@@ -1183,7 +1174,7 @@ export const useRightPanelStore = create<RightPanelStoreState>()(
             request.kind === "pull-requests" ? { id: request.id, kind: request.kind } : request;
           // Record the offer even when refused, so a revisit does not reopen a closed tab.
           return automaticUpdate(state, threadKey, (thread) => ({
-            ...(opened ? upsertSurface(thread, surface, !joinsBehind) : thread),
+            ...(opened ? upsertSurface(thread, surface, activates) : thread),
             proactivePullRequestsKey: offerKey,
           }));
         });
