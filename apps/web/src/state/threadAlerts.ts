@@ -8,7 +8,10 @@ import {
   presentThreadShell,
   type ThreadRunSummary,
 } from "@t3tools/client-runtime/state/models";
-import { effectiveSnoozed } from "@t3tools/client-runtime/state/thread-settled";
+import {
+  effectiveSnoozed,
+  hasUnseenPermissionDenial,
+} from "@t3tools/client-runtime/state/thread-settled";
 import { resolveThreadListStatus } from "@t3tools/client-runtime/state/thread-status";
 import { isChildrenSnooze, mayHaveParent } from "@t3tools/client-runtime/state/thread-tree";
 import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
@@ -18,8 +21,10 @@ import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import * as Atom from "effect/reactivity/Atom";
 import type * as AtomRegistry from "effect/reactivity/AtomRegistry";
+import { msg, part, plural } from "gt-react";
 
 import { writeLocalStorageValue } from "../hooks/useLocalStorage";
+import type { MessageResolver } from "../i18n/messages";
 import { deriveProviderEntriesByEnvironment } from "../providerInstances";
 import { resolveThreadSidebarProfile, useSidebarProfileStore } from "../sidebarProfile";
 import { BETWEEN_TURNS_MS, childHandoffAtom } from "./childHandoff";
@@ -68,6 +73,50 @@ const isPutAside = (environmentId: EnvironmentId, thread: OrchestrationV2ThreadS
     now: new Date().toISOString(),
   });
 };
+
+/** Puts the answer of `alertOf` into what the coordinator noted about the thread. */
+export function applyAlert<
+  State extends {
+    readonly thread: EnvironmentThreadShell;
+    readonly status: string;
+    readonly attention: string | null;
+    readonly requestId: string | null;
+    readonly settled: boolean;
+    readonly completedAt: number | null;
+  },
+>(alert: ThreadAlert, prior: { readonly attention: string | null } | undefined, state: State) {
+  const { status, thread } = state;
+  // A hold only holds what is new, or it would come again later.
+  const isHeld =
+    alert === "hold" &&
+    (status === "failed" || status === "input") &&
+    state.attention !== prior?.attention;
+  const settled = state.settled && (alert !== "hold" || hasUnseenPermissionDenial(thread));
+  // Also on hold, a turn that was over when this window opened is old.
+  const isOld =
+    prior === undefined && status === "ready" && thread.latestRun?.status === "completed";
+  const completedAt = Date.parse(thread.latestRun?.completedAt ?? "");
+  return {
+    ...state,
+    alert,
+    attention: isHeld ? null : state.attention,
+    requestId: isHeld ? null : state.requestId,
+    settled,
+    completedAt: (settled || isOld) && Number.isFinite(completedAt) ? completedAt : null,
+  };
+}
+
+/** Says that all open children of a parent are done. */
+export const finishedChildrenTitle = (count: number, m: MessageResolver): string =>
+  m(
+    msg`${plural(
+      { count },
+      {
+        one: part`${{ count }} child thread is finished`,
+        other: part`${{ count }} child threads are finished`,
+      },
+    )}`,
+  );
 
 /** The user's rules for alerts, on top of upstream's settings. */
 export function createThreadAlerts(registry: AtomRegistry.AtomRegistry) {
@@ -258,9 +307,13 @@ export function createThreadAlerts(registry: AtomRegistry.AtomRegistry) {
     allows,
     alertOf,
     watchFinished,
-    /** Calls back when an answer of `alertOf` or `allows` can have changed. */
-    subscribe: (onAlert: () => void, onScope: () => void) => {
-      listeners.add(onAlert);
+    /** Calls back when an answer of `alertOf` can have changed. */
+    onChange: (listener: () => void) => {
+      listeners.add(listener);
+      return () => void listeners.delete(listener);
+    },
+    /** Looks out for changes. Calls back when an answer of `allows` can have changed. */
+    start: (onScope: () => void) => {
       const stops = [
         ...[childHandoffAtom, threadParentsAtom, quietChildrenAtom, parentCharge.awaySinceAtom].map(
           (atom) => registry.subscribe<unknown>(atom, lookAgain),
@@ -271,7 +324,6 @@ export function createThreadAlerts(registry: AtomRegistry.AtomRegistry) {
         useSidebarProfileStore.subscribe(onScope),
       ];
       return () => {
-        listeners.delete(onAlert);
         clearTimeout(later);
         clearTimeout(soon);
         for (const stop of stops) stop();
