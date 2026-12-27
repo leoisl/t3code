@@ -109,7 +109,9 @@ export function useInputHold(
       cutOff = null;
     };
     const noteCutOff = () => {
-      if (typed.current !== null) window.sessionStorage.setItem(CUT_OFF_KEY, String(Date.now()));
+      // Where the keys work everywhere, text from the sidebar's search would act as well.
+      const isWriting = typed.current !== null || (hasPageKeys && isEditableFocused());
+      if (isWriting) window.sessionStorage.setItem(CUT_OFF_KEY, String(Date.now()));
     };
     view.addEventListener("pointerdown", forgetText, true);
     window.addEventListener("pagehide", noteCutOff);
@@ -118,7 +120,7 @@ export function useInputHold(
       view.removeEventListener("pointerdown", forgetText, true);
       window.removeEventListener("pagehide", noteCutOff);
     };
-  }, [holdKey, view]);
+  }, [hasPageKeys, holdKey, view]);
   /** For the area's `onClickCapture`. What has `data-moves` in it can always be clicked. */
   const holdClick = (event: ReactMouseEvent) => {
     if (!isHeld()) return;
