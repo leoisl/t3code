@@ -89,7 +89,7 @@ export function PreviewChromeRow({
 
   // A navigation discards typed text, unless the user is still typing it.
   if (edit !== null && edit.url !== url) setEdit(inputFocused ? { ...edit, url } : null);
-  const addressText = edit?.text ?? focusedUrl ?? url;
+  const addressText = inputDisabled ? url : (edit?.text ?? focusedUrl ?? url);
 
   const submit = (event?: FormEvent | KeyboardEvent) => {
     event?.preventDefault();
@@ -205,7 +205,7 @@ export function PreviewChromeRow({
               }
             />
           </Tooltip>
-          {onOpenInBrowser && !inputFocused ? (
+          {onOpenInBrowser && !inputFocused && addressText === url ? (
             <InputGroupAddon align="inline-end">
               {}
               <span className="pointer-events-none flex opacity-0 transition-opacity focus-within:pointer-events-auto focus-within:opacity-100 group-hover/address:pointer-events-auto group-hover/address:opacity-100">
