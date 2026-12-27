@@ -21,11 +21,16 @@ import { InlineButton } from "../ui/button";
 import { ComposerPendingApprovalActions } from "./ComposerPendingApprovalActions";
 import { PushHooksApprovalDetails } from "./PushHooksApprovalDetails";
 
-function ChildApproval({
+export function ChildApproval({
   entry,
   onOpenThread,
+  onAnswer,
+  isTitled = true,
 }: {
   entry: ChildThreadApproval;
+  /** Whether to name the thread that asks. */
+  isTitled?: boolean;
+  onAnswer?: ((state: "sending" | "failed") => void) | undefined;
   onOpenThread: (threadId: ThreadId, environmentId?: EnvironmentId) => void;
 }) {
   const canRespond = useEnvironmentScope(entry.thread.environmentId, AuthOrchestrationOperateScope);
@@ -45,11 +50,13 @@ function ChildApproval({
       aria-label={gt`Approval from ${{ title: entry.title }}`}
       className="rounded-lg border border-border bg-background p-3 text-xs"
     >
-      <p className="mb-2 font-medium">
-        <T>
-          Approval needed from <Var>{childLink}</Var>
-        </T>
-      </p>
+      {isTitled ? (
+        <p className="mb-2 font-medium">
+          <T>
+            Approval needed from <Var>{childLink}</Var>
+          </T>
+        </p>
+      ) : null}
       {approval.commandSummary ? (
         <p className="mb-2 text-muted-foreground select-text wrap-anywhere">
           {approval.commandSummary}
@@ -87,10 +94,12 @@ function ChildApproval({
             if (!canRespond || responding) return;
             setResponding(true);
             setError(null);
+            onAnswer?.("sending");
             const result = await respond({
               environmentId: entry.thread.environmentId,
               input: { threadId: entry.thread.threadId, requestId, decision },
             });
+            if (result._tag === "Failure") onAnswer?.("failed");
             if (result._tag === "Failure" && !isAtomCommandInterrupted(result)) {
               const failure = squashAtomCommandFailure(result);
               setError(

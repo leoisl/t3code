@@ -1,12 +1,22 @@
-// A free ACP agent that starts child threads through T3 Code's MCP tools. Prompts: "start A, B" (create_threads),
-// "start 30 idle" (without a prompt), "launch A, B" (t3_thread_launch), and "wait 5" (seconds, on its own line).
+// A free ACP agent. Prompts: "start A, B" (create_threads), "start 30 idle", "launch A, B" (t3_thread_launch), "wait 5",
+// "say <text>" up to a line with only a dot, "run A, B" (approvals, in Supervised), "ask" (three questions), "fail".
 // Launch options go after a title: [personal] (account tree_personal), [wait 5] (works that long), [notify]
 // (reports the end of its first turn), @<project id>. It answers anything else at once, as its children do.
 const readline = require("node:readline");
 
+const ON_PURPOSE = "The test agent failed on purpose.";
 const sessions = new Map();
 const send = (message) =>
   process.stdout.write(`${JSON.stringify({ jsonrpc: "2.0", ...message })}\n`);
+let requests = 0;
+const waiting = new Map();
+/** Asks T3 Code something, such as a permission, and waits for its answer. */
+const ask = (method, params) =>
+  new Promise((resolve) => {
+    const id = `ask-${++requests}`;
+    waiting.set(id, resolve);
+    send({ id, method, params });
+  });
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
 /** One tool call to T3 Code. Its stdio server only passes calls on to this address. */
@@ -48,9 +58,58 @@ async function callTool(session, name, args) {
   return (result?.content ?? []).map((part) => part.text).join("\n");
 }
 
-async function answer(session, prompt) {
+async function askQuestions(sessionId) {
+  const requestedSchema = {
+    type: "object",
+    properties: {
+      color: { type: "string", title: "Color", description: "Which color?", enum: ["Red", "Blue"] },
+      sizes: {
+        type: "array",
+        title: "Sizes",
+        description: "Which sizes?",
+        minItems: 1,
+        items: { anyOf: ["Small", "Medium", "Large"].map((title) => ({ const: title, title })) },
+      },
+      name: { type: "string", title: "Name", description: "What should it be called?" },
+    },
+    required: ["color", "sizes", "name"],
+  };
+  const params = { sessionId, mode: "form", message: "Three questions.", requestedSchema };
+  return (await ask("elicitation/create", params))?.content;
+}
+
+async function runCommands(sessionId, commands) {
+  const options = [
+    { optionId: "yes", name: "Allow", kind: "allow_once" },
+    { optionId: "no", name: "Reject", kind: "reject_once" },
+  ];
+  const outcomes = commands.map(async (command) => {
+    const toolCall = {
+      toolCallId: crypto.randomUUID(),
+      title: command,
+      kind: "execute",
+      status: "pending",
+      rawInput: { command, description: `Runs ${command.split(" ")[0]}` },
+    };
+    const result = await ask("session/request_permission", { sessionId, toolCall, options });
+    return `${command}: ${result?.outcome?.optionId ?? "cancelled"}`;
+  });
+  return (await Promise.all(outcomes)).join("\n");
+}
+
+async function answer(session, prompt, sessionId) {
   const wait = /^wait ([\d.]+)/m.exec(prompt);
   if (wait) await sleep(Number(wait[1]) * 1000);
+  const say = /^say\s([\s\S]*?)\n\.$/m.exec(prompt);
+  if (say) return say[1];
+  if (/^ask$/m.test(prompt)) return `Answers: ${JSON.stringify(await askQuestions(sessionId))}`;
+  if (/^fail$/m.test(prompt)) throw new Error(ON_PURPOSE);
+  const commands = /^run (.+)$/m.exec(prompt);
+  if (commands)
+    return runCommands(
+      sessionId,
+      commands[1].split(",").map((part) => part.trim()),
+    );
   const order = /^(start|launch) (.+)$/m.exec(prompt.trim());
   if (!order || /^Automatic message/m.test(prompt)) return `Done: ${prompt.slice(0, 2000)}`;
   const many = /^(\d+) idle$/.exec(order[2]);
@@ -104,8 +163,9 @@ async function handle({ method, params }) {
     const prompt = params.prompt.map((part) => part.text ?? "").join("\n");
     let text;
     try {
-      text = await answer(sessions.get(params.sessionId), prompt);
+      text = await answer(sessions.get(params.sessionId), prompt, params.sessionId);
     } catch (error) {
+      if (error.message === ON_PURPOSE) throw error;
       text = `Tool call failed: ${error.message}`;
     }
     const update = { sessionUpdate: "agent_message_chunk", content: { type: "text", text } };
@@ -117,7 +177,12 @@ async function handle({ method, params }) {
 
 readline.createInterface({ input: process.stdin }).on("line", async (line) => {
   const message = JSON.parse(line);
-  if (message.id === undefined || !message.method) return;
+  if (!message.method) {
+    waiting.get(message.id)?.(message.result);
+    waiting.delete(message.id);
+    return;
+  }
+  if (message.id === undefined) return;
   try {
     send({ id: message.id, result: await handle(message) });
   } catch (error) {

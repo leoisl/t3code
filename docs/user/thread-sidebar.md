@@ -107,9 +107,32 @@ Enable **Settings → Labs → Boring sidebar (group by project)** on web, deskt
 
 On web and desktop, set **Settings → General → Project order** to **Manual**, then drag a project heading onto another heading to move the folder and its threads. Pinned projects stay above unpinned projects.
 
-## Settle, snooze, and archive
+## Answer waiting threads one by one
+
+On web and desktop, **Needs me** below Search shows how many threads of the chosen profile wait for you. Click it, press `mod+alt+j`, or choose **Needs me** in the command palette.
+
+The page shows one card per thread, with your last message, the agent's last answer, and what it needs. When you have answered, the next card comes. The order stays as it is while you work through it: threads that are blocked, then failed ones, then those that ask you something in their answer, then finished ones you have not read. In each part, the one that waits longest is first. New ones join at the end. The machine and project filters of the sidebar don't apply here.
+
+| Key        | Action                                                     |
+| ---------- | ---------------------------------------------------------- |
+| `A`, `D`   | Approve or decline the first approval                      |
+| `1` to `9` | Choose an answer to a question                             |
+| `Enter`    | Send the answer, or go to the next question                |
+| `R`        | Write a reply                                              |
+| `S`, `Z`   | Settle or snooze the thread                                |
+| `J`, `K`   | Next or previous card. A skipped card comes round again    |
+| `O`        | Open the thread. Back returns to its place among the cards |
+| `Esc`      | Leave the text box, or the page. It never settles anything |
+
+- If a thread moves on without you, for example because you answered on your phone, the card says so and nothing is sent. Text you typed stays until you go on.
+- A child thread whose parent sleeps until it is settled stays on the page until you settle it, also when you have read it.
+- A thread that waits on an approval or a question can't be settled before you answer.
 
 **Asks you**: When an agent ends its turn with a question in its text, its row shows **Asks you** in place of **Done**, until you reply or settle the thread. T3 Code only looks at the end of the answer, so it can miss a question that is followed by more text.
+
+**While you were away**, the second tab, lists what failed, finished, or was settled before you read the answer, and which pull requests were merged or closed. It covers the time since your last break of at least 30 minutes on this device, the last 24 hours, or the last 7 days.
+
+## Settle, snooze, and archive
 
 | Action      | When to use          | Effect                                                                                                                                         |
 | ----------- | -------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------- |
