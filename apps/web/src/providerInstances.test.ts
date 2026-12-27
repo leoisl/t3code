@@ -1,4 +1,4 @@
-import { resolveProviderInstanceProfile } from "@t3tools/client-runtime/state/provider-instance-display";
+import { resolveProviderInstanceProfile } from "@t3tools/client-runtime/state/provider-instance-profile";
 import { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import { ProviderDriverKind, ProviderInstanceId } from "@t3tools/contracts/providerInstance";
 import type { ServerProvider } from "@t3tools/contracts/server";

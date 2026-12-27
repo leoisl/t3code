@@ -172,6 +172,7 @@
     "./state/last-answer": "./src/state/lastAnswer.ts",
     "./state/needs-me": "./src/state/needsMe.ts",
     "./state/plain-question": "./src/state/plainQuestion.ts",
+    "./state/provider-instance-profile": "./src/state/providerInstanceProfile.ts",
     "./state/preview": "./src/state/preview.ts",
     "./state/projects": "./src/state/projects.ts",
     "./state/provider-instance-display": "./src/state/providerInstanceDisplay.ts",

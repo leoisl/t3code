@@ -3,7 +3,7 @@ import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/model
 import {
   resolveProviderInstanceProfile,
   type ProviderInstanceProfile,
-} from "@t3tools/client-runtime/state/provider-instance-display";
+} from "@t3tools/client-runtime/state/provider-instance-profile";
 import { sortThreads } from "@t3tools/client-runtime/state/thread-sort";
 import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import type { ScopedProjectRef } from "@t3tools/contracts/environment";

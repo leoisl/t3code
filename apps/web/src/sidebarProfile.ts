@@ -2,7 +2,7 @@ import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/model
 import {
   resolveProviderInstanceProfile,
   type ProviderInstanceProfile,
-} from "@t3tools/client-runtime/state/provider-instance-display";
+} from "@t3tools/client-runtime/state/provider-instance-profile";
 import { create } from "zustand";
 
 export type SidebarProfile = "all" | ProviderInstanceProfile;
