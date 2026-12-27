@@ -255,9 +255,9 @@ export function useRightPanelActions(input: RightPanelActionsInput) {
       const kind = sideThreadKindOf(
         readThreadShell(scopeThreadRef(activeThreadRef.environmentId, surface.threadId)),
       );
-      // A thread with no composer, or one not known yet, takes focus as any other tab does.
+      // A thread with no composer takes focus as any other tab does.
       requestWorkspaceFocus(
-        kind !== null && sideThreadComposer(kind) === "composer"
+        kind === null || sideThreadComposer(kind) === "composer"
           ? {
               area: "panel",
               selector: `[data-side-chat-pane="${CSS.escape(surface.threadId)}"] [data-workspace-area="composer"] [contenteditable="true"]`,

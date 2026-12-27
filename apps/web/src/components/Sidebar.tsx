@@ -219,6 +219,7 @@ import {
 } from "./threadActionMenu.logic";
 import { closeThreadPopout, isThreadPoppedOut, threadPopoutsSupported } from "../threadPopoutStore";
 import { popOutThread } from "../threadPopoutActions";
+import { besideContextMenu, openBeside } from "../lib/openBeside";
 import {
   applySidebarThreadDrop,
   groupSidebarThreadsByProject,
@@ -2150,6 +2151,10 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
       toggleThreadSelection(threadKey, openThreadKey);
       return;
     }
+    if (event.altKey && openBeside(threadRef, router)) {
+      event.preventDefault();
+      return;
+    }
     if (event.shiftKey) {
       event.preventDefault();
       rangeSelectTo(threadKey, orderedThreadKeysRef.current, openThreadKey);
@@ -3795,7 +3800,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
         // The menu item the user reads decides the action, also when the pop-out closes meanwhile.
         const wasPoppedOut = isThreadPoppedOut(threadRef);
         const clicked = await settlePromise(() =>
-          api.contextMenu.show(
+          besideContextMenu(api, threadRef, messages, router).show(
             buildSidebarThreadMenuItems(
               {
                 canOperate: readEnvironmentScope(

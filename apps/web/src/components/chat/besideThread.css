@@ -1,0 +1,10 @@
+/* A line below the header of the side that has the keyboard, set by lib/besideFocus.ts. */
+[data-beside-focus="main"] [data-chat-header]::after,
+[data-beside-focus="beside"] [data-beside-header]::after {
+  position: absolute;
+  inset: auto 0 0;
+  height: 2px;
+  background: var(--primary);
+  content: "";
+  pointer-events: none;
+}

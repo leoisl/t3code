@@ -161,7 +161,9 @@ import {
   useServerConfigs,
   useThreadHasSubagents,
   waitForProject,
+  useQuietThreadShell,
 } from "../state/entities";
+import { besideComposerOf, useFocusedBesideRef } from "../lib/besideFocus";
 import { visibleLinkedThreads } from "@t3tools/client-runtime/state/threads";
 import { filterSearchableThreads } from "@t3tools/client-runtime/state/thread-search";
 import {
@@ -386,6 +388,8 @@ export function CommandPaletteDialog(props: {
         if (restoreWorkspaceFocusFromPalette()) return false;
         const returnFocus = getCommandPaletteReturnFocus();
         if (returnFocus === false) return false;
+        const besideComposer = besideComposerOf(returnFocus);
+        if (besideComposer) return besideComposer;
         const composer = composerHandleRef?.current;
         // Behind the Settings modal the composer is inert and cannot take focus.
         if (!composer || document.querySelector("[data-app-modal]")) return returnFocus;
@@ -523,8 +527,15 @@ function OpenCommandPaletteDialog(props: {
   const desktopLocalBootstraps = useDesktopLocalBootstraps();
   const primaryEnvironmentId = usePrimaryEnvironmentId();
   const settingsSearchItems = useCommandPaletteSettingsItems(deferredQuery.trim().length > 0);
-  const { activeDraftThread, activeThread, defaultProjectRef, handleNewThread } =
-    useHandleNewThread();
+  const {
+    activeDraftThread,
+    activeThread: mainThread,
+    defaultProjectRef,
+    handleNewThread,
+  } = useHandleNewThread();
+  // The palette acts on the side it was opened from.
+  const besideThread = useQuietThreadShell(useFocusedBesideRef());
+  const activeThread = besideThread ?? mainThread;
   const paletteRouteTarget = useThreadRouteTarget();
   const projects = useProjects();
   const issuesPanelEnvironmentId =
@@ -562,7 +573,7 @@ function OpenCommandPaletteDialog(props: {
     canShareWithGuestAtom(activeThread?.environmentId ?? ("" as EnvironmentId)),
   );
   const activeThreadReferenceCopyTarget = useActiveCopyReferenceTarget({
-    panelRef: referencePanelRef,
+    panelRef: besideThread ? null : referencePanelRef,
     fallbackEnvironmentId: pathname === "/issues" ? issuesPanelEnvironmentId : null,
     workspaceRoot:
       activeCopyThreadOrDraft?.worktreePath ?? activeCopyProject?.workspaceRoot ?? null,
@@ -1668,11 +1679,13 @@ function OpenCommandPaletteDialog(props: {
 
   if (portForwardItem) actionItems.push(portForwardItem);
 
-  const promptLinkTarget = paletteRouteTarget
-    ? paletteRouteTarget.kind === "server"
-      ? paletteRouteTarget.threadRef
-      : paletteRouteTarget.draftId
-    : null;
+  const promptLinkTarget = besideThread
+    ? scopeThreadRef(besideThread.environmentId, besideThread.id)
+    : paletteRouteTarget
+      ? paletteRouteTarget.kind === "server"
+        ? paletteRouteTarget.threadRef
+        : paletteRouteTarget.draftId
+      : null;
   const promptLinkProjectRef = activeThread ?? activeDraftThread;
   const promptLinkInput =
     promptLinkTarget === null

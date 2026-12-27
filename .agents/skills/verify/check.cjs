@@ -154,6 +154,41 @@ async function main() {
   await pause(3000);
   report("it wakes when the other one settles elsewhere", !(await isAsleep(work)));
 
+  // Two threads side by side: words and shortcuts go to the side that has the keyboard.
+  const other = "Right task";
+  thread(other, "claude_personal");
+  await row(other).waitFor();
+  await pause(1500);
+  await select(work);
+  await row(other).click({ modifiers: ["Alt"] });
+  const beside = page.locator("[data-side-chat-pane]");
+  const words = (side) => side.getByTestId("composer-editor").last();
+  await words(beside).waitFor();
+  await pause(1000);
+  await page.keyboard.type("right side");
+  await words(page.locator("[data-chat-column]").first()).click();
+  await page.keyboard.type("left side");
+  await pause(1000);
+  await page.reload();
+  await words(beside).waitFor();
+  await pause(3000);
+  const texts = [
+    await words(page.locator("[data-chat-column]").first()).innerText(),
+    await words(beside).innerText(),
+  ].map((text) => text.trim());
+  report(
+    "two threads side by side keep their own words, also after a reload",
+    texts[0] === "left side" && texts[1] === "right side" && (await isOpen(work)),
+    texts.join(" | "),
+  );
+  await words(beside).click();
+  await palette("settle", /^Settle/);
+  const settledRight = (await isOpen(work)) && (await label(work)) && !(await label(other));
+  await undo();
+  report("the command palette acts on the right thread", settledRight);
+  await beside.getByRole("button", { name: "Close", exact: true }).click();
+  await pause(500);
+
   const search = page.getByRole("combobox", { name: "Search threads" }).first();
   const find = page.getByPlaceholder("Find in thread");
   await search.click();

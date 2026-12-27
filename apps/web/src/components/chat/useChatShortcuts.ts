@@ -54,6 +54,14 @@ const SIDE_CHAT_OWN_COMMANDS: ReadonlySet<KeybindingCommand> = new Set([
   "thread.previousTurn",
   "thread.nextTurn",
 ]);
+/** What an ordinary thread in the pane takes too, as it would in the main view. */
+const BESIDE_THREAD_COMMANDS: ReadonlySet<KeybindingCommand> = new Set([
+  "thread.stop",
+  "thread.settle",
+  "thread.pin",
+  "thread.popout",
+  "thread.regenerateTitle",
+]);
 // The narrow right panel renders as a sheet-popup, so it must not block closing itself.
 const OPEN_LAYER = `:is(${TYPE_TO_FOCUS_FLOATING_LAYER_SELECTOR}):not([data-slot="sheet-popup"])`;
 const OPEN_LAYER_EXCEPT_THREAD_DETAILS = `${OPEN_LAYER}:not([data-slot="popover-popup"][data-workspace-area="details"])`;
@@ -66,7 +74,7 @@ const PORTALLED_POPUP = `${OPEN_LAYER}:not([data-slot="sidebar"])`;
 const popupOwners = new WeakMap<Document, Element>();
 const embeddedPanes = new Set<Element>();
 
-function isInsidePortalledPopup(target: Element): boolean {
+export function isInsidePortalledPopup(target: Element): boolean {
   return isInsideComposerFloatingLayer(target) || target.closest(PORTALLED_POPUP) !== null;
 }
 
@@ -127,6 +135,8 @@ interface ChatShortcutsInput {
    * dismissal on its pane and leaving non-composer window shortcuts to the outer chat.
    */
   readonly embedded?: boolean;
+  /** The embedded chat is an ordinary thread beside another one. */
+  readonly beside?: boolean;
   readonly composerElement?: HTMLElement | null;
   readonly keybindings: ResolvedKeybindingsConfig;
   readonly scriptKeybindings: ResolvedKeybindingsConfig;
@@ -335,13 +345,26 @@ export function useChatShortcuts(input: ChatShortcutsInput) {
     if (event.defaultPrevented || isCommandPaletteOpen(view)) return;
     if (sideChatOwnerFor(event.target) !== pane || !isSideChatCommandTarget(event.target)) return;
     if (handleFindShortcut(event)) return;
+    if (
+      input.beside &&
+      shouldTypeToFocusComposer(event) &&
+      input.composerRef.current?.insertTextAtEnd(event.key) === true
+    ) {
+      event.preventDefault();
+      event.stopPropagation();
+      return;
+    }
+    const isOwnCommand = (candidate: KeybindingCommand) =>
+      SIDE_CHAT_OWN_COMMANDS.has(candidate) ||
+      (input.beside === true && BESIDE_THREAD_COMMANDS.has(candidate));
     const command = resolveChatShortcutCommand(event, input.keybindings, input.scriptKeybindings, {
       matchCommand: (candidate) =>
-        SIDE_CHAT_OWN_COMMANDS.has(candidate) || COMPOSER_SHORTCUT_COMMANDS.has(candidate),
+        isOwnCommand(candidate) || COMPOSER_SHORTCUT_COMMANDS.has(candidate),
       readContext: () => input.getShortcutContext(event.target),
     });
+    if (command === "thread.stop" && deferEscapeStop(event, eventDocument(event))) return;
     let run: ChatShortcutHandler | undefined;
-    if (command && SIDE_CHAT_OWN_COMMANDS.has(command)) run = input.commands[command];
+    if (command && isOwnCommand(command)) run = input.commands[command];
     else if (
       command &&
       (isInsideComposerFloatingLayer(event.target) ||
