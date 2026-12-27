@@ -1,5 +1,5 @@
 // The three switches in Settings → General. One of them is also tried: off, a manager hears nothing.
-exports.stuckWait = 2000;
+exports.stuckWait = 1500;
 
 exports.run = async (app) => {
   const { page, report, start, stays, told } = app;
@@ -35,7 +35,7 @@ exports.run = async (app) => {
   await app.until("a sleeping manager", () => app.sleepsForChildren(manager));
   report(
     "switched off, a manager is not told about a stuck child",
-    await stays(() => told(manager).length === 0, exports.stuckWait + 2500),
+    await stays(() => told(manager).length === 0, exports.stuckWait + 2000),
   );
   await app.visit("/settings/general");
   for (const name of names) await toggle(name).click();

@@ -16,24 +16,23 @@ exports.run = async (app) => {
     await text.waitFor();
   };
   const isPersonal = () => becomes(async () => /^P[CT]/.test(await name()), 4000);
-  /** Sends a message, of which `typed` is there already, and tells which accounts ran it. */
+  /** Which accounts ran a message, and in which project. */
+  const runs = (message) =>
+    app
+      .runsOf(message + app.run)
+      .map(({ account, project }) => `${project} on ${account}`)
+      .join();
+  /** Sends a message, of which `typed` is there already. */
   const send = async (words, typed = "") => {
-    const message = typed + words + app.run;
     await text.click();
     await page.keyboard.press("Control+End");
     await page.keyboard.type(words + app.run);
     await page.keyboard.press("Enter");
-    await becomes(() => app.runsOf(message).length > 0, 8000);
-    // A second model starts a second thread a moment later.
-    await app.sleep(700);
-    return app
-      .runsOf(message)
-      .map(({ account, project }) => `${project} on ${account}`)
-      .join();
+    return (await becomes(() => runs(typed + words), 8000)) ?? "";
   };
-  const isRight = (runs, project = "storefront") =>
-    runs !== "" &&
-    runs.split(",").every((run) => run.startsWith(`${project} on `) && run.endsWith("_personal"));
+  const isRight = (found, project = "storefront") =>
+    found !== "" &&
+    found.split(",").every((run) => run.startsWith(`${project} on `) && run.endsWith("_personal"));
   const pick = async (index, options) => {
     const before = await name();
     await picker.click();
@@ -72,7 +71,10 @@ exports.run = async (app) => {
   await app.profile("Personal");
   await newThread();
   await isPersonal();
-  const second = await send("after a second model");
+  await send("after a second model");
+  // The second model would start a second thread a moment later.
+  await app.sleep(1000);
+  const second = runs("after a second model");
   report("nor does a second model", isRight(second), second);
 
   await app.profile("Personal");

@@ -169,7 +169,7 @@ exports.run = async (app, [approval, card, asking, finished, moving, loose, none
   await page.keyboard.press("r");
   // Its next request is a command, and "a" would approve it. The user types on without a pause.
   await Promise.all([
-    page.keyboard.type("banananananananananananana", { delay: 120 }),
+    page.keyboard.type("banananananananananana", { delay: 100 }),
     app.send(then, "from elsewhere"),
   ]);
   report(
