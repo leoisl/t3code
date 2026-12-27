@@ -1,9 +1,6 @@
 // A free ACP agent. Prompts: "start A, B" (create_threads), "start 30 idle", "launch A, B" (t3_thread_launch), "wait 5",
-// "say <text>" up to a line with only a dot, "question" (in plain text), "ask" (three questions on a card), "run A, B"
-// and "approve" (approvals, in Supervised), "fail". Launch options go after a title: [personal] (account tree_personal),
-// [notify] (reports the end of its first turn), @<project id>, and [wait 5], [question], [ask], [approve] or [fail] for
-// what the thread does. With "then <prompt>" on the next line it sends that prompt to each thread that T3 Code says is
-// stuck. It answers anything else at once, as its children do.
+// "say <text>" up to a line with only a dot, "question" (plain text), "ask" (a card with three), "run A, B" and
+// "approve" (approvals, in Supervised), "fail". It answers anything else at once, as its children do.
 const readline = require("node:readline");
 
 const ON_PURPOSE = "The test agent failed on purpose.";
@@ -99,6 +96,9 @@ async function runCommands(sessionId, commands) {
   return (await Promise.all(outcomes)).join("\n");
 }
 
+// After a title that it launches: [personal] (account tree_personal), [notify] (reports the end of its first turn),
+// @<project id>, and [wait 5], [question], [ask], [approve] or [fail] for what the thread does. With "then <prompt>" on
+// the next line it sends that prompt to each thread that T3 Code says is stuck.
 async function answer(session, prompt, sessionId) {
   session.help = /^then (.+)$/m.exec(prompt)?.[1] ?? session.help;
   if (/^Automatic message.*stuck:$/m.test(prompt)) {
@@ -112,7 +112,8 @@ async function answer(session, prompt, sessionId) {
   if (wait) await sleep(Number(wait[1]) * 1000);
   const say = /^say\s([\s\S]*?)\n\.$/m.exec(prompt);
   if (say) return say[1];
-  if (/^question$/m.test(prompt)) return "I found two ways. Should I use the old one or the new one?";
+  if (/^question$/m.test(prompt))
+    return "I found two ways. Should I use the old one or the new one?";
   if (/^approve$/m.test(prompt)) return runCommands(sessionId, ["npm test"]);
   if (/^ask$/m.test(prompt)) return `Answers: ${JSON.stringify(await askQuestions(sessionId))}`;
   if (/^fail$/m.test(prompt)) throw new Error(ON_PURPOSE);
