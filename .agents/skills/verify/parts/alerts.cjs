@@ -1,9 +1,18 @@
 // Alerts by profile, for children, and muted. They are recorded in place of the system's.
+// Also a manager that can't help its child, because that takes half a minute and this part does, too.
 exports.stuckWait = 4000;
 exports.before = ({ start }) => start("Silent", "tree_work");
 
 exports.run = async (app, muted) => {
   const { becomes, page, report, start, stays } = app;
+  const name = (title) => title + app.run;
+  // Its help is another failure, again and again.
+  const stubborn = await start(
+    "Stubborn",
+    "tree_work",
+    `launch ${name("Never")} [fail]\nthen fail`,
+  );
+  const third = becomes(() => app.told(stubborn).length === 3 && Date.now(), 40_000);
   await app.visit("/settings/general");
   const choose = async (option) => {
     await page.getByRole("combobox", { name: "Thread notifications" }).click();
@@ -34,7 +43,6 @@ exports.run = async (app, muted) => {
   }
   report("each profile alerts for its own threads", heard.join() === "10,01,11", heard.join());
 
-  const name = (title) => title + app.run;
   const [, approver, failing, solver] = await Promise.all([
     start("Trio", "tree_work", `launch ${name("Ann")}, ${name("Ben")}, ${name("Cid")} [wait 6]`),
     start("Approver", "tree_work", `launch ${name("Deb")} [approve], ${name("Eve")}`),
@@ -107,6 +115,14 @@ exports.run = async (app, muted) => {
   await app.visit("/settings/general");
   await choose("Off");
   await app.visit("/");
+
+  // A fourth message would come about nine seconds after the third.
+  const until = (await third) + 11_000;
+  report(
+    "a manager hears three times about a child it can't help, and not a fourth time",
+    await stays(() => app.told(stubborn).length === 3, until - Date.now()),
+    `${app.told(stubborn).length} messages`,
+  );
 };
 
 /** Without this the app stays silent, because its window always has the focus here. */

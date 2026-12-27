@@ -37,14 +37,6 @@ exports.run = async (app) => {
   };
   report("the parent folds and unfolds", (await fold(0)) && (await fold(2)));
 
-  await app.select("Parent");
-  await app.palette("mute alerts", /^Mute alerts$/);
-  const bells = family.getByRole("img", { name: "Alerts muted" });
-  const muted = await becomes(async () => (await bells.count()) === 3, 4000);
-  await app.palette("unmute alerts", /^Unmute alerts$/);
-  const unmuted = await becomes(async () => (await bells.count()) === 0, 4000);
-  report("muting a parent mutes its children", muted && unmuted);
-
   const children = app.children(parent);
   await app.settle(children["Kid one"]);
   await app.select("Kid two");
@@ -52,10 +44,16 @@ exports.run = async (app) => {
   await app.until("a settled child", () => app.thread(children["Kid two"]).settledOverride);
   await app.undo();
   // It would continue six seconds after the last child was settled.
-  report(
-    "undoing the last settle keeps the parent asleep",
-    await stays(() => told(parent).length === 0 && app.sleepsForChildren(parent), 7300),
-  );
+  const sleepsOn = stays(() => told(parent).length === 0 && app.sleepsForChildren(parent), 7300);
+
+  await app.select("Parent");
+  await app.palette("mute alerts", /^Mute alerts$/);
+  const bells = family.getByRole("img", { name: "Alerts muted" });
+  const muted = await becomes(async () => (await bells.count()) === 3, 4000);
+  await app.palette("unmute alerts", /^Unmute alerts$/);
+  const unmuted = await becomes(async () => (await bells.count()) === 0, 4000);
+  report("muting a parent mutes its children", muted && unmuted);
+  report("undoing the last settle keeps the parent asleep", await sleepsOn);
   await becomes(() => told(written).length > 0 && told(busy).length > 0, 15_000);
   await app.reload();
   await app.select("Kid two");

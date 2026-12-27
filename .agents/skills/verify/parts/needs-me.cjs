@@ -177,12 +177,10 @@ exports.run = async (app, [approval, card, asking, finished, moving, loose, none
     await stays(() => app.responses(then) === 1, 1000),
     `${app.responses(then)} answers`,
   );
-  // Approved, because a thread that asks can't be settled.
-  await app.reload();
-  await app.goToCard("Asks, then runs");
-  await page.keyboard.press("a");
-  await becomes(() => app.responses(then) === 2, 4000);
+  // A thread that asks can't be settled.
+  await app.send(then, "from elsewhere");
 
+  await page.keyboard.press("Escape");
   await app.goToCard("Moves on");
   await page.keyboard.press("r");
   await page.keyboard.type("for the old question");

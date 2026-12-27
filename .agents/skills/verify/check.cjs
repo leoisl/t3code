@@ -6,8 +6,8 @@ const path = require("node:path");
 const { createApp } = require("./app.cjs");
 const { lastLook } = require("./lastLook.cjs");
 
-// The one that needs a quiet app comes first.
-const ORDER = ["start", "connection"];
+// `start` and `needs-me` need a quiet app. They come first, and after a part that starts no threads.
+const ORDER = ["start", "connection", "limits", "needs-me"];
 const names = fs.readdirSync(path.join(__dirname, "parts")).map((file) => path.parse(file).name);
 const all = [...ORDER, ...names.filter((name) => !ORDER.includes(name))];
 

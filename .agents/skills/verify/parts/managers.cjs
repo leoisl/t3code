@@ -6,7 +6,7 @@ exports.stuckWait = 3500;
 exports.run = async (app) => {
   const { answers, becomes, page, report, start, stays, told } = app;
   const name = (title) => title + app.run;
-  const [helpless, offered, careful, twins, quiz, stubborn] = await Promise.all([
+  const [helpless, offered, careful, twins, quiz] = await Promise.all([
     start(
       "Helpless",
       "tree_work",
@@ -16,8 +16,6 @@ exports.run = async (app) => {
     start("Careful", "tree_work", `launch ${name("Loose")} [ask loose]`),
     start("Twins", "tree_work", `launch ${name("Una")} [approve], ${name("Duo")} [approve]`),
     start("Quiz", "tree_work", `launch ${name("Quin")} [ask one]`),
-    // Its help is another failure, again and again.
-    start("Stubborn", "tree_work", `launch ${name("Never")} [fail]\nthen fail`),
   ]);
   await becomes(() => told(helpless).length > 0 && told(offered).length > 0, 20_000);
   const [first = ""] = told(helpless);
@@ -139,12 +137,6 @@ exports.run = async (app) => {
     `gone ${isGone}, box: ${await box.innerText()}, sent: ${app.written(quiz).slice(1).join()}`,
   );
 
-  report(
-    "a manager hears three times about a child it can't help",
-    await becomes(() => told(stubborn).length === 3, 30_000),
-    `${told(stubborn).length} messages`,
-  );
-  const thirdAt = Date.now();
   await settled;
   await becomes(() => told(helpless).length > 1, 12_000);
   const [, last = ""] = told(helpless);
@@ -154,11 +146,5 @@ exports.run = async (app) => {
       /are done:/.test(last) &&
       told(helpless).length === 2,
     told(helpless).join(),
-  );
-  // A fourth message would come about nine seconds after the third.
-  report(
-    "and not a fourth time",
-    await stays(() => told(stubborn).length === 3, thirdAt + 11_000 - Date.now()),
-    `${told(stubborn).length} messages`,
   );
 };

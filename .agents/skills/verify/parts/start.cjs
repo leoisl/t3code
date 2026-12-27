@@ -21,13 +21,16 @@ exports.before = async (app) => {
 exports.run = async (app, [asking, waiting, blocker, reviewed]) => {
   const { becomes, report, settle, start, stays, until } = app;
   await app.snoozeUntil("Waits for a thread", "Blocker");
-  await app.setPullRequest(reviewed, "pending");
-  await app.select("Waits for a review");
-  await app.palette("snooze until the pull", /Until the pull request changes/);
+  const sleepForReview = async () => {
+    await app.setPullRequest(reviewed, "pending");
+    await app.select("Waits for a review");
+    await app.palette("snooze until the pull", /Until the pull request changes/);
+  };
   const [before, during, family] = await Promise.all([
     start("Child stuck before", "tree_work", `launch Early${app.run} [fail], Idle one${app.run}`),
     start("Child stuck meanwhile", "tree_work", `launch Late${app.run}, Idle two${app.run}`),
     start("Family", "tree_work", `launch Done one${app.run}, Done two${app.run}`),
+    sleepForReview(),
   ]);
   await until("three sleeping parents", () =>
     [before, during, family].every(app.sleepsForChildren),
