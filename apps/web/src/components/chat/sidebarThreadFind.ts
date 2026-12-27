@@ -14,6 +14,6 @@ export function closeSidebarThreadFinds(): void {
   const popouts = useThreadPopoutStore.getState().popouts;
   for (const store of [useThreadFindStore, ...popouts.map((p) => threadFindStoreOf(p.window))]) {
     const { fromSidebar, seed } = store.getState();
-    if (fromSidebar) store.setState({ ...CLOSED_THREAD_FIND, seed });
+    if (fromSidebar) store.setState({ ...CLOSED_THREAD_FIND, seed, fromSidebar: false });
   }
 }
