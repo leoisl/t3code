@@ -87,8 +87,14 @@ describe("resolveNeedsMe", () => {
     [
       "a parent asleep for its children",
       shell("a", { snoozedUntil: CHILDREN_SNOOZE_UNTIL, snoozedAt: at(21) }),
-      { asksInText: true },
+      {},
       null,
+    ],
+    [
+      "a parent asleep for its children that asks",
+      shell("a", { snoozedUntil: CHILDREN_SNOOZE_UNTIL, snoozedAt: at(21) }),
+      { asksInText: true },
+      "asks",
     ],
     ["awake again", shell("a", { snoozedUntil: at(28), snoozedAt: at(26) }), seen, "woke"],
     [

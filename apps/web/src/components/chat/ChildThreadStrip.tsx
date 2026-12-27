@@ -23,11 +23,13 @@ import { sleepsForChildren } from "@t3tools/client-runtime/state/thread-tree";
 import { AuthOrchestrationOperateScope } from "@t3tools/contracts/auth";
 import type { EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
 import type { ScopedThreadRef } from "@t3tools/contracts/environment";
+import { useRouter } from "@tanstack/react-router";
 import * as Atom from "effect/reactivity/Atom";
 import { T, useGT, useMessages, Var } from "gt-react";
 import { useState } from "react";
 
 import { cn } from "~/lib/utils";
+import { openBeside } from "../../lib/openBeside";
 import { derivePendingUserInputProgress } from "../../pendingUserInput";
 import {
   usePendingUserInputAnswers,
@@ -72,27 +74,26 @@ const openChildrenAtom = Atom.family((parentKey: string) =>
 function ChildEntry(props: { readonly thread: Thread; readonly onOpenThread: OpenThread }) {
   const gt = useGT();
   const { thread, onOpenThread } = props;
+  const router = useRouter();
   const handoff = useAtomValue(childHandoffAtom);
   const status = resolveThreadListStatus(thread);
   const newsFor = handoff.newsFor(scopedThreadKey(refOf(thread)));
   const failed = status === "failed" || thread.latestRun?.status === "failed";
   const shown = resolveThreadStatusPresentation(gt, {
-    status:
-      status !== "ready"
-        ? status
-        : failed
-          ? "failed"
-          : newsFor === "parent" || newsFor === "user"
-            ? "input"
-            : status,
+    status: status === "ready" && failed ? "failed" : status,
     goal: thread.goal?.status === "active",
     woke: false,
+    asks: newsFor === "parent" || newsFor === "user",
     unread: thread.latestRun?.status === "completed",
   });
   return (
     <button
       type="button"
-      onClick={() => onOpenThread(thread.id, thread.environmentId)}
+      onClick={(event) => {
+        // As in the sidebar.
+        if (event.altKey && openBeside(refOf(thread), router)) return;
+        onOpenThread(thread.id, thread.environmentId);
+      }}
       className="inline-flex h-6 max-w-64 min-w-0 cursor-pointer items-center gap-1.5 rounded-md border border-border bg-background px-2 text-xs outline-none hover:bg-accent focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
     >
       {status === "ready" && sleepsForChildren(thread) && newsFor === null ? (

@@ -5,6 +5,7 @@ import { endsWithPlainQuestion } from "@t3tools/client-runtime/state/plain-quest
 import { runAtomCommand } from "@t3tools/client-runtime/state/runtime";
 import { effectiveSnoozed } from "@t3tools/client-runtime/state/thread-settled";
 import { resolveThreadListStatus } from "@t3tools/client-runtime/state/thread-status";
+import { isChildrenSnooze } from "@t3tools/client-runtime/state/thread-tree";
 import { isListedThreadLineage } from "@t3tools/contracts/orchestrationV2";
 import * as Schema from "effect/Schema";
 import * as Atom from "effect/reactivity/Atom";
@@ -84,7 +85,7 @@ export function startPlainQuestions(): () => void {
     thread.archivedAt === null &&
     thread.latestRun?.status === "completed" &&
     isListedThreadLineage(thread.lineage) &&
-    !effectiveSnoozed(thread, { now }) &&
+    (!effectiveSnoozed(thread, { now }) || isChildrenSnooze(thread.snoozedUntil)) &&
     resolveThreadListStatus(thread) === "ready";
 
   const evaluate = () => {

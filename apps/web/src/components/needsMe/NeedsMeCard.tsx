@@ -7,6 +7,7 @@ import {
   squashAtomCommandFailure,
 } from "@t3tools/client-runtime/state/runtime";
 import { canSnooze } from "@t3tools/client-runtime/state/thread-settled";
+import { isChildrenSnooze } from "@t3tools/client-runtime/state/thread-tree";
 import type { ScopedThreadRef } from "@t3tools/contracts/environment";
 import { useRouter } from "@tanstack/react-router";
 import { T, useGT, useMessages } from "gt-react";
@@ -117,7 +118,10 @@ export function NeedsMeCard({
 
   // A settled or sleeping thread cannot be blocked, and the server refuses both for one that is.
   const isBlocked = ["approval", "input", "action", "request"].includes(entry.kind);
-  const canSleep = canSnooze(thread, { now: entry.since });
+  // Settling a parent that sleeps for its children would end the work it waits for.
+  const isSleepingParent = isChildrenSnooze(thread.snoozedUntil);
+  const mustAnswer = isBlocked || isSleepingParent;
+  const canSleep = !isSleepingParent && canSnooze(thread, { now: entry.since });
   const pullRequestNews = usePullRequestNews(threadRef);
 
   /** Runs an action on the thread, and goes on to the next card once it is done. */
@@ -149,7 +153,7 @@ export function NeedsMeCard({
     }
   };
   const settle = () => {
-    if (isBlocked) return;
+    if (mustAnswer) return;
     const readAt = new Date().toISOString();
     void act(gt`Failed to settle thread`, async () => {
       const result = await settleThread(threadRef);
@@ -360,8 +364,8 @@ export function NeedsMeCard({
           <Button
             size="sm"
             variant="outline"
-            disabled={busy || hasMovedOn || isBlocked}
-            title={isBlocked ? gt`Answer it first` : undefined}
+            disabled={busy || hasMovedOn || mustAnswer}
+            title={mustAnswer ? gt`Answer it first` : undefined}
             onClick={settle}
           >
             <CheckIcon />

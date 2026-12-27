@@ -1213,12 +1213,14 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
   const lastAnswer = useAtomValue(readAnswersAtom, (answers) => answers[threadKey]);
   const news = usePullRequestNews(threadRef);
   const latestWakeAt = news?.at ?? props.wokeAt;
+  // A parent that sleeps for its children can ask about one of them.
+  const asks = (props.snoozedUntil === null || waitsForChildren) && asksInText(thread, lastAnswer);
   const { isUnread, status, isWoke, ...resolved } = resolveSidebarThreadStatus(
     thread,
     lastVisitedAt,
     latestWakeAt,
     gt,
-    props.snoozedUntil === null && asksInText(thread, lastAnswer),
+    asks,
   );
   const topStatus =
     news && resolved.topStatus?.icon === "woke"
@@ -1227,7 +1229,7 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
   const childrenWait = useChildrenWait(waitsForChildren ? thread : null);
   const shouldRecede = shouldRecedeThreadListRow({
     status,
-    isUnread: isUnread && !waitsForChildren,
+    isUnread: isUnread && (!waitsForChildren || asks),
     isWoke,
     isActive: props.isActive,
     isSelected,
@@ -1467,7 +1469,9 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
 
   const accessibility = resolveSidebarRowAccessibility({
     title: thread.title,
-    statusLabel: pendingSync ? gt`Pending` : (childrenWait?.text ?? topStatus?.label ?? null),
+    statusLabel: pendingSync
+      ? gt`Pending`
+      : ((asks ? undefined : childrenWait?.text) ?? topStatus?.label ?? null),
     projectDisplayName: props.projectDisplayName,
     isActive: props.isActive,
   });
@@ -1786,7 +1790,7 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
   // The status takes the time's place, wherever the layout puts the time.
   const statusNode = pendingSync ? (
     <PendingSyncLabel />
-  ) : waitsForChildren ? (
+  ) : waitsForChildren && !asks ? (
     <span className="inline-flex min-w-0 items-center gap-1 text-info-foreground">
       <AlarmClockIcon aria-hidden className="size-3 shrink-0" />
       <span className="truncate">{childrenWait?.text}</span>
@@ -2207,13 +2211,13 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
                     <span className="text-xs">
                       <PendingSyncLabel />
                     </span>
-                  ) : childrenWait && variantAction === "unsnooze" ? (
+                  ) : childrenWait && !asks && variantAction === "unsnooze" ? (
                     // The row's label and its hover card have the full text.
                     <span className="inline-flex items-center gap-1 text-xs text-info-foreground tabular-nums">
                       <AlarmClockIcon aria-hidden className="size-3 shrink-0" />
                       {childrenWait.count || null}
                     </span>
-                  ) : variantAction === "unsnooze" && props.snoozedUntil !== null ? (
+                  ) : variantAction === "unsnooze" && props.snoozedUntil !== null && !asks ? (
                     <span className="inline-flex min-w-0 items-center gap-1 whitespace-nowrap text-xs text-info-foreground tabular-nums">
                       {/* The clock tells a wake time from an age at a glance. */}
                       <AlarmClockIcon aria-hidden className="size-3 shrink-0" />

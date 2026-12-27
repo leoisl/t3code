@@ -12,6 +12,7 @@ import {
   resolveThreadListRowStatus,
   resolveThreadRequest,
 } from "./threadStatus.ts";
+import { isChildrenSnooze } from "./threadTree.ts";
 
 /** Why a thread needs the user, most urgent first. */
 export type NeedsMeKind =
@@ -68,7 +69,9 @@ function resolveKind(
   { lastVisitedAt, asksInText, isAwaitedByParent, pullRequestWokeAt, now }: NeedsMeFacts,
 ): NeedsMeKind | null {
   if (thread.archivedAt !== null || thread.settledOverride === "settled") return null;
-  if (effectiveSnoozed(thread, { now })) return null;
+  // A parent that sleeps for its children can ask about one it could not help.
+  if (effectiveSnoozed(thread, { now }))
+    return asksInText && isChildrenSnooze(thread.snoozedUntil) ? "asks" : null;
   const request = resolveThreadRequest(thread);
   if (request !== null) return request;
   const status = resolveThreadListRowStatus({ ...thread, lastVisitedAt });
