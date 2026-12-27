@@ -10,7 +10,7 @@ import type { EnvironmentThreadShell } from "./models.ts";
 import { filterSearchableThreads } from "./threadSearch.ts";
 import { isIndefiniteSnooze, type SnoozePreset } from "./threadSettled.ts";
 import { sortThreads } from "./threadSort.ts";
-import { isChildrenSnooze } from "./threadTree.ts";
+import { isChildrenSnooze, type ThreadParents } from "./threadTree.ts";
 
 const SettleWait = Schema.Struct({
   blocker: ScopedThreadRef,
@@ -31,12 +31,16 @@ export function settleWaitPresets(
   thread: EnvironmentThreadShell,
   candidates: ReadonlyArray<EnvironmentThreadShell>,
   waits: SettleWaits,
+  parents: ThreadParents,
   liveEnvironmentIds: ReadonlySet<EnvironmentId>,
 ): ReadonlyArray<SnoozePreset> {
   const refOf = (shell: EnvironmentThreadShell) => scopeThreadRef(shell.environmentId, shell.id);
   // The thread and all that wait on it, also through others: the loop visits what it adds.
   const waiting = new Set([scopedThreadKey(refOf(thread))]);
   for (const key of waiting) {
+    // A parent sleeps until its children are settled.
+    const parentKey = parents[key];
+    if (parentKey) waiting.add(parentKey);
     for (const [waitingKey, wait] of Object.entries(waits)) {
       if (scopedThreadKey(wait.blocker) === key) waiting.add(waitingKey);
     }
