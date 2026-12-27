@@ -294,4 +294,20 @@ describe("startThreadTree", () => {
     await vi.advanceTimersByTimeAsync(20_000);
     expect(window.sent[0]).toBe("sleep");
   });
+
+  it("BUG HUNT: stops asking for a sleep that the server has already answered", async () => {
+    using window = openWindow([parent({})]);
+    await vi.advanceTimersByTimeAsync(1_000);
+    const child = row("child", { createdAt: time("10:16:00") });
+    window.show(parent({}), child);
+    await vi.advanceTimersByTimeAsync(2_000);
+    window.show(parent(), child);
+    await vi.advanceTimersByTimeAsync(3_000);
+    expect(window.sent).toEqual(["sleep"]);
+    // Settled, and Undo stopped before its second step, the snooze. The parent is awake with the
+    // same turn, and the server answers the used command id from its receipt.
+    window.show(parent({}), child);
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(window.sent.length).toBeLessThan(5);
+  });
 });
