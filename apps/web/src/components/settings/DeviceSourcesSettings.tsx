@@ -790,7 +790,7 @@ function PlatformIcon(props: {
           />
         ) : null}
       </PopoverTrigger>
-      <PopoverPopup side="top" align="end" width="sm">
+      <PopoverPopup side="top" align="end" width="sm" className="break-words">
         <p className="text-sm font-medium">
           {available
             ? partial
@@ -826,7 +826,7 @@ function PlatformIcon(props: {
                             : undefined;
                         return (
                           <dd key={environment.environmentId}>
-                            <span dir="auto" className="block break-words">
+                            <span dir="auto" className="block">
                               {environment.label}
                             </span>
                             {reason ? (
@@ -847,10 +847,8 @@ function PlatformIcon(props: {
               const entry = availability(environment);
               return (
                 <div key={environment.environmentId}>
-                  <dt dir="auto" className="break-words text-muted-foreground">
-                    {environment.label}
-                  </dt>
-                  <dd className={cn("break-words", !entry?.available && "text-muted-foreground")}>
+                  <dt dir="auto">{environment.label}</dt>
+                  <dd className="text-muted-foreground">
                     {entry?.available
                       ? gt({ context: "device platform status" })`Available`
                       : (entry?.reason ?? gt`Not available`)}
