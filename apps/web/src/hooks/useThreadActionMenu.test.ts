@@ -54,10 +54,12 @@ vi.mock("react", () => ({
   useCallback: (callback: unknown) => callback,
   useMemo: (factory: () => unknown) => factory(),
 }));
-vi.mock("../lib/openBeside", () => ({
-  openBesideMenuItems: () => [],
-  runOpenBesideMenuItem: () => false,
+vi.mock("../components/customThreadMenu", () => ({
+  readAlertsMuted: () => undefined,
+  runCustomThreadMenuItem: () => false,
+  withOpenBeside: (items: unknown) => items,
 }));
+vi.mock("../components/threadWaitPresets", () => ({ threadWaitPresets: () => [] }));
 vi.mock("../threadPopoutActions", () => ({ popOutThread: vi.fn() }));
 vi.mock("@tanstack/react-router", () => ({
   useRouter: () => ({ navigate: async () => recordEffect("project-settings") }),

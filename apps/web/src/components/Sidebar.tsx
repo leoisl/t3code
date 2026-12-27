@@ -313,11 +313,11 @@ import {
   SidebarSectionHeader,
   SidebarSectionPlaceholder,
 } from "./sidebar/SidebarListMarkers";
-import { besideContextMenu, openBeside } from "../lib/openBeside";
+import { openBeside } from "../lib/openBeside";
 import { useSidebarProfileStore } from "../sidebarProfile";
-import { setThreadMuted, threadMutedAtom } from "../state/threadMute";
 import { closeSidebarThreadFinds } from "./chat/threadFindStore";
 import type { SnoozeChoice } from "./customSnoozeDialogStore";
+import { customThreadMenu, readAlertsMuted } from "./customThreadMenu";
 import { pullRequestSnoozePresets } from "./pullRequestSnooze";
 import { SidebarNeedsMeRow } from "./sidebar/SidebarNeedsMeRow";
 import {
@@ -345,6 +345,7 @@ import {
   useProfileSettledPages,
   useSidebarProfile,
 } from "./sidebar/useSidebarProfile";
+import { threadWaitPresets } from "./threadWaitPresets";
 
 declare module "@tanstack/react-router" {
   interface HistoryState {
@@ -3250,15 +3251,13 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
       );
       // Presets sync across environments, so the first selected thread's stand for all.
       const menuOpenedAt = new Date();
-      const snoozePresets = [
-        ...resolveSnoozePresets(
-          menuOpenedAt,
-          timestampFormat,
-          selectedThreads[0]!.environmentId,
-          messages,
-        ),
-        ...pullRequestSnoozePresets(selectedThreads, messages),
-      ];
+      const snoozePresets = resolveSnoozePresets(
+        menuOpenedAt,
+        timestampFormat,
+        selectedThreads[0]!.environmentId,
+        messages,
+        pullRequestSnoozePresets(selectedThreads, messages),
+      );
       const groups = joinableGroups(selectedThreads);
       const clicked = await settlePromise(() =>
         api.contextMenu.show(
@@ -3587,12 +3586,12 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
           timestampFormat,
           thread.environmentId,
           messages,
-          thread,
+          threadWaitPresets(thread, messages),
         );
         // The menu item the user reads decides the action, also when the pop-out closes meanwhile.
         const wasPoppedOut = isThreadPoppedOut(threadRef);
         const clicked = await settlePromise(() =>
-          besideContextMenu(api, threadRef, messages, router).show(
+          customThreadMenu(api, threadRef, messages, router).show(
             buildSidebarThreadMenuItems(
               {
                 canOperate: readEnvironmentScope(
@@ -3611,7 +3610,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                 isRegeneratingTitle,
                 isRunning: !threadRuntimeCanArchive(thread.runtime),
                 hasCompletedRun: canMarkLatestRunUnread(thread.latestRun, thread.source),
-                alertsMuted: appAtomRegistry.get(threadMutedAtom(threadKey)),
+                alertsMuted: readAlertsMuted(threadRef),
                 canShareWithGuest: appAtomRegistry.get(
                   canShareWithGuestAtom(threadRef.environmentId),
                 ),
@@ -3737,10 +3736,6 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
           }
           case "mark-unread":
             markThreadUnread(threadRef);
-            return;
-          case "mute":
-          case "unmute":
-            setThreadMuted(appAtomRegistry, threadRef, clicked.value === "mute");
             return;
           case "copy-path":
             if (!threadWorkspacePath) {

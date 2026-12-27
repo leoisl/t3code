@@ -555,12 +555,10 @@ function SnoozeMenuButton(props: {
   const { open, onOpenChange, onSnooze, timestampFormat, environmentId, onDismissWoke } = props;
   const gt = useGT();
   const messages = useMessages();
+  const waits = open ? pullRequestSnoozePresets([props.thread], messages) : undefined;
   const presets = open
-    ? [
-        // oxlint-disable-next-line react/purity -- Presets are resolved only while the menu is open, so each opening reads a fresh time.
-        ...resolveSnoozePresets(new Date(), timestampFormat, environmentId, messages),
-        ...pullRequestSnoozePresets([props.thread], messages),
-      ]
+    ? // oxlint-disable-next-line react/purity -- Presets are resolved only while the menu is open, so each opening reads a fresh time.
+      resolveSnoozePresets(new Date(), timestampFormat, environmentId, messages, waits)
     : [];
   return (
     <Menu open={open} onOpenChange={onOpenChange}>
