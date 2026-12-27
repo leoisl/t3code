@@ -14,7 +14,6 @@ import type {
   ProviderRequestKind,
 } from "@t3tools/contracts/providerPolicy";
 import * as Atom from "effect/reactivity/Atom";
-import { truncateEnd } from "../threadPullRequests.ts";
 import { parseThreadKey, threadKey } from "./entities.ts";
 import {
   getProjectionArrayReplacementIndex,
@@ -27,6 +26,7 @@ import type { AtomCommandResult } from "./runtime.ts";
 import type { ThreadStructure, ThreadStructureVisibleTurnItem } from "./models.ts";
 import { mSource, msg } from "gt-i18n";
 import type { M } from "gt-i18n";
+import { approvalCommandSummary } from "./approvalCommandSummary.ts";
 
 export type ApprovalResponder = (
   requestId: RuntimeRequestId,
@@ -546,47 +546,6 @@ export function makeThreadRequestsResolvedAnnouncer(
   };
 }
 
-const VT_ESCAPES =
-  /(?:\u001B\[|\u009B)[0-?]*[ -/]*[@-~]|(?:\u001B\]|\u009D)[^\u0007\u001B\u009C\u009D]*(?:\u0007|\u001B\\|\u009C)|\u001B[PX^_][^\u001B\u009C]*(?:\u001B\\|\u009C)|\u001B[ -/]*[0-~]/gu;
-
-function approvalCommandSummary(
-  projection: Pick<ThreadStructure, "turnItems">,
-  request: OrchestrationV2RuntimeRequest,
-  item: ThreadStructure["turnItems"][number] | undefined,
-): string | undefined {
-  const approval = item?.type === "approval_request" ? item : undefined;
-  const runId = approval?.runId;
-  const cmds = projection.turnItems.filter(
-    (
-      c,
-    ): c is Extract<ThreadStructure["turnItems"][number], { readonly type: "command_execution" }> =>
-      c.type === "command_execution" &&
-      (runId !== undefined
-        ? c.runId === runId
-        : !request.providerTurnId || c.providerTurnId === request.providerTurnId),
-  );
-  if (cmds.length === 0) return undefined;
-  const refs = [request.nativeRequestRef, approval?.nativeItemRef];
-  const detail = approval?.prompt?.trim();
-  const reason = approval?.reason?.trim();
-  const matched = cmds.findLast(
-    (c) =>
-      c.nativeItemRef?.nativeId != null &&
-      refs.some(
-        (r) => r?.driver === c.nativeItemRef!.driver && r.nativeId === c.nativeItemRef!.nativeId,
-      ),
-  );
-  const live = matched
-    ? []
-    : cmds.filter(
-        (c) => ["pending", "running", "waiting"].includes(c.status) && c.input.trim() === detail,
-      );
-  const raw = (matched ?? (live.length === 1 ? live[0] : undefined))?.description;
-  const summary = raw?.replace(VT_ESCAPES, "").trim();
-  if (!summary || summary === detail || summary === reason) return undefined;
-  return truncateEnd(summary, 512);
-}
-
 export function derivePendingThreadRequests(
   projection: Pick<ThreadStructure, "runtimeRequests" | "turnItems">,
 ): PendingThreadRequests {
@@ -622,15 +581,13 @@ export function derivePendingThreadRequests(
     const item = projection.turnItems.findLast(
       (candidate) => candidate.type === "approval_request" && candidate.requestId === request.id,
     );
-    const commandSummary =
-      request.kind === "command" ? approvalCommandSummary(projection, request, item) : undefined;
     approvals.push({
       requestId: request.id,
       requestKind: request.kind,
       createdAt: DateTime.formatIso(request.createdAt),
       ...(item?.type === "approval_request" && item.prompt ? { detail: item.prompt } : {}),
       ...(item?.type === "approval_request" && item.reason ? { reason: item.reason } : {}),
-      ...(commandSummary ? { commandSummary } : {}),
+      ...approvalCommandSummary(projection, request, item),
       ...(item?.type === "approval_request" && item.fullAccessOverride
         ? { fullAccessOverride: item.fullAccessOverride }
         : {}),
