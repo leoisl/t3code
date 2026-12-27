@@ -46,7 +46,7 @@ import { ChildrenWaitLabel } from "../sidebar/SidebarThreadTree";
 import { resolveThreadStatusPresentation, TopStatusIcon } from "../sidebar/SidebarThreadRow";
 import { Button, InlineButton } from "../ui/button";
 import { Input } from "../ui/input";
-import { BackgroundThreadContext } from "./backgroundThread";
+import { HiddenThreadContext } from "./backgroundThread";
 import { ChildApproval } from "./ChildThreadApprovals";
 import { ComposerPendingUserInputPanel } from "./ComposerPendingUserInputPanel";
 
@@ -215,7 +215,7 @@ function ChildQuestion(props: {
         </T>
       </p>
       {/* The number keys belong to the open thread. */}
-      <BackgroundThreadContext value={true}>
+      <HiddenThreadContext value={true}>
         <ComposerPendingUserInputPanel
           pendingUserInputs={[request]}
           cwd={thread.worktreePath ?? undefined}
@@ -245,7 +245,7 @@ function ChildQuestion(props: {
             )
           }
         />
-      </BackgroundThreadContext>
+      </HiddenThreadContext>
       <form
         className="flex items-center gap-2 px-3 pt-1 pb-3"
         onSubmit={(event) => {

@@ -4,7 +4,7 @@ import { useEffect, useRef } from "react";
 import { isMacPlatform } from "../../lib/utils";
 import { isCommandPaletteOpen } from "../../commandPaletteBus";
 import { getTerminalFocusOwner } from "../../lib/terminalFocus";
-import { isInSideChatPane } from "../../lib/sideChatPane";
+import { isPasteInSideChatPane } from "../../lib/sideChatPane";
 import { isPreviewFocused } from "../../lib/previewFocus";
 import { useOwnerWindow } from "../../lib/ownerWindow";
 import type { ThreadId } from "@t3tools/contracts/baseSchemas";
@@ -36,7 +36,8 @@ export function usePasteToFocusComposer(
       // Consumed by any paste, routed or not, so it cannot leak into the next one.
       const bypassAutoAttachment = Date.now() <= pasteAsTextShortcutUntilRef.current;
       pasteAsTextShortcutUntilRef.current = 0;
-      if (isCommandPaletteOpen(view) || isInSideChatPane(event.target) !== beside) return;
+      if (isCommandPaletteOpen(view) || isPasteInSideChatPane(event, view.document) !== beside)
+        return;
       if (getTerminalFocusOwner(view.document) !== null || isPreviewFocused(view.document)) return;
       if (composerRef.current?.isModelPickerOpen()) return;
       const clipboardData = event.clipboardData;
