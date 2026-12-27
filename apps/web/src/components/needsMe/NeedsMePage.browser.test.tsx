@@ -1,3 +1,4 @@
+import { AuthOrchestrationReadScope } from "@t3tools/contracts/auth";
 import { RuntimeRequestId, ThreadId } from "@t3tools/contracts/baseSchemas";
 import type {
   OrchestrationV2RuntimeRequest,
@@ -20,6 +21,8 @@ import {
 } from "../../../test/fakeEnvironment";
 import { openApp } from "../../../test/openApp";
 import { useComposerDraftStore } from "../../composerDraftStore";
+import { appAtomRegistry } from "../../rpc/atomRegistry";
+import { environmentSession } from "../../state/session";
 // Loaded with their routes otherwise, which could take longer than a test may.
 import "../ChatView";
 import "./NeedsMePage";
@@ -374,4 +377,16 @@ it("does not show an older answer as the last one while the thread loads", async
 
   updateThread(worker(2));
   await expect.element(page.getByText("Answer 1 for worker.")).toBeVisible();
+});
+
+// Last, because the app remembers for a while what this device may do.
+it("says why a question can't be answered from a device that may not", async () => {
+  using _environment = installFakeEnvironment([askingThread("asker")], {
+    scopes: [AuthOrchestrationReadScope],
+  });
+  await using _app = await openApp("/needs-me");
+  appAtomRegistry.refresh(environmentSession.sessionStateAtom(ENVIRONMENT_ID));
+
+  await expect.element(page.getByText("This connection cannot change threads.")).toBeVisible();
+  await expect.element(page.getByRole("button", { name: "Next question" })).toBeDisabled();
 });

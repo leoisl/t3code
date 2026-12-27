@@ -17,6 +17,7 @@ import { openBeside } from "../../lib/openBeside";
 import { childHandoffAtom } from "../../state/childHandoff";
 import { familiesAtom } from "../../state/threadTreeService";
 import { environmentThreadDetails } from "../../state/threads";
+import { CannotAnswerNote } from "../needsMe/CannotAnswerNote";
 import { ThreadQuestion } from "../needsMe/ThreadQuestion";
 import { useInputHold } from "../needsMe/useInputHold";
 import { ChildrenWaitLabel } from "../sidebar/SidebarThreadTree";
@@ -146,6 +147,7 @@ function ChildRequests(props: {
           />
         </section>
       ))}
+      {shown === "" ? null : <CannotAnswerNote thread={thread} />}
     </>
   );
 }

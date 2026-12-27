@@ -25,6 +25,7 @@ import {
 import { useOrchestrationCommand } from "../../state/use-orchestration-command";
 import { ChildApproval } from "../chat/ChildThreadApprovals";
 import { Button } from "../ui/button";
+import { CannotAnswerNote } from "./CannotAnswerNote";
 import { ReplyBox } from "./ReplyBox";
 import { questionKey, replyKey, setReplyDraft, useReplyDrafts } from "./replyDrafts";
 import { type AnswerState, ThreadQuestion } from "./ThreadQuestion";
@@ -151,14 +152,13 @@ function ThreadRequests({
     if (requestId !== undefined) onNewRequest();
   }, [requestId, onNewRequest]);
 
-  if (requestId === undefined) {
-    if (requests === null || isClosed) return null;
+  if (isClosed && requestId === undefined) return null;
+  if (requests !== null && requestId === undefined)
     return (
       <p className="text-sm text-muted-foreground">
         <T>What it waits for can only be done in the thread itself.</T>
       </p>
     );
-  }
   return (
     <>
       {approvals.map((approval) => (
@@ -188,6 +188,7 @@ function ThreadRequests({
           />
         </div>
       ) : null}
+      {isClosed ? null : <CannotAnswerNote thread={thread} />}
     </>
   );
 }
