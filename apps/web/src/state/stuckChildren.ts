@@ -170,8 +170,9 @@ export function startStuckChildren(
   const failures = new Map<string, number>();
   const readAnswer = (ref: ScopedThreadRef, runId: string) => {
     const key = answerKey(scopedThreadKey(ref), runId);
-    if (reading.size >= MAX_READS || reading.has(key) || readShell(ref.environmentId) === null)
-      return;
+    // For the first moments after a start, a parent counts as "reading" with its answer here, too.
+    if (answers.has(key) || reading.has(key) || reading.size >= MAX_READS) return;
+    if (readShell(ref.environmentId) === null) return;
     reading.add(key);
     void readRecords(ref, ["messages"]).then((result) => {
       reading.delete(key);

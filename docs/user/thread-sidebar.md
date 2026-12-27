@@ -13,7 +13,7 @@ The app remembers your choices on this device. New environments appear by defaul
 On web and desktop, the icons above **Settings** switch the sidebar between **All projects**, **Work**, and **Personal**. A thread is personal when the name of the account that runs it starts with "Personal", and work otherwise. An account without a name of its own, only its provider's, such as "Claude", goes by its ID instead: `personal-claude` is personal. To move an account to the other profile, change its **Display name** in **Settings → Providers**.
 
 - Opening a thread from another profile, for example from the command palette, switches the sidebar to that profile. So does continuing the open thread on an account from another profile. Reloading keeps the profile you chose.
-- In **Work** or **Personal**, a new thread uses an account of that profile: the open thread's if it belongs there, otherwise the one you used last. A model default that a project sets for itself still applies. Once you have typed something, the thread keeps its account when you pick another profile.
+- In **Work** or **Personal**, a new thread uses an account of that profile: the open thread's if it belongs there, otherwise the one you used last. A model default that a project sets for itself still applies. Until you type something, the thread goes along when you pick another profile, also with a model you picked by hand. After that it keeps its account.
 - A dot marks a profile with threads that are running, finished, failed, or waiting for you.
 - Choosing a profile clears the project filter.
 - **Keys**: `Ctrl+1` for **All projects**, `Ctrl+2` for **Work** and `Ctrl+3` for **Personal** on macOS; `Alt+1`, `Alt+2` and `Alt+3` on Windows and Linux. They work while you type, but not in the terminal. A key that you bind to something else in **Settings → Keybindings** is yours. The command palette has **Switch to Work** and so on.
@@ -133,13 +133,14 @@ The page shows one card per thread, with your last message, the agent's last ans
 | ---------- | ---------------------------------------------------------- |
 | `A`, `D`   | Approve or decline the first approval                      |
 | `1` to `9` | Choose an answer to a question                             |
-| `Enter`    | Send the answer, or go to the next question                |
+| `Enter`    | Send what you chose or typed, or go to the next question   |
 | `R`        | Write a reply                                              |
 | `S`, `Z`   | Settle or snooze the thread                                |
 | `J`, `K`   | Next or previous card. A skipped card comes round again    |
 | `O`        | Open the thread. Back returns to its place among the cards |
 | `Esc`      | Leave the text box, or the page. It never settles anything |
 
+- To answer a question with none of its choices, click the button. No key does that.
 - If a thread moves on without you, for example because you answered on your phone, the card says so and nothing is sent. Text you typed stays until you go on.
 - A child thread whose parent sleeps until it is settled stays on the page until you settle it, also when you have read it.
 - A thread that waits on an approval or a question can't be settled before you answer.
