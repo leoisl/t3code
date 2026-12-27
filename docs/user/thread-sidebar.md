@@ -16,6 +16,9 @@ On web and desktop, the icons above **Settings** switch the sidebar between **Al
 - In **Work** or **Personal**, a new thread uses an account of that profile: the open thread's if it belongs there, otherwise the one you used last. A model default that a project sets for itself still applies. Once you have typed something, the thread keeps its account when you pick another profile.
 - A dot marks a profile with threads that are running, finished, failed, or waiting for you.
 - Choosing a profile clears the project filter.
+- **Keys**: `Ctrl+1` for **All projects**, `Ctrl+2` for **Work** and `Ctrl+3` for **Personal** on macOS; `Alt+1`, `Alt+2` and `Alt+3` on Windows and Linux. They work while you type, but not in the terminal. A key that you bind to something else in **Settings → Keybindings** is yours. The command palette has **Switch to Work** and so on.
+- **Swipe**: On macOS, swipe left or right with two fingers over the sidebar to go one profile further. Over the chat, the same swipe still goes back and forward.
+- **Color**: **Work** and **Personal** each tint the sidebar. Right-click an icon to choose another color or none.
 - A **Settled** count such as **3+** means older threads are not loaded yet. Open **Settled** to load them.
 
 ## Start a thread

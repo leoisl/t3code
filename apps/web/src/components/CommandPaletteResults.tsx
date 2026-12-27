@@ -341,7 +341,7 @@ const CommandPaletteResultRow = memo(function CommandPaletteResultRow(props: {
         props.item.shortcutCommand,
         props.item.shortcutContext && { context: props.item.shortcutContext },
       )
-    : null;
+    : props.item.shortcutLabel;
 
   return (
     <CommandItem

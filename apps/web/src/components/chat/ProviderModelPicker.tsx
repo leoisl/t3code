@@ -2,6 +2,8 @@ import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import type { ResolvedKeybindingsConfig } from "@t3tools/contracts/keybindings";
 import { ANTIGRAVITY_DEFAULT_MODEL } from "@t3tools/contracts/model";
 import type { ProviderInstanceId, ProviderDriverKind } from "@t3tools/contracts/providerInstance";
+import type { ServerProvider } from "@t3tools/contracts/server";
+import { refreshUsageLimits } from "@t3tools/client-runtime/state/usage";
 import { RegistryContext } from "@effect/atom-react";
 import { T, useGT, plural, part } from "gt-react";
 import {
@@ -23,6 +25,7 @@ import { ModelPickerContent, resolveModelPickerSelectedModel } from "./ModelPick
 import { retainedModelWhileProviderLocked } from "./ProviderModelPicker.logic";
 import { ChatGptSharingControl } from "./ChatGptSharingControl";
 import { ProviderInstanceIcon } from "./ProviderInstanceIcon";
+import { ProviderUsageMeter, useProviderUsageBars } from "./ProviderUsageBars";
 import { ModelEsque, getDisplayModelName, getTriggerDisplayModelName } from "./providerIconUtils";
 import {
   resolveProviderInstanceInitials,
@@ -32,6 +35,7 @@ import {
 import { ComposerControl, type ComposerControlSize } from "./ComposerControl";
 import { takeOpenTarget, useComposerMenuProps } from "./composerEventScope";
 import { shortcutLabelForCommand } from "../../keybindings";
+import { environmentPresentations } from "../../state/presentation";
 import { serverEnvironment } from "../../state/server";
 import { useAtomCommand } from "../../state/use-atom-command";
 import { SharedTooltipTrigger } from "../ui/shared-tooltip";
@@ -90,6 +94,11 @@ function lockBackgroundScroll(popup: HTMLElement | null) {
     body.style.overflow = previousBodyOverflow;
     body.style.paddingRight = previousBodyPaddingRight;
   };
+}
+
+// Its own component, so the minute clock does not render the whole picker again.
+function ComposerUsageMeter({ snapshot }: { snapshot: ServerProvider | undefined }) {
+  return <ProviderUsageMeter bars={useProviderUsageBars(snapshot)} className="w-6" />;
 }
 
 /** What a docked effort column needs from its picker: the model it serves. */
@@ -153,9 +162,24 @@ export const ProviderModelPicker = memo(function ProviderModelPicker(props: {
     if (config?.environment.capabilities.modelCatalogRefresh !== true) return;
     void refreshProviders({ environmentId, input: { modelCatalogOnly: true } });
   });
+  // Reads the limits as opening Usage does, and shares its pause of a few minutes.
+  const refreshLimits = useEffectEvent(() => {
+    const environmentId = props.environmentId;
+    if (environmentId === null) return;
+    // A request that cannot arrive would still start the pause.
+    const presentation = registry.get(environmentPresentations.presentationAtom(environmentId));
+    if (presentation?.connection.phase !== "connected") return;
+    void refreshUsageLimits(
+      environmentId,
+      () => refreshProviders({ environmentId, input: { limitsOnly: true, fresh: false } }),
+      true,
+    );
+  });
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- asks the server for newly released models on every open; a parent, a keybinding or the palette can open the picker, so no one handler sees them all
   useEffect(() => {
-    if (isMenuOpen) refreshModelCatalog();
+    if (!isMenuOpen) return;
+    refreshModelCatalog();
+    refreshLimits();
   }, [isMenuOpen]);
   const gt = useGT();
   const searchInputRef = useRef<HTMLInputElement>(null);
@@ -472,6 +496,9 @@ export const ProviderModelPicker = memo(function ProviderModelPicker(props: {
               {triggerText}
             </SharedTooltipTrigger>
           )}
+          {props.isComposerOwned && !selectedEntries ? (
+            <ComposerUsageMeter snapshot={activeEntry?.snapshot} />
+          ) : null}
           {props.triggerSuffix}
           {selectedModel?.isUnavailable && !selectedEntries && props.triggerLabel === undefined ? (
             <Badge variant="outline" size="sm">

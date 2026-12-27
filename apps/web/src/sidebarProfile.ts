@@ -68,3 +68,18 @@ export const useSidebarProfileStore = create<{
     set({ profile });
   },
 }));
+
+// The sidebar's own pick also drops its project filter and lets go of the open thread.
+let sidebarSelect: ((profile: SidebarProfile) => void) | null = null;
+
+export function setSidebarProfileSelect(select: (profile: SidebarProfile) => void): () => void {
+  sidebarSelect = select;
+  return () => {
+    if (sidebarSelect === select) sidebarSelect = null;
+  };
+}
+
+/** Picks a profile from outside the sidebar, which Settings unmounts. */
+export function selectSidebarProfile(profile: SidebarProfile): void {
+  (sidebarSelect ?? useSidebarProfileStore.getState().setProfile)(profile);
+}

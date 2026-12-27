@@ -308,6 +308,7 @@ import { IssueGlyph } from "~/components/issue/issuePresentation";
 import { useThreadRouteTarget } from "../hooks/useThreadRouteTarget";
 import { threadRecentUse } from "@t3tools/shared/paletteSearch";
 import { SharedTooltipTrigger } from "./ui/shared-tooltip";
+import { sidebarProfilePaletteItems } from "./sidebar/sidebarProfilePaletteItems";
 
 const EMPTY_BROWSE_ENTRIES: FilesystemBrowseResult["entries"] = [];
 const ADD_PROJECT_ENTRY_GROUP = "add-project";
@@ -1942,6 +1943,7 @@ function OpenCommandPaletteDialog(props: {
     });
   }
 
+  actionItems.push(...sidebarProfilePaletteItems(keybindings, messages));
   actionItems.push(changeThemeItem);
   actionItems.push(changeAppearanceItem);
 
