@@ -1,5 +1,4 @@
 import { Toolbar } from "@base-ui/react/toolbar";
-import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import type { ProviderInstanceId } from "@t3tools/contracts/providerInstance";
 import { memo, type Dispatch, type SetStateAction, useLayoutEffect, useRef, useState } from "react";
 import { msg, T, useMessages } from "gt-react";
@@ -7,18 +6,19 @@ import { PlusIcon, StarIcon } from "lucide-react";
 import { ProviderInstanceIcon } from "./ProviderInstanceIcon";
 import { Tooltip, TooltipPopup, TooltipTrigger } from "../ui/tooltip";
 import { cn } from "~/lib/utils";
-import {
-  ProviderUsageMeter,
-  ProviderUsageTooltip,
-  useProviderUsageBars,
-  useUsageBarsLines,
-} from "./ProviderUsageBars";
 import type { MessageResolver } from "../../i18n/messages";
 import {
   isProviderInstancePickerReady,
   shouldShowInstanceBadge,
   type ProviderInstanceEntry,
 } from "../../providerInstances";
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
+import {
+  ProviderUsageMeter,
+  ProviderUsageTooltip,
+  useProviderUsageBars,
+  useUsageBarsLines,
+} from "./ProviderUsageBars";
 
 function describeUnavailableInstance(
   entry: ProviderInstanceEntry,
@@ -54,7 +54,7 @@ function describeUnavailableInstance(
 const PICKER_TOOLTIP_SIDE = "left" as const;
 const PICKER_TOOLTIP_SIDE_OFFSET = 8;
 const RAIL_BUTTON_CLASS_NAME =
-  "relative isolate flex w-full cursor-pointer items-center justify-center rounded-md transition-colors hover:bg-foreground/10 focus-visible:bg-foreground/10 focus-visible:outline-none";
+  "relative isolate flex w-full cursor-pointer aspect-square items-center justify-center rounded-md transition-colors hover:bg-foreground/10 focus-visible:bg-foreground/10 focus-visible:outline-none";
 
 const ModelPickerSidebarItem = memo(function ModelPickerSidebarItem(props: {
   environmentId: EnvironmentId | null;
@@ -88,7 +88,7 @@ const ModelPickerSidebarItem = memo(function ModelPickerSidebarItem(props: {
     <Toolbar.Button
       className={cn(
         RAIL_BUTTON_CLASS_NAME,
-        usageBars.length > 0 ? "flex-col gap-2 pt-1 pb-1.5" : "aspect-square",
+        usageBars.length > 0 && "aspect-auto flex-col gap-2 pt-1 pb-1.5",
         isDisabled && "opacity-50 cursor-not-allowed hover:bg-transparent",
       )}
       data-provider-accent-color={props.entry.accentColor}
@@ -234,7 +234,7 @@ export const ModelPickerSidebar = memo(function ModelPickerSidebar(props: {
                   <TooltipTrigger
                     render={
                       <Toolbar.Button
-                        className={cn(RAIL_BUTTON_CLASS_NAME, "aspect-square")}
+                        className={RAIL_BUTTON_CLASS_NAME}
                         onClick={() => props.onSelectInstance("favorites")}
                         type="button"
                         aria-label={m(msg("Favorites"))}
@@ -284,7 +284,7 @@ export const ModelPickerSidebar = memo(function ModelPickerSidebar(props: {
                 <Toolbar.Button
                   className={cn(
                     RAIL_BUTTON_CLASS_NAME,
-                    "aspect-square text-muted-foreground hover:text-foreground focus-visible:text-foreground",
+                    "text-muted-foreground hover:text-foreground focus-visible:text-foreground",
                   )}
                   onClick={props.onAddProvider}
                   type="button"

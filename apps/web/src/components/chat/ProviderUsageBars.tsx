@@ -60,6 +60,15 @@ export function ProviderUsageTooltip(props: {
   );
 }
 
+/** Its own component, so the minute clock does not render the whole picker again. */
+export function ComposerUsageMeter({
+  snapshot,
+}: {
+  readonly snapshot: ServerProvider | undefined;
+}) {
+  return <ProviderUsageMeter bars={useProviderUsageBars(snapshot)} className="w-6" />;
+}
+
 export function ProviderUsageMeter(props: {
   readonly bars: readonly ProviderUsageBar[];
   readonly className?: string;
