@@ -85,6 +85,8 @@ const DONE_ID = `${AUTOMATIC_ID}done:`;
 export const isAutomaticMessageId = (id: string) => id.startsWith(AUTOMATIC_ID);
 /** Agents that can't help each other stop here, until the user writes to one of them. */
 const MAX_MESSAGES_PER_CHILD = 3;
+/** The same for a parent that starts another child for each one that fails. */
+const MAX_MESSAGES_IN_A_ROW = 6;
 export const MAX_CHILDREN_PER_MESSAGE = 20;
 
 // FNV-1a. Stored with the messages, so it must never change.
@@ -163,23 +165,33 @@ export const userWroteAt = (messages: ReadonlyArray<Message>): number =>
  * all turns of a thread, but only its latest messages.
  */
 export function judgeStuckCase(
-  parentRuns: ReadonlyArray<Pick<OrchestrationV2Run, "userMessageId" | "requestedAt">>,
+  parentRuns: ReadonlyArray<Pick<OrchestrationV2Run, "userMessageId" | "requestedAt" | "ordinal">>,
   { childKey, caseId }: CaseRef,
   /** When the user last wrote to the parent or the child. */
   since: number,
 ): "told" | "exhausted" | "untold" {
   const child = hash(childKey);
-  let count = 0;
-  for (const { userMessageId: id, requestedAt } of parentRuns) {
-    if (!isStuckMessageId(id)) continue;
-    if (isCaseIn(id, { childKey, caseId })) return "told";
-    if (
-      DateTime.toEpochMillis(requestedAt) > since &&
-      casesIn(id).some((candidate) => candidate.startsWith(`${child}.`))
-    )
-      count += 1;
+  const stuckInRow = new Set<string>();
+  let aboutChild = 0;
+  let inARow = 0;
+  for (const run of [...parentRuns].sort((left, right) => left.ordinal - right.ordinal)) {
+    const id = run.userMessageId;
+    if (isStuckMessageId(id) && isCaseIn(id, { childKey, caseId })) return "told";
+    if (DateTime.toEpochMillis(run.requestedAt) <= since) continue;
+    const children = casesIn(id).map((entry) => entry.slice(0, entry.indexOf(".")));
+    if (isStuckMessageId(id)) {
+      if (children.includes(child)) aboutChild += 1;
+      inARow += 1;
+      for (const each of children) stuckInRow.add(each);
+    } else if (id.startsWith(DONE_ID) && children.some((each) => !stuckInRow.has(each))) {
+      // The work goes on. A parent that only settled what had failed can be in the same loop.
+      inARow = 0;
+      stuckInRow.clear();
+    }
   }
-  return count >= MAX_MESSAGES_PER_CHILD ? "exhausted" : "untold";
+  return aboutChild >= MAX_MESSAGES_PER_CHILD || inARow >= MAX_MESSAGES_IN_A_ROW
+    ? "exhausted"
+    : "untold";
 }
 
 const MAX_DETAIL = 300;
