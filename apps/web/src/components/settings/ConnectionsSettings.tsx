@@ -106,7 +106,6 @@ import {
   useEnvironmentScope,
   useEnvironmentSessionState,
 } from "~/state/session";
-import { clearPullRequestWaitsEnvironment } from "~/state/pullRequestWaits";
 import { clearSettleWaitsEnvironment } from "~/state/settleWaits";
 import { forgetThreadTreeEnvironment } from "~/state/threadTree";
 import { useEnvironmentQuery } from "~/state/query";
@@ -673,7 +672,6 @@ function ConnectionsSettingsContent({
     setRemovingSavedEnvironmentId(null);
     if (result._tag === "Success") {
       clearSettleWaitsEnvironment(environmentId);
-      clearPullRequestWaitsEnvironment(environmentId);
       forgetThreadTreeEnvironment(environmentId);
     }
     if (result._tag === "Failure" && !isAtomCommandInterrupted(result)) {

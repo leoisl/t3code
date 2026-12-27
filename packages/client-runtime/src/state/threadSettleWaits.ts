@@ -95,19 +95,27 @@ export function endedSettleWaits(
   });
 }
 
+/**
+ * The waits after the user removed a machine. Those of its own threads stay, because their server
+ * keeps them asleep, and the machine can be added again.
+ */
 export function settleWaitsWithoutEnvironment(
   waits: SettleWaits,
   environmentId: EnvironmentId,
 ): SettleWaits {
   return Object.fromEntries(
-    Object.entries(waits).flatMap(([key, wait]) => {
+    Object.entries(waits).map(([key, wait]) => {
       const thread = parseScopedThreadKey(key);
-      if (thread?.environmentId === environmentId) return [];
-      if (!thread || wait.blocker.environmentId !== environmentId) return [[key, wait]];
+      if (
+        !thread ||
+        thread.environmentId === environmentId ||
+        wait.blocker.environmentId !== environmentId
+      )
+        return [key, wait];
       // A removed machine is never live again. On the waiting thread's own machine the blocker is
       // missing from the live list, so the wait ends as for a deleted thread.
       const blocker = { ...wait.blocker, environmentId: thread.environmentId };
-      return [[key, { ...wait, blocker }]];
+      return [key, { ...wait, blocker }];
     }),
   );
 }
