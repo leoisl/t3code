@@ -1,4 +1,10 @@
-import { type MouseEvent as ReactMouseEvent, useEffect, useEffectEvent, useRef } from "react";
+import {
+  type MouseEvent as ReactMouseEvent,
+  type RefObject,
+  useEffect,
+  useEffectEvent,
+  useRef,
+} from "react";
 
 import { useStableCallback } from "../../hooks/useStableCallback";
 import { isEditableFocused } from "../../lib/editableFocus";
@@ -8,9 +14,10 @@ const HELD_KEYS = /^(?:[1-9asdz]|enter)$/;
 
 /**
  * Ignores clicks and the keys that act for half a second after each `hold`, because they were
- * meant for what was on screen before. A click on something with `data-moves` always counts.
+ * meant for what was on screen before. A click on something with `data-moves` always counts, and so
+ * does a key pressed outside of `within`.
  */
-export function useInputHold() {
+export function useInputHold(within?: RefObject<Element | null>) {
   const readyAt = useRef(Number.POSITIVE_INFINITY);
   const hold = useStableCallback(() => {
     readyAt.current = performance.now() + HOLD_MS;
@@ -20,6 +27,7 @@ export function useInputHold() {
     if (!isHeld() || isEditableFocused(event.target)) return;
     if (event.metaKey || event.ctrlKey || event.altKey) return;
     if (!HELD_KEYS.test(event.key.toLowerCase())) return;
+    if (within && !(event.target instanceof Node && within.current?.contains(event.target))) return;
     event.preventDefault();
     event.stopPropagation();
   });

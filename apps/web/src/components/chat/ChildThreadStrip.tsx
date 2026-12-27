@@ -46,6 +46,7 @@ import { useEnvironmentScope } from "../../state/session";
 import { familiesAtom } from "../../state/threadTreeService";
 import { environmentThreadDetails, threadEnvironment } from "../../state/threads";
 import { useAtomCommand } from "../../state/use-atom-command";
+import { useInputHold } from "../needsMe/useInputHold";
 import { ChildrenWaitLabel } from "../sidebar/SidebarThreadTree";
 import { resolveThreadStatusPresentation, TopStatusIcon } from "../sidebar/SidebarThreadRow";
 import { Button, InlineButton } from "../ui/button";
@@ -312,10 +313,23 @@ function ChildQuestion(props: {
   );
 }
 
-function ChildRequests(props: { readonly thread: Thread; readonly onOpenThread: OpenThread }) {
-  const { thread, onOpenThread } = props;
+function ChildRequests(props: {
+  readonly thread: Thread;
+  readonly onOpenThread: OpenThread;
+  readonly onChange: () => void;
+}) {
+  const { thread, onOpenThread, onChange } = props;
   const ref = refOf(thread);
   const requests = useAtomValue(environmentThreadDetails.pendingRequestsAtom(ref));
+  const shown = [...(requests?.approvals ?? []), ...(requests?.userInputs ?? [])]
+    .map(({ requestId }) => requestId)
+    .join();
+  const reportChange = useStableCallback(() => {
+    onChange();
+    return onChange;
+  });
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- a request that comes or goes moves the others under the pointer
+  useLayoutEffect(reportChange, [reportChange, shown]);
   return (
     <>
       {requests?.approvals.map((approval) => (
@@ -345,6 +359,8 @@ export function ChildThreadStrip(props: {
   const gt = useGT();
   const { threadRef, onOpenThread } = props;
   const children = useAtomValue(openChildrenAtom(threadRef ? scopedThreadKey(threadRef) : ""));
+  const requests = useRef<HTMLDivElement | null>(null);
+  const { hold, holdClick } = useInputHold(requests);
   if (children.length === 0) return null;
   // Only children that ask need their details loaded.
   const asking = children.filter(
@@ -363,12 +379,17 @@ export function ChildThreadStrip(props: {
         ))}
       </nav>
       {asking.length > 0 ? (
-        <div className="flex max-h-80 flex-col gap-2 overflow-y-auto">
+        <div
+          ref={requests}
+          onClickCapture={holdClick}
+          className="flex max-h-80 flex-col gap-2 overflow-y-auto"
+        >
           {asking.map((thread) => (
             <ChildRequests
               key={scopedThreadKey(refOf(thread))}
               thread={thread}
               onOpenThread={onOpenThread}
+              onChange={hold}
             />
           ))}
         </div>

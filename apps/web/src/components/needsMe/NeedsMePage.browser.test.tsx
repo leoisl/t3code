@@ -15,6 +15,7 @@ import {
   installFakeEnvironment,
   rejectPendingCommand,
   threadWithHistory,
+  updateThread,
 } from "../../../test/fakeEnvironment";
 import { openApp } from "../../../test/openApp";
 import { useComposerDraftStore } from "../../composerDraftStore";
@@ -141,6 +142,9 @@ function pauseClock() {
   };
 }
 
+/** What the app sent, without the notes that a thread was opened. */
+const sent = () => dispatchedCommands().filter(({ type }) => type !== "thread.visit");
+
 /** Presses until it counts: a card ignores its first moment, which could be meant for the one before. */
 const pressUntil = (isDone: () => boolean, press: () => Promise<void>) =>
   vi.waitFor(
@@ -169,13 +173,13 @@ it("sends no answer to a question that nobody has read or answered", async () =>
   await vi.waitFor(() => expect(isMedium()).toBe(false));
 
   await userEvent.keyboard("{Enter}");
-  expect(dispatchedCommands()).toEqual([]);
+  expect(sent()).toEqual([]);
 
   await userEvent.keyboard("2");
   await vi.waitFor(() => expect(isMedium()).toBe(true));
   await userEvent.keyboard("{Enter}");
   await vi.waitFor(() =>
-    expect(dispatchedCommands()).toMatchObject([{ answers: { color: "Red", sizes: ["Medium"] } }]),
+    expect(sent()).toMatchObject([{ answers: { color: "Red", sizes: ["Medium"] } }]),
   );
 });
 
@@ -197,11 +201,11 @@ it("takes a thread out of plan mode before its agent carries the plan out", asyn
   await using _app = await openApp("/needs-me");
 
   await pressUntil(
-    () => dispatchedCommands().length > 1,
+    () => sent().length > 1,
     () => page.getByRole("button", { name: "Implement plan" }).click(),
   );
 
-  expect(dispatchedCommands()).toMatchObject([
+  expect(sent()).toMatchObject([
     { interactionMode: "default" },
     { text: expect.stringContaining("1. Do it.") },
   ]);
@@ -243,12 +247,46 @@ it("sends an answer typed above a manager's message box to the child that asked,
   await userEvent.keyboard("Dawn{Enter}{Enter}");
 
   const answer = { threadId: "two", requestId: "two-request", answers: { color: "Dawn" } };
-  await vi.waitFor(() => expect(dispatchedCommands()).toMatchObject([answer]));
+  await vi.waitFor(() => expect(sent()).toMatchObject([answer]));
   await rejectPendingCommand("The machine is busy.");
   await expect.element(inStrip("two").getByRole("alert")).toHaveTextContent("The machine is busy.");
   await expect.element(box).toHaveValue("Dawn");
 
   await box.click();
   await userEvent.keyboard("{Enter}");
-  await vi.waitFor(() => expect(dispatchedCommands()).toMatchObject([answer, answer]));
+  await vi.waitFor(() => expect(sent()).toMatchObject([answer, answer]));
+});
+
+it("does not take a double click on one child's answer for the answer to the next child", async () => {
+  startedByManager("upper", "lower");
+  const asks = (name: string) => waitingThread(name, { id: `${name}-request`, command: name });
+  using _environment = installFakeEnvironment(
+    [threadWithHistory("manager", 1), asks("upper"), asks("lower")],
+    { acceptCommands: true },
+  );
+  await using _app = await openApp(`/${ENVIRONMENT_ID}/manager`);
+  using clock = pauseClock();
+  const approve = page.getByRole("button", { name: "Approve", exact: true });
+  await expect.element(approve.nth(1)).toBeVisible();
+  clock.pass();
+  // The strip shrinks from above, so the upper one takes the place of the lower one.
+  await approve.last().click();
+  const first = { threadId: "lower", requestId: "lower-request", decision: "accept" };
+  await vi.waitFor(() => expect(sent()).toMatchObject([first]));
+  updateThread(threadWithHistory("lower", 1));
+  await expect.element(approve).toHaveLength(1);
+
+  await approve.click();
+  // The command would have disabled its button.
+  await expect.element(approve).toBeEnabled();
+  expect(sent()).toHaveLength(1);
+
+  clock.pass();
+  await approve.click();
+  await vi.waitFor(() =>
+    expect(sent()).toMatchObject([
+      first,
+      { threadId: "upper", requestId: "upper-request", decision: "accept" },
+    ]),
+  );
 });
