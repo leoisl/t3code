@@ -19,7 +19,6 @@ import {
   stuckMessageId,
   stuckMessageText,
   type StuckReport,
-  unheardSince,
   unreadAnswerRun,
   userWroteAt,
 } from "@t3tools/client-runtime/state/stuck-thread";
@@ -50,17 +49,17 @@ import {
   type NewsFor,
   type ParentCharge,
 } from "./childHandoff";
-import {
-  AUTOMATIC_TURNS_KEY,
-  type createThreadFamiliesAtom,
-  type ThreadFamily,
-  threadParentsAtom,
-} from "./threadTree";
+import { type createThreadFamiliesAtom, type ThreadFamily, threadParentsAtom } from "./threadTree";
 
 /** Whether parents are told about stuck children. */
 export const TELL_PARENTS_KEY = "t3code:tell-parents-about-stuck-children:v1";
 const SINCE_KEY = "t3code:stuck-children-since:v1";
 const HANDLED_KEY = "t3code:stuck-children-handled:v1";
+/**
+ * By parent: the last turn that a message about a stuck child started, and the id of that message.
+ * Or `after:` and the sleep it is to end.
+ */
+const AUTOMATIC_TURNS_KEY = "t3code:stuck-children-turns:v1";
 /** Milliseconds, only for tests of the running app. */
 const WAIT_KEY = "t3code:stuck-children-wait:v1";
 
@@ -242,7 +241,9 @@ export function startStuckChildren(
       turn.startsWith(AFTER) &&
       (family!.parent!.latestRun?.requestedAt ?? "") > turn.slice(AFTER.length);
     if (isNext) return "reading";
-    const [turnId, , messageId = ""] = turn.split(" ");
+    // Older builds kept a time between the two.
+    const [turnId, ...rest] = turn.split(" ");
+    const messageId = rest.at(-1) ?? "";
     if (turnId !== runId) return null;
     // The user had its question before, maybe in an earlier session.
     if (read(HANDLED_KEY)[parentKey] === runCaseId(runId)) return "user";
@@ -421,7 +422,7 @@ export function startStuckChildren(
         (run) => isStuckTurn(run) && DateTime.formatIso(run.requestedAt) > turn.slice(AFTER.length),
       );
       put(AUTOMATIC_TURNS_KEY, {
-        [parentKey]: found ? `${found.id} ${unheardSince(runs) ?? ""} ${found.userMessageId}` : "",
+        [parentKey]: found ? `${found.id} ${found.userMessageId}` : "",
       });
     });
   };
