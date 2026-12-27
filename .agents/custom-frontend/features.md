@@ -302,12 +302,6 @@ By hand: `providerInstanceProfile.ts`. The rule that sorts accounts into Work an
 upstream's own name for an account, such as "Claude Personal" for `claude_personal`, as no name that
 the user chose. `providerInstances.test.ts` shows which names those are. Nothing is stored.
 
-## Font picker (`font-picker`)
-
-- Commits: `89182d2712`
-
-Nothing by hand. Nothing is stored.
-
 ## Address bar (`address-bar`)
 
 - Commits: `80a53a5610`
