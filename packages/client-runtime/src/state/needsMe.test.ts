@@ -225,7 +225,8 @@ describe("deriveAwaySections", () => {
       shell("finished"),
       shell("before", { latestRun: { ...run, completedAt: at(12) } }),
       shell("failed", { latestRun: { ...run, status: "failed" } }),
-      shell("settled-unread", settled),
+      // By the server, which dates it back to the last activity.
+      shell("settled-unread", { ...settled, settledAt: at(12), updatedAt: at(22) }),
       shell("settled-read", settled),
       shell("works", { latestRun: { ...run, status: "running", completedAt: null } }),
       shell("merged", {
