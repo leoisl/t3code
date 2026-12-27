@@ -8,6 +8,7 @@ import { scopedThreadKey, scopeThreadRef } from "../environment/scoped.ts";
 import type { EnvironmentThreadShell } from "./models.ts";
 import { v2Now, v2ShellSnapshot, v2ThreadShell } from "./orchestrationV2TestFixtures.ts";
 import { endedSettleWaits, settleWaitPresets, type SettleWaits } from "./threadSettleWaits.ts";
+import { CHILDREN_SNOOZE_UNTIL } from "./threadTree.ts";
 
 const HERE = EnvironmentId.make("here");
 const THERE = EnvironmentId.make("there");
@@ -147,6 +148,7 @@ describe("endedSettleWaits", () => {
   it.each([
     ["was woken", { snoozedUntil: null }],
     ["was given a wake time", { snoozedUntil: DateTime.add(v2Now, { hours: 1 }) }],
+    ["sleeps for its children now", { snoozedUntil: DateTime.makeUnsafe(CHILDREN_SNOOZE_UNTIL) }],
     ["was settled, archived or deleted", undefined],
   ] satisfies ReadonlyArray<[string, Row | undefined]>)(
     "ends the wait without a wake when the thread %s, even if its blocker settled",

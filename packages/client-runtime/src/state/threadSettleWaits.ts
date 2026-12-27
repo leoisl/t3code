@@ -10,6 +10,7 @@ import type { EnvironmentThreadShell } from "./models.ts";
 import { filterSearchableThreads } from "./threadSearch.ts";
 import { isIndefiniteSnooze, type SnoozePreset } from "./threadSettled.ts";
 import { sortThreads } from "./threadSort.ts";
+import { isChildrenSnooze } from "./threadTree.ts";
 
 const SettleWait = Schema.Struct({
   blocker: ScopedThreadRef,
@@ -75,8 +76,9 @@ export function endedSettleWaits(
     const thread = parseScopedThreadKey(key);
     const shell = thread && readShell(thread.environmentId);
     if (!shell || shell.snapshotSequence < wait.sequence || isChanging(thread)) return [];
-    const snoozedUntil = shell.threads.find((row) => row.id === thread.threadId)?.snoozedUntil;
-    if (!snoozedUntil || !isIndefiniteSnooze(DateTime.formatIso(snoozedUntil))) {
+    const row = shell.threads.find(({ id }) => id === thread.threadId);
+    const snoozedUntil = row?.snoozedUntil && DateTime.formatIso(row.snoozedUntil);
+    if (!snoozedUntil || !isIndefiniteSnooze(snoozedUntil) || isChildrenSnooze(snoozedUntil)) {
       return [{ key, thread, wait, wake: false }];
     }
     const blockerShell = readShell(wait.blocker.environmentId);
