@@ -541,6 +541,8 @@ export function startThreadTree(
       );
 
     if (plan.kind === "sleep") {
+      // The list can be behind another window, or behind the user on the phone.
+      if ((isoOf(thread.snoozedUntil) ?? "") > nowIso()) return "done";
       const current = readCurrent();
       if (current === null) return "done";
       const parent = { ...current.parent, lastSnoozeWakeAt: isoOf(thread.lastSnoozeWakeAt) };
@@ -568,7 +570,7 @@ export function startThreadTree(
         commands.sleep,
         {
           environmentId,
-          input: { threadId, runId, lastSnoozeWakeAt: parent.lastSnoozeWakeAt },
+          input: { threadId, runId, updatedAt: DateTime.formatIso(thread.updatedAt) },
         },
         { reportFailure: false },
       );

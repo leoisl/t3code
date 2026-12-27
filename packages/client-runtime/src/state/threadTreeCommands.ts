@@ -37,8 +37,8 @@ const readThread = Effect.fn("ThreadTree.readThread")(function* (threadId: Threa
 
 /**
  * The server answers a repeated command id from its receipt. So each id names the one time its
- * command may happen: a sleep once for each turn and wake, and a continuation or a wake once for
- * each sleep.
+ * command may happen: a sleep once for each state of the parent, and a continuation or a wake once
+ * for each sleep.
  */
 export function createThreadTreeCommands<R, E>(
   runtime: Atom.AtomRuntime<EnvironmentRegistry | SecureRandom.SecureRandom | R, E>,
@@ -60,12 +60,12 @@ export function createThreadTreeCommands<R, E>(
       execute: (input: {
         readonly threadId: ThreadId;
         readonly runId: string;
-        readonly lastSnoozeWakeAt: string | null;
+        readonly updatedAt: string;
       }) =>
         snoozeThread({
           threadId: input.threadId,
           commandId: CommandId.make(
-            `thread-tree:sleep:${input.threadId}:${input.runId}:${input.lastSnoozeWakeAt ?? ""}`,
+            `thread-tree:sleep:${input.threadId}:${input.runId}:${input.updatedAt}`,
           ),
           snoozedUntil: CHILDREN_SNOOZE_UNTIL,
         }),
