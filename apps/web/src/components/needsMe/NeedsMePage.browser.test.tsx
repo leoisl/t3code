@@ -379,9 +379,26 @@ it("does not show an older answer as the last one while the thread loads", async
   await expect.element(page.getByText("Answer 1 for worker.")).toBeVisible();
 });
 
+it("keeps what the user typed for every question when the thread moves on", async () => {
+  using _environment = installFakeEnvironment([askingThread("writer")]);
+  await using _app = await openApp("/needs-me");
+  const box = page.getByRole("textbox", { name: "Your own answer" });
+  await box.fill("Teal");
+  await pressUntil(
+    () => page.getByText("Which sizes?").query() !== null,
+    () => page.getByRole("button", { name: "Next question" }).click(),
+  );
+  await box.fill("Huge");
+
+  updateThread(threadWithHistory("writer", 1));
+
+  await expect.element(page.getByText(/^This thread moved on/)).toBeVisible();
+  await expect.element(box).toHaveValue("Teal\n\nHuge");
+});
+
 // Last, because the app remembers for a while what this device may do.
 it("says why a question can't be answered from a device that may not", async () => {
-  using _environment = installFakeEnvironment([askingThread("asker")], {
+  using _environment = installFakeEnvironment([askingThread("reader")], {
     scopes: [AuthOrchestrationReadScope],
   });
   await using _app = await openApp("/needs-me");

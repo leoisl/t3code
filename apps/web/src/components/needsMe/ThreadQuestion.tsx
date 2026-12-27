@@ -44,7 +44,7 @@ export function ThreadQuestion({
   isClosed?: boolean;
   onNewQuestion: () => void;
   onAnswer?: (state: AnswerState) => void;
-  /** Gets the text of the user's own answer, until it is sent or an option replaces it. */
+  /** Gets everything the user has typed for these questions, until it is sent. */
   onTextChange?: (text: string) => void;
 }) {
   const gt = useGT();
@@ -63,7 +63,9 @@ export function ThreadQuestion({
     composerRef: useRef(null),
     setThreadError: (_threadId, message) => {
       setError(message);
-      if (message !== null) onAnswer?.("failed");
+      if (message === null) return;
+      onAnswer?.("failed");
+      reportText();
     },
   });
   const draft = usePendingUserInputDraft({
@@ -76,6 +78,15 @@ export function ThreadQuestion({
   const question = progress?.activeQuestion ?? null;
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- a key or click for the question before, which a choice leaves by itself, must not answer this one
   useLayoutEffect(onNewQuestion, [onNewQuestion, question?.id]);
+  /** Tells of the typed answers to all questions, of which one has just changed. */
+  const reportText = (changed?: { readonly id: string; readonly text: string }) => {
+    const texts = request.questions.map(({ id, initialAnswer }) => {
+      const text =
+        id === changed?.id ? changed.text : draft.activePendingDraftAnswers[id]?.customAnswer;
+      return text === initialAnswer ? "" : (text?.trim() ?? "");
+    });
+    onTextChange?.(texts.filter((text) => text !== "").join("\n\n"));
+  };
   if (progress === null || question === null) return null;
 
   const isDisabled = isClosed || !canRespond;
@@ -93,14 +104,14 @@ export function ThreadQuestion({
         title: gt`Your typed text was set aside`,
         description: gt`It will be back in the composer once the question is answered.`,
       });
-    if (isTaken) onTextChange?.("");
+    if (isTaken) reportText({ id: questionId, text: "" });
     return isTaken;
   };
   const submit = () => {
     if (!canSubmit) return;
-    onTextChange?.("");
     if (progress.isLastQuestion) {
       setError(null);
+      onTextChange?.("");
       onAnswer?.("sending");
     }
     requests.onAdvanceActivePendingUserInput();
@@ -134,7 +145,7 @@ export function ThreadQuestion({
             key={hasPageKeys ? question.id : undefined}
             text={progress.customAnswer}
             onChange={(text) => {
-              onTextChange?.(text);
+              reportText({ id: question.id, text });
               requests.onChangeActivePendingUserInputCustomAnswer(question.id, text);
             }}
             label={gt`Your own answer`}
