@@ -18,7 +18,8 @@ import * as AtomRegistry from "effect/reactivity/AtomRegistry";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
 
 import { createMemoryStorage } from "../lib/storage";
-import { createThreadFamiliesAtom, startThreadTree } from "./threadTree";
+import { startThreadTree } from "./startThreadTree";
+import { createThreadFamiliesAtom } from "./threadTree";
 
 type Row = Partial<OrchestrationV2ThreadShell>;
 type Failure = EnvironmentRpcUnavailableError | OrchestrationV2DispatchCommandError;
@@ -257,6 +258,25 @@ describe("startThreadTree", () => {
     window.show(parent(), row("child", settled), row("new", settled));
     await vi.advanceTimersByTimeAsync(7_000);
     expect(window.sent).toContain(continued);
+  });
+
+  it("waits on for a child that moved to another machine", async () => {
+    const away = EnvironmentId.make("away");
+    using window = openWindow([parent({})], [away]);
+    await vi.advanceTimersByTimeAsync(1_000);
+    window.show(parent({}), row("child", { createdAt: time("10:16:00") }));
+    await vi.advanceTimersByTimeAsync(3_000);
+    const move = { handoffId: "move", environmentId: away, label: "Away" };
+    const moved = row("child", {
+      createdAt: time("10:16:00"),
+      handoff: { ...move, state: "departed", threadId: ThreadId.make("child-there") },
+    });
+    window.show(parent(), moved);
+    await vi.advanceTimersByTimeAsync(60_000);
+    // What it left behind is nothing to sleep for.
+    window.show(parent({ latestRunId: "two" as never }), moved);
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(window.sent).toEqual(["sleep"]);
   });
 
   it("wakes a thread without children that the server put to sleep with its group", async () => {

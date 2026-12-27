@@ -26,6 +26,8 @@ const SeenPullRequest = Schema.Struct({
   review: Schema.NullOr(PullRequestReviewDecision),
   checks: Schema.NullOr(PullRequestChecksState),
   conflicting: Schema.Boolean,
+  /** How much the code changes that the checks are for. The host doesn't say which commit it is. */
+  size: Schema.optionalKey(Schema.String),
 });
 type SeenPullRequest = typeof SeenPullRequest.Type;
 
@@ -83,16 +85,25 @@ const see = (
   number: number,
   snapshot: ThreadPullRequestSnapshot,
   before?: SeenPullRequest,
-): SeenPullRequest => ({
-  number,
-  review:
-    snapshot.reviewDecision === undefined ? (before?.review ?? null) : snapshot.reviewDecision,
-  checks: snapshot.checksState ?? before?.checks ?? null,
-  conflicting:
-    snapshot.mergeability === undefined || snapshot.mergeability === "unknown"
-      ? (before?.conflicting ?? false)
-      : snapshot.mergeability === "conflicting",
-});
+): SeenPullRequest => {
+  const { additions, deletions, changedFiles } = snapshot;
+  // A push shows before its checks do.
+  const size =
+    additions === undefined || snapshot.checksState == null
+      ? before?.size
+      : [additions, deletions, changedFiles].join();
+  return {
+    number,
+    review:
+      snapshot.reviewDecision === undefined ? (before?.review ?? null) : snapshot.reviewDecision,
+    checks: snapshot.checksState ?? before?.checks ?? null,
+    conflicting:
+      snapshot.mergeability === undefined || snapshot.mergeability === "unknown"
+        ? (before?.conflicting ?? false)
+        : snapshot.mergeability === "conflicting",
+    ...(size === undefined ? {} : { size }),
+  };
+};
 
 /** The thread's open pull requests as they are now. Empty when it has none to wait for. */
 export const seeOpenPullRequests = (thread: LinkedThread): SeenPullRequests =>
@@ -114,7 +125,8 @@ function changesBetween(
     if (after.review === "approved") changes.push("approved");
   }
   if (after.conflicting && !before.conflicting) changes.push("conflicting");
-  if (after.checks !== before.checks) {
+  const isPushed = before.size !== undefined && after.size !== before.size;
+  if (after.checks !== before.checks || isPushed) {
     if (after.checks === "failing") changes.push("checks-failed");
     if (after.checks === "passing") changes.push("checks-passed");
   }
@@ -185,7 +197,8 @@ const isSameSight = (a: SeenPullRequests, b: SeenPullRequests) => {
         right !== undefined &&
         left.review === right.review &&
         left.checks === right.checks &&
-        left.conflicting === right.conflicting
+        left.conflicting === right.conflicting &&
+        left.size === right.size
       );
     })
   );
@@ -219,6 +232,8 @@ export function pullRequestWaitUpdates(
     if (!snoozedUntil || !isIndefiniteSnooze(snoozedUntil) || isChildrenSnooze(snoozedUntil)) {
       return [{ action: "forget", key, thread, wait }];
     }
+    // The server always lists the links. At the start of the app the rows come before them.
+    if (row.pullRequests === undefined) return [];
     const judgement = judge(wait.pullRequests, row);
     if (judgement.action === "wake") return [{ ...judgement, key, thread, wait }];
     if (isSameSight(wait.pullRequests, judgement.pullRequests)) return [];

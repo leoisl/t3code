@@ -6,6 +6,7 @@ import {
   subscribeLocalStorageKey,
   writeLocalStorageValue,
 } from "../hooks/useLocalStorage";
+import { useThreadPopoutStore } from "../threadPopoutStore";
 
 const BREAK_MS = 30 * 60_000;
 // Every write reaches all windows, so moving the mouse saves at most twice a minute.
@@ -51,6 +52,13 @@ export function startAwayTime(): void {
       Activity,
     );
   };
-  for (const type of ["pointerdown", "pointermove", "keydown", "wheel"])
-    window.addEventListener(type, record, { capture: true, passive: true });
+  const watch = (view: Window) => {
+    for (const type of ["pointerdown", "pointermove", "keydown", "wheel"])
+      view.addEventListener(type, record, { capture: true, passive: true });
+  };
+  watch(window);
+  // A thread in its own window has events of its own. Watching one twice changes nothing.
+  useThreadPopoutStore.subscribe(({ popouts }) => {
+    for (const popout of popouts) watch(popout.window);
+  });
 }

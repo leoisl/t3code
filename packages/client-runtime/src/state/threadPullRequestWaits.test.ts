@@ -64,7 +64,7 @@ const asleep: Row = { snoozedUntil: DateTime.makeUnsafe(INDEFINITE_SNOOZE_UNTIL)
 /** What each shell after the snooze does to the wait, until the thread wakes. */
 function follow(
   before: ReadonlyArray<ThreadPullRequestLink>,
-  ...after: ReadonlyArray<ReadonlyArray<ThreadPullRequestLink>>
+  ...after: ReadonlyArray<ReadonlyArray<ThreadPullRequestLink> | undefined>
 ) {
   let wait = { pullRequests: seeOpenPullRequests({ pullRequests: before }), sequence: 1 };
   return after.map((pullRequests, index) => {
@@ -120,6 +120,21 @@ describe("pullRequestWaitUpdates", () => {
     expect(follow(failing, [link(1)], failing)).toEqual(["asleep", "#1 checks-failed"]);
   });
 
+  it("wakes for the checks of a push that end like those before it", () => {
+    const passed = {
+      checksState: "passing",
+      additions: 10,
+      deletions: 2,
+      changedFiles: 1,
+    } as const;
+    const pushed = { ...passed, additions: 12 };
+    // The push shows before its checks do.
+    const unchecked = { ...pushed, checksState: null };
+    expect(
+      follow([link(1, passed)], [link(1, passed)], [link(1, unchecked)], [link(1, pushed)]),
+    ).toEqual(["asleep", "asleep", "#1 checks-passed"]);
+  });
+
   it("sleeps on while the host can't tell the checks or the mergeability", () => {
     const known = [link(1, { checksState: "failing", mergeability: "conflicting" })];
     const unknown = [link(1, { checksState: null, mergeability: "unknown" })];
@@ -147,7 +162,12 @@ describe("pullRequestWaitUpdates", () => {
 
   it("wakes once the last link is removed", () => {
     const dismissed = link(2, {}, { source: "stack-dismissed" });
-    expect(follow([link(1), link(2)], [link(2)], [dismissed])).toEqual(["asleep", "#2 unlinked"]);
+    // Undefined while the links are still read at the start of the app.
+    expect(follow([link(1), link(2)], undefined, [link(2)], [dismissed])).toEqual([
+      "asleep",
+      "asleep",
+      "#2 unlinked",
+    ]);
     // Merged between the menu and the click.
     expect(follow([link(1, { state: "merged" })], [link(1, { state: "merged" })])).toEqual([
       "awake",
