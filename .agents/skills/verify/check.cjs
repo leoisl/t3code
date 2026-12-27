@@ -20,7 +20,9 @@ async function main() {
   const app = createApp(path.resolve(folder), words.includes("desktop"));
   const seconds = (since) => `${Math.round((Date.now() - since) / 1000)} s`;
   const begin = Date.now();
-  let tidied = app.clear();
+  // Not meanwhile: it would settle the children that a part has just started.
+  await app.clear();
+  let tidied;
   for (const name of wanted.length > 0 ? wanted : all) {
     const since = Date.now();
     console.log(`-- ${name}`);
