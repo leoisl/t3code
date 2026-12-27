@@ -1,14 +1,12 @@
 import { isIndefiniteSnooze, snoozeWakeLabel } from "@t3tools/client-runtime/state/thread-settled";
-import { isChildrenSnooze } from "@t3tools/client-runtime/state/thread-tree";
-import { useAtomValue } from "@effect/atom-react";
-import { part, plural, useGT, useMessages } from "gt-react";
+import { useGT, useMessages } from "gt-react";
 import { AlarmClockIcon, CheckCircle2Icon } from "lucide-react";
 import type { ReactNode } from "react";
 
 import { useNowMinute } from "../../hooks/useNowMinute";
-import { openChildCountAtom } from "../../state/threadTreeService";
 import { formatRelativeTimeLabel } from "@t3tools/client-runtime/relative-time";
 import { InlineButton } from "../ui/button";
+import { useChildrenSnoozeLabel } from "./useChildrenSnoozeLabel";
 
 export function ThreadStatusLine(props: {
   readonly icon: ReactNode;
@@ -44,7 +42,7 @@ export function SnoozedThreadStatusLine(props: {
   const gt = useGT();
   const messages = useMessages();
   const nowMinute = useNowMinute();
-  const openChildCount = useAtomValue(openChildCountAtom(props.threadKey ?? ""));
+  const childrenLabel = useChildrenSnoozeLabel(props.threadKey, props.snoozedUntil);
   // Same rounding as the sidebar's snoozed shelf, so both read the same hour.
   const snoozeNow = `${nowMinute}:00.000Z`;
   const snoozeWake =
@@ -57,22 +55,15 @@ export function SnoozedThreadStatusLine(props: {
     <ThreadStatusLine
       icon={<AlarmClockIcon />}
       label={
-        isChildrenSnooze(props.snoozedUntil) && openChildCount
-          ? gt`Snoozed until ${plural(
-              { count: openChildCount },
-              {
-                one: part`${{ count: openChildCount }} child settles`,
-                other: part`${{ count: openChildCount }} children settle`,
-              },
-            )}`
-          : snoozeWake
-            ? gt`Snoozed, ${{ remaining: snoozeWake }} left`
-            : gt({ context: "thread status" })`Snoozed`
+        snoozeWake
+          ? gt`Snoozed, ${{ remaining: snoozeWake }} left`
+          : gt({ context: "thread status" })`Snoozed`
       }
       clockMinute={nowMinute}
       actionLabel={props.isUnsnoozing ? gt`Waking...` : gt`Wake now`}
       actionDisabled={props.actionDisabled}
       onAction={props.onAction}
+      {...(childrenLabel && { label: childrenLabel })}
     />
   );
 }
