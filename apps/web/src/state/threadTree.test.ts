@@ -18,7 +18,8 @@ import * as AtomRegistry from "effect/reactivity/AtomRegistry";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
 
 import { createMemoryStorage } from "../lib/storage";
-import { createThreadFamiliesAtom, startThreadTree } from "./threadTree";
+import { startThreadTree } from "./startThreadTree";
+import { createThreadFamiliesAtom } from "./threadTree";
 
 type Row = Partial<OrchestrationV2ThreadShell>;
 type Failure = EnvironmentRpcUnavailableError | OrchestrationV2DispatchCommandError;

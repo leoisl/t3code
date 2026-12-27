@@ -14,7 +14,8 @@ import { createParentCharge } from "./childHandoff";
 import { environmentSession, readEnvironmentScope, sessionHasScope } from "./session";
 import { environmentShell } from "./shell";
 import { startStuckChildren } from "./stuckChildren";
-import { createAnsweredShellAtom, createThreadFamiliesAtom, startThreadTree } from "./threadTree";
+import { startThreadTree } from "./startThreadTree";
+import { createAnsweredShellAtom, createThreadFamiliesAtom } from "./threadTree";
 import { threadEnvironment } from "./threads";
 
 const isPermissionKnownAtom = Atom.family((environmentId: EnvironmentId) =>

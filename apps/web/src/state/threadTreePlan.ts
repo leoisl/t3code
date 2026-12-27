@@ -1,0 +1,98 @@
+import { scopedThreadKey, scopeThreadRef } from "@t3tools/client-runtime/environment";
+import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/models";
+import {
+  isChildrenSnooze,
+  isIdleParent,
+  owedToParent,
+  type ReportedChildren,
+  shouldSleepForChildren,
+} from "@t3tools/client-runtime/state/thread-tree";
+import type { ScopedThreadRef } from "@t3tools/contracts/environment";
+
+import type { ParentLookups } from "./threadParentLookups";
+import { type ChildHistories, childHistoryOf, type ThreadFamily } from "./threadTree";
+
+const SLEEP_DELAY_MS = 1_500;
+// Undo is offered for 5 seconds, in any window or app.
+const WAKE_DELAY_MS = 6_000;
+
+export interface TreePlan {
+  readonly kind: "sleep" | "wake";
+  /** Another id means that something changed which the plan rests on, so it starts over. */
+  readonly id: string;
+  readonly delay: number;
+}
+
+type Families = ReadonlyMap<string, ThreadFamily>;
+
+interface Knowledge {
+  readonly now: string;
+  readonly history: ChildHistories;
+  readonly lookups: ParentLookups;
+  /** Its machine answers, and this device may act there and is not changing the thread itself. */
+  readonly canAct: (thread: ScopedThreadRef) => boolean;
+  readonly isOwnSleep: (parentKey: string) => boolean;
+}
+
+/** The children a machine still lists, with what this browser knows about them. */
+export const childrenWithHistory = (family: ThreadFamily, history: ChildHistories) =>
+  family.children.flatMap(({ ref, row }) =>
+    row === null ? [] : [{ ...row, ref, ...childHistoryOf(history, ref) }],
+  );
+
+const joinedSleepingGroup = (families: Families, thread: EnvironmentThreadShell) =>
+  [...families.values()].some(
+    ({ parent: other }) =>
+      other !== null &&
+      other.environmentId === thread.environmentId &&
+      other.id !== thread.id &&
+      thread.group != null &&
+      other.group?.id === thread.group.id &&
+      other.settledOverride !== "settled" &&
+      isChildrenSnooze(other.snoozedUntil) &&
+      (other.snoozedAt ?? "") < (thread.snoozedAt ?? ""),
+  );
+
+/** Whether a parent should fall asleep now, or wake because its children are done. */
+export function planForParent(
+  families: Families,
+  parentKey: string,
+  { now, history, lookups, canAct, isOwnSleep }: Knowledge,
+): TreePlan | null {
+  const family = families.get(parentKey);
+  if (!family?.parent) return null;
+  const { parent, children } = family;
+  if (!canAct(scopeThreadRef(parent.environmentId, parent.id))) return null;
+  const childKeys = children.map(({ ref }) => scopedThreadKey(ref)).join();
+  if (!isChildrenSnooze(parent.snoozedUntil)) {
+    if (!shouldSleepForChildren(parent, childrenWithHistory(family, history), now)) return null;
+    const id = `sleep:${parent.latestRun?.runId}:${childKeys}`;
+    return { kind: "sleep", id, delay: SLEEP_DELAY_MS };
+  }
+  const id = `wake:${parent.snoozedAt}:${childKeys}`;
+  // This browser may not know the children. But the server also puts a thread to sleep that joins
+  // a group in which all others sleep, and one of those then slept before it.
+  if (children.length === 0)
+    return !lookups.pending && !lookups.inDoubt && joinedSleepingGroup(families, parent)
+      ? { kind: "wake", id, delay: SLEEP_DELAY_MS }
+      : null;
+  const isComplete = !lookups.pending && (!lookups.inDoubt || isOwnSleep(parentKey));
+  return isComplete &&
+    isIdleParent(parent, now) &&
+    children.every((child) => child.isKnown && !child.isOpen)
+    ? { kind: "wake", id, delay: WAKE_DELAY_MS }
+    : null;
+}
+
+/** The news each parent is owed: of the children that are open while it works or sleeps. */
+export function newlyOwed(families: Families, reported: ReportedChildren): ReportedChildren {
+  const owed = [...families.values()].flatMap(({ parent, children }) => {
+    const note = parent && owedToParent(parent);
+    if (!note) return [];
+    return children.flatMap(({ ref, isOpen, isKnown }) => {
+      const key = scopedThreadKey(ref);
+      return isOpen && isKnown && reported[key] !== note ? [[key, note] as const] : [];
+    });
+  });
+  return Object.fromEntries(owed);
+}
