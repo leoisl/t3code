@@ -1,4 +1,4 @@
-import { RuntimeRequestId } from "@t3tools/contracts/baseSchemas";
+import { RuntimeRequestId, ThreadId } from "@t3tools/contracts/baseSchemas";
 import type {
   OrchestrationV2RuntimeRequest,
   OrchestrationV2TurnItem,
@@ -289,4 +289,66 @@ it("does not take a double click on one child's answer for the answer to the nex
       { threadId: "upper", requestId: "upper-request", decision: "accept" },
     ]),
   );
+});
+
+it("does not take the rest of a typed answer for keys, when its question is gone", async () => {
+  const question = { id: "question", questions: [COLOR] };
+  using _environment = installFakeEnvironment([waitingThread("asker", question)], {
+    acceptCommands: true,
+  });
+  await using _app = await openApp("/needs-me");
+  using clock = pauseClock();
+  const box = page.getByRole("textbox", { name: "Your own answer" });
+  await box.click();
+  await userEvent.keyboard("Dawn, ");
+  // Answered on the phone, while a command waits behind it.
+  updateThread(waitingThread("asker", { id: "approval", command: "rm -rf build" }));
+  await expect.element(page.getByText("rm -rf build")).toBeVisible();
+
+  for (const key of "and so on") {
+    clock.pass(300);
+    await userEvent.keyboard(key);
+  }
+  clock.pass();
+  await expect.element(page.getByRole("button", { name: "Approve", exact: true })).toBeEnabled();
+  expect(sent()).toEqual([]);
+
+  await userEvent.keyboard("a");
+  await vi.waitFor(() =>
+    expect(sent()).toMatchObject([{ requestId: "approval", decision: "accept" }]),
+  );
+});
+
+it("does not take the rest of an answer to a child for the manager or another child", async () => {
+  startedByManager("child", "other");
+  using _environment = installFakeEnvironment(
+    [threadWithHistory("manager", 1), askingThread("child"), askingThread("other")],
+    { acceptCommands: true },
+  );
+  await using _app = await openApp(`/${ENVIRONMENT_ID}/manager`);
+  using clock = pauseClock();
+  const other = inStrip("other").getByRole("textbox");
+  await inStrip("child").getByRole("textbox").click();
+  await userEvent.keyboard("Dawn, ");
+  updateThread(threadWithHistory("child", 1));
+  await expect.element(inStrip("child")).not.toBeInTheDocument();
+  const typeOn = async () => {
+    for (const key of ["a", "n", "d", "{Enter}"]) {
+      clock.pass(300);
+      await userEvent.keyboard(key);
+    }
+  };
+
+  await typeOn();
+  // Where the focus goes by itself in a window that has it, see workspaceFocus.ts.
+  (other.element() as HTMLElement).focus();
+  await typeOn();
+  await expect.element(other).toHaveValue("");
+  const manager = { environmentId: ENVIRONMENT_ID, threadId: ThreadId.make("manager") };
+  expect(useComposerDraftStore.getState().getComposerDraft(manager)?.prompt ?? "").toBe("");
+  expect(sent()).toEqual([]);
+
+  clock.pass();
+  await userEvent.keyboard("and");
+  await expect.element(other).toHaveValue("and");
 });
