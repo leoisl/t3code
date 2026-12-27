@@ -154,6 +154,29 @@ describe("planContinuation", () => {
   });
 });
 
+describe("BUG HUNT: a child on a machine whose clock is slow", () => {
+  it("still lets its parent continue when the child is settled", () => {
+    // The parent's turn began at 10:10 and it fell asleep at 10:21. The child was settled after that,
+    // when the clock of its own machine still said 10:09.
+    const parent = shell("parent", { snoozedAt: at(21) });
+    const child: ChildRecord = {
+      ref: { environmentId: EnvironmentId.make("other"), threadId: ThreadId.make("child") },
+      history: { since: at(0), reported: undefined },
+      thread: {
+        title: "child",
+        handoff: undefined,
+        settledOverride: "settled",
+        createdAt: at(5),
+        updatedAt: at(9),
+        unsettledAt: null,
+        settledAt: at(9),
+        archivedAt: null,
+      },
+    };
+    expect(planContinuation(parent, [child])?.text).toContain("thread id: child): settled");
+  });
+});
+
 describe("nestThreadChildren", () => {
   const other = { projectId: ProjectId.make("other") };
   const nest = (
