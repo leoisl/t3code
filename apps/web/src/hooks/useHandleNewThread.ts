@@ -46,7 +46,7 @@ import {
 import type { EnvironmentProject } from "@t3tools/client-runtime/state/shell";
 import { trackPendingWorkspaceDefault } from "../lib/draftWorkspaceDefaults";
 import { keepModelInProfile } from "../lib/newThreadProfile";
-import { moveUntouchedDraftToProfile } from "../lib/seedDraftModelSelection";
+import { moveUntouchedDraftToProfile } from "../lib/draftFollowsProfile";
 import { peekT3ProjectFile, readT3ProjectFile } from "../lib/t3ProjectFileDefaults";
 import { appAtomRegistry } from "../rpc/atomRegistry";
 import { environmentSummaries } from "../state/presentation";

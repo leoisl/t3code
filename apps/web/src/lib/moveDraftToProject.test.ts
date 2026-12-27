@@ -25,10 +25,10 @@ import { composerTargetKey, DraftId, useComposerDraftStore } from "../composerDr
 import { getClientSettings } from "../hooks/useSettings";
 import { appAtomRegistry } from "../rpc/atomRegistry";
 import { useSidebarProfileStore } from "../sidebarProfile";
+import { moveUntouchedDraftToProfile, showDraftInProfile } from "./draftFollowsProfile";
 import { readPendingWorkspaceDefault } from "./draftWorkspaceDefaults";
 import { startFollowingWorkspaceDefaults } from "./followWorkspaceDefaults";
 import { moveDraftToProject } from "./moveDraftToProject";
-import { moveUntouchedDraftToProfile } from "./seedDraftModelSelection";
 
 const destinationWorkspace = vi.hoisted(() => ({
   read: null as Promise<{ envMode?: "local" | "worktree" }> | null,
@@ -132,6 +132,24 @@ describe("moveDraftToProject", () => {
     expect(store.getDraftSessionByProjectRef(addedRef)?.draftId).toBe(draftId);
     expect(store.getDraftSessionByProjectRef(currentRef)).toBeNull();
     expect(store.getComposerDraft(draftId)?.prompt).toBe("Plan the next project");
+  });
+
+  it("keeps what the user wrote on its account's side, also in All projects", () => {
+    const [work, home] = ["codex", "claudeAgent"].map((instanceId) =>
+      createModelSelection(ProviderInstanceId.make(instanceId), "model"),
+    );
+    machines.set(
+      environmentId,
+      makeMachine([makeAccount("codex", "Codex"), makeAccount("claudeAgent", "Personal Claude")]),
+    );
+    const store = useComposerDraftStore.getState();
+    store.setStickyModelSelection(work!);
+    store.setModelSelection(draftId, home!);
+    store.setPrompt(draftId, "Something private");
+
+    moveDraftToProject(draftId, added);
+
+    expect(store.getComposerDraft(draftId)?.activeProvider).toBe("claudeAgent");
   });
 
   it("moves a draft holding only pasted keys that are not saved yet", () => {
@@ -275,6 +293,40 @@ describe("moveUntouchedDraftToProfile", () => {
     moveUntouchedDraftToProfile(draftId);
 
     expect(store.getComposerDraft(draftId)?.activeProvider).toBe(expected);
+  });
+});
+
+describe("showDraftInProfile", () => {
+  const [work, home] = ["codex", "claudeAgent"].map((instanceId) =>
+    createModelSelection(ProviderInstanceId.make(instanceId), "model"),
+  );
+  const show = (profile: "work" | "personal") => {
+    useSidebarProfileStore.setState({ profile });
+    showDraftInProfile(draftId, profile);
+  };
+
+  it.each([
+    { what: "goes along without text", picked: work!, text: "", next: "personal", ends: home! },
+    { what: "stays with text", picked: work!, text: "Hi", next: "personal", ends: work! },
+    { what: "stays in the same profile", picked: home!, text: "", next: "work", ends: home! },
+  ] as const)("a model picked by hand in Work $what", ({ picked, text, next, ends }) => {
+    machines.set(
+      environmentId,
+      makeMachine([makeAccount("codex", "Codex"), makeAccount("claudeAgent", "Personal Claude")]),
+    );
+    const store = useComposerDraftStore.getState();
+    const several = draftFanoutSelectionsAtom(
+      scopedThreadKey(scopeThreadRef(environmentId, store.getDraftSession(draftId)!.threadId)),
+    );
+    show("work");
+    store.setModelSelection(draftId, picked, { explicit: true });
+    appAtomRegistry.set(several, [picked, picked]);
+    store.setPrompt(draftId, text);
+
+    show(next);
+
+    expect(store.getComposerDraft(draftId)?.activeProvider).toBe(ends.instanceId);
+    expect(appAtomRegistry.get(several)).toEqual(ends === picked ? [picked, picked] : null);
   });
 });
 
