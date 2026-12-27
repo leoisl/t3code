@@ -58,6 +58,7 @@ function withLimits(value) {
   ];
   return { ...copy, usageLimits: { checkedAt: new Date(now).toISOString(), windows } };
 }
+exports.isRouted = true;
 exports.prepare = (page) =>
   page.routeWebSocket(/\/ws(\?|$)/, (socket) => {
     const server = socket.connectToServer();

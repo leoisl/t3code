@@ -2,6 +2,7 @@
 const { createRelay } = require("../app.cjs");
 
 const relay = createRelay();
+exports.isRouted = true;
 exports.prepare = relay.install;
 // A manager continues six seconds after its children were settled. The other message has to come later than that.
 exports.stuckWait = 7500;

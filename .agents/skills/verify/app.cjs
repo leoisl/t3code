@@ -225,13 +225,15 @@ function createApp(folder, isDesktop) {
   let address = "t3code://app/";
   let left = address;
   let context;
+  const attach = async () => {
+    browser = await chromium.connectOverCDP("http://127.0.0.1:9333");
+    const pages = browser.contexts().flatMap((each) => each.pages());
+    return pages.find((page) => /^(t3code:|about:blank)/.test(page.url()));
+  };
   /** Opens a window for a part, without the routes and scripts of the one before. */
-  app.open = async ({ prepare, stuckWait }) => {
-    if (isDesktop) {
-      browser = await chromium.connectOverCDP("http://127.0.0.1:9333");
-      const pages = browser.contexts().flatMap((each) => each.pages());
-      app.page = pages.find((page) => /^(t3code:|about:blank)/.test(page.url()));
-    } else {
+  app.open = async ({ isRouted, prepare, stuckWait }) => {
+    if (isDesktop) app.page = await attach();
+    else {
       if (!context) {
         browser = await chromium.launch();
         context = await browser.newContext({ viewport: { width: 1280, height: 1400 } });
@@ -278,6 +280,8 @@ function createApp(folder, isDesktop) {
     if (stuckWait) await app.setStuckWait(stuckWait);
     await prepare?.(app.page);
     await app.comeBack();
+    // Its rows can come from its own copy. A routed socket can't be watched like this.
+    if (!isRouted) await until("a connected window", () => app.inStepAt !== null);
     await app.profile("All projects");
   };
   /** From the next start on. */
@@ -307,6 +311,14 @@ function createApp(folder, isDesktop) {
     app.page = undefined;
   };
   app.quit = async () => {
+    if (isDesktop) {
+      // A route is gone with its script, but its socket stays and is silent.
+      app.page = await attach();
+      left = address;
+      await app.page.goto("about:blank");
+      await app.comeBack();
+      await app.profile("All projects");
+    }
     await browser?.close();
     database.close();
   };
