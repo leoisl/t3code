@@ -29,6 +29,7 @@ import { CannotAnswerNote } from "./CannotAnswerNote";
 import { ReplyBox } from "./ReplyBox";
 import { questionKey, replyKey, setReplyDraft, useReplyDrafts } from "./replyDrafts";
 import { type AnswerState, ThreadQuestion } from "./ThreadQuestion";
+import { useHoldOnChange } from "./useInputHold";
 
 type ProposedPlan = Extract<OrchestrationV2TurnItem, { readonly type: "proposed_plan" }>;
 
@@ -50,7 +51,7 @@ export function NeedsMeAnswer({
   cwd,
   isClosed,
   onNewRequest,
-  onNewQuestion,
+  onHold,
   onAnswer,
   onReplied,
   onOpenThread,
@@ -61,7 +62,8 @@ export function NeedsMeAnswer({
   /** Nothing can be sent any more. */
   isClosed: boolean;
   onNewRequest: () => void;
-  onNewQuestion: () => void;
+  /** Keys and clicks pause, because something else is on screen. */
+  onHold: () => void;
   onAnswer: (state: AnswerState) => void;
   onReplied: () => void;
   onOpenThread: (ref?: ScopedThreadRef) => void;
@@ -85,7 +87,7 @@ export function NeedsMeAnswer({
           cwd={cwd}
           isClosed={isClosed}
           onNewRequest={onNewRequest}
-          onNewQuestion={onNewQuestion}
+          onHold={onHold}
           onAnswer={onAnswer}
           onOpenThread={onOpenThread}
         />
@@ -127,7 +129,7 @@ function ThreadRequests({
   cwd,
   isClosed,
   onNewRequest,
-  onNewQuestion,
+  onHold,
   onAnswer,
   onOpenThread,
 }: {
@@ -138,12 +140,13 @@ function ThreadRequests({
   cwd: string | undefined;
   isClosed: boolean;
   onNewRequest: () => void;
-  onNewQuestion: () => void;
+  onHold: () => void;
   onAnswer: (state: AnswerState) => void;
   onOpenThread: (ref?: ScopedThreadRef) => void;
 }) {
   const threadRef = scopeThreadRef(thread.environmentId, thread.id);
   const requests = useAtomValue(environmentThreadDetails.pendingRequestsAtom(threadRef));
+  useHoldOnChange(requests, onHold);
   const approvals = requests?.approvals ?? [];
   const question = requests?.userInputs[0];
   const requestId = approvals[0]?.requestId ?? question?.requestId;
@@ -182,7 +185,7 @@ function ThreadRequests({
             cwd={cwd}
             hasPageKeys
             isClosed={isClosed}
-            onNewQuestion={onNewQuestion}
+            onNewQuestion={onHold}
             onAnswer={onAnswer}
             onTextChange={(text) => setReplyDraft(questionKey(cardKey), text)}
           />

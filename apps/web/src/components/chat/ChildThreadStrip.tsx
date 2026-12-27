@@ -9,17 +9,16 @@ import type { ScopedThreadRef } from "@t3tools/contracts/environment";
 import { useRouter } from "@tanstack/react-router";
 import * as Atom from "effect/reactivity/Atom";
 import { T, useGT, Var } from "gt-react";
-import { useLayoutEffect, useRef } from "react";
+import { useRef } from "react";
 
 import { cn } from "~/lib/utils";
-import { useStableCallback } from "../../hooks/useStableCallback";
 import { openBeside } from "../../lib/openBeside";
 import { childHandoffAtom } from "../../state/childHandoff";
 import { familiesAtom } from "../../state/threadTreeService";
 import { environmentThreadDetails } from "../../state/threads";
 import { CannotAnswerNote } from "../needsMe/CannotAnswerNote";
 import { ThreadQuestion } from "../needsMe/ThreadQuestion";
-import { useInputHold } from "../needsMe/useInputHold";
+import { useHoldOnChange, useInputHold } from "../needsMe/useInputHold";
 import { ChildrenWaitLabel } from "../sidebar/SidebarThreadTree";
 import { resolveThreadStatusPresentation, TopStatusIcon } from "../sidebar/SidebarThreadRow";
 import { InlineButton } from "../ui/button";
@@ -105,15 +104,7 @@ function ChildRequests(props: {
   const { thread, onOpenThread, onChange } = props;
   const ref = refOf(thread);
   const requests = useAtomValue(environmentThreadDetails.pendingRequestsAtom(ref));
-  const shown = [...(requests?.approvals ?? []), ...(requests?.userInputs ?? [])]
-    .map(({ requestId }) => requestId)
-    .join();
-  const reportChange = useStableCallback(() => {
-    onChange();
-    return onChange;
-  });
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- a request that comes or goes moves the others under the pointer
-  useLayoutEffect(reportChange, [reportChange, shown]);
+  useHoldOnChange(requests, onChange);
   const childLink = (
     <InlineButton onClick={() => onOpenThread(thread.id, thread.environmentId)}>
       {thread.title}
@@ -147,7 +138,9 @@ function ChildRequests(props: {
           />
         </section>
       ))}
-      {shown === "" ? null : <CannotAnswerNote thread={thread} />}
+      {requests?.approvals.length || requests?.userInputs.length ? (
+        <CannotAnswerNote thread={thread} />
+      ) : null}
     </>
   );
 }

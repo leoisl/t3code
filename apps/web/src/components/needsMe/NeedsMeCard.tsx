@@ -151,7 +151,7 @@ export function NeedsMeCard({
             cwd={cwd}
             isClosed={hasMovedOn}
             onNewRequest={startOnRequest}
-            onNewQuestion={hold}
+            onHold={hold}
             onAnswer={onAnswer}
             onReplied={() => onHandled(entry)}
             onOpenThread={openThread}

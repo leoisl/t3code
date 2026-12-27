@@ -326,6 +326,56 @@ it("does not take a double click on one child's answer for the answer to the nex
   );
 });
 
+it("does not take a click on one approval of a card for another that comes or goes", async () => {
+  const command = (id: string) => ({ id, command: id });
+  const waiting = (...ids: ReadonlyArray<string>) => waitingThread("runner", ...ids.map(command));
+  using _environment = installFakeEnvironment([waiting("one", "two")], { acceptCommands: true });
+  await using _app = await openApp("/needs-me");
+  using clock = pauseClock();
+  const approve = page.getByRole("button", { name: "Approve", exact: true });
+  await expect.element(approve.nth(1)).toBeVisible();
+  clock.pass();
+  await approve.last().click();
+  const second = { requestId: "two", decision: "accept" };
+  await vi.waitFor(() => expect(sent()).toMatchObject([second]));
+
+  updateThread(waiting("one"));
+  await expect.element(approve).toHaveLength(1);
+  await approve.click();
+  await expect.element(approve).toBeEnabled();
+
+  clock.pass();
+  updateThread(waiting("one", "three"));
+  await expect.element(approve).toHaveLength(2);
+  await approve.last().click();
+  await expect.element(approve.last()).toBeEnabled();
+  expect(sent()).toMatchObject([second]);
+});
+
+it("does not press another button with a key that is still down", async () => {
+  startedByManager("first", "next");
+  const asks = (name: string) => waitingThread(name, { id: `${name}-request`, command: name });
+  using _environment = installFakeEnvironment([
+    threadWithHistory("manager", 1),
+    asks("first"),
+    asks("next"),
+  ]);
+  await using _app = await openApp(`/${ENVIRONMENT_ID}/manager`);
+  using clock = pauseClock();
+  const approve = page.getByRole("button", { name: "Approve", exact: true });
+  await expect.element(approve.nth(1)).toBeVisible();
+  clock.pass();
+  /** Whether the browser may go on to press the button. */
+  const press = (button: Element, repeat: boolean) =>
+    button.dispatchEvent(
+      new KeyboardEvent("keydown", { key: "Enter", repeat, bubbles: true, cancelable: true }),
+    );
+  expect(press(approve.last().element(), false)).toBe(true);
+  // The focus goes there by itself once the first one is gone, see workspaceFocus.ts.
+  expect(press(approve.first().element(), true)).toBe(false);
+  expect(press(approve.first().element(), false)).toBe(true);
+});
+
 it("does not take the rest of a typed answer for keys, when its question is gone", async () => {
   const question = { id: "question", questions: [COLOR] };
   using _environment = installFakeEnvironment([waitingThread("asker", question)], {
