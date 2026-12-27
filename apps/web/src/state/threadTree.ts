@@ -147,6 +147,24 @@ interface Dependencies {
   readonly shellStateAtom: (environmentId: EnvironmentId) => Atom.Atom<EnvironmentShellState>;
 }
 
+/**
+ * Live only once the machine has also said what this device may do there. In the desktop app that
+ * comes after the threads, and in a quiet app nothing else would make anyone look again.
+ */
+export const createAnsweredShellAtom = (
+  input: Pick<Dependencies, "shellStateAtom"> & {
+    readonly isPermissionKnownAtom: (environmentId: EnvironmentId) => Atom.Atom<boolean>;
+  },
+) =>
+  Atom.family((environmentId: EnvironmentId) =>
+    Atom.make((get): EnvironmentShellState => {
+      const shell = get(input.shellStateAtom(environmentId));
+      return shell.status !== "live" || get(input.isPermissionKnownAtom(environmentId))
+        ? shell
+        : { ...shell, status: "synchronizing" };
+    }),
+  );
+
 export interface ThreadFamily {
   /** Null while the thread is not loaded. */
   readonly parent: EnvironmentThreadShell | null;

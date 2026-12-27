@@ -17,7 +17,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test"
 import { createMemoryStorage } from "../lib/storage";
 import { childHandoffAtom, createParentCharge } from "./childHandoff";
 import { startStuckChildren } from "./stuckChildren";
-import { createThreadFamiliesAtom } from "./threadTree";
+import { createAnsweredShellAtom, createThreadFamiliesAtom } from "./threadTree";
 
 type Row = Partial<OrchestrationV2ThreadShell>;
 type Failure = EnvironmentRpcUnavailableError | OrchestrationV2DispatchCommandError;
@@ -117,20 +117,24 @@ function openServer(start: ReadonlyArray<OrchestrationV2ThreadShell>) {
       threads = rows;
       for (const update of windows) update();
     },
-    openWindow: () => {
+    openWindow: (isPermissionKnown = true) => {
       const registry = AtomRegistry.make();
       const shellAtom = Atom.make(shellOf());
+      const permissionAtom = Atom.make(isPermissionKnown);
       const dependencies = {
         catalogAtom: Atom.make({
           isReady: true,
           entries: new Map([[environmentId, { enabled: true } as never]]),
         }),
-        shellStateAtom: () => shellAtom,
+        shellStateAtom: createAnsweredShellAtom({
+          shellStateAtom: () => shellAtom,
+          isPermissionKnownAtom: () => permissionAtom,
+        }),
       };
       const input = {
         ...dependencies,
         familiesAtom: createThreadFamiliesAtom(dependencies),
-        canOperate: () => true,
+        canOperate: () => registry.get(permissionAtom),
       };
       const stop = startStuckChildren(registry, {
         ...input,
@@ -142,6 +146,7 @@ function openServer(start: ReadonlyArray<OrchestrationV2ThreadShell>) {
       stops.push(stop, () => registry.dispose());
       return {
         newsFor: (id: string) => registry.get(childHandoffAtom).newsFor(`local:${id}`),
+        learnPermission: () => registry.set(permissionAtom, true),
         stop,
       };
     },
@@ -191,6 +196,21 @@ describe("startStuckChildren", () => {
     await minutes(10);
     expect(server.messages).toHaveLength(1);
     expect(first.newsFor("a")).toBe("user");
+  });
+
+  it("still tells the parent when the permission comes after the threads and nothing changes", async () => {
+    using server = openServer([row("parent", asleep()), working("a"), working("b")]);
+    const first = server.openWindow();
+    await minutes(1);
+    first.stop();
+    server.show(row("parent", asleep()), failed("a"), working("b"));
+    const next = server.openWindow(false);
+    await minutes(0.05);
+    next.learnPermission();
+    await minutes(1);
+    expect(next.newsFor("a")).toBe("parent");
+    await minutes(2);
+    expect(server.messages).toHaveLength(1);
   });
 
   it("leaves alone what is repaired in time, what is old, and a parent that is awake", async () => {

@@ -1,4 +1,5 @@
 import { scopedThreadKey } from "@t3tools/client-runtime/environment";
+import { sessionDeniesScope } from "@t3tools/client-runtime/state/session";
 import { sleepsForChildren } from "@t3tools/client-runtime/state/thread-tree";
 import { createThreadTreeCommands } from "@t3tools/client-runtime/state/thread-tree-commands";
 import { AuthOrchestrationOperateScope } from "@t3tools/contracts/auth";
@@ -10,16 +11,27 @@ import { environmentCatalog } from "../connection/catalog";
 import { connectionAtomRuntime } from "../connection/runtime";
 import { appAtomRegistry } from "../rpc/atomRegistry";
 import { createParentCharge } from "./childHandoff";
-import { readEnvironmentScope } from "./session";
-import { allReachableShellsLiveAtom, environmentShell } from "./shell";
+import { environmentSession, readEnvironmentScope, sessionHasScope } from "./session";
+import { environmentShell } from "./shell";
 import { startStuckChildren } from "./stuckChildren";
-import { createThreadFamiliesAtom, startThreadTree } from "./threadTree";
+import { createAnsweredShellAtom, createThreadFamiliesAtom, startThreadTree } from "./threadTree";
 import { threadEnvironment } from "./threads";
 
+const isPermissionKnownAtom = Atom.family((environmentId: EnvironmentId) =>
+  Atom.make((get) => {
+    const session = get(environmentSession.sessionStateAtom(environmentId));
+    return (
+      sessionHasScope(session, AuthOrchestrationOperateScope) ||
+      sessionDeniesScope(session, AuthOrchestrationOperateScope)
+    );
+  }),
+);
 const dependencies = {
   catalogAtom: environmentCatalog.catalogValueAtom,
-  shellStateAtom: environmentShell.stateValueAtom,
-  allReachableLiveAtom: allReachableShellsLiveAtom,
+  shellStateAtom: createAnsweredShellAtom({
+    shellStateAtom: environmentShell.stateValueAtom,
+    isPermissionKnownAtom,
+  }),
 };
 export const familiesAtom = createThreadFamiliesAtom(dependencies);
 const canOperate = (environmentId: EnvironmentId) =>
