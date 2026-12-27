@@ -126,6 +126,34 @@ it("sends no answer to a question that nobody has read or answered", async () =>
   );
 });
 
+it("takes a thread out of plan mode before its agent carries the plan out", async () => {
+  const planner = threadWithHistory("planner", 1);
+  const plan = {
+    ...planner.items[1]!,
+    id: "planner-plan",
+    type: "proposed_plan",
+    planId: "plan",
+    markdown: "1. Do it.",
+    ordinal: 2,
+  } as unknown as OrchestrationV2TurnItem;
+  const row = { interactionMode: "plan", hasActionableProposedPlan: true } as const;
+  using _environment = installFakeEnvironment(
+    [{ ...planner, items: [...planner.items, plan], row }],
+    { acceptCommands: true },
+  );
+  await using _app = await openApp("/needs-me");
+
+  await pressUntil(
+    () => dispatchedCommands().length > 1,
+    () => page.getByRole("button", { name: "Implement plan" }).click(),
+  );
+
+  expect(dispatchedCommands()).toMatchObject([
+    { interactionMode: "default" },
+    { text: expect.stringContaining("1. Do it.") },
+  ]);
+});
+
 it("keeps an answer typed above a manager's message box when an option is picked instead", async () => {
   const child = askingThread("child");
   localStorage.setItem(
