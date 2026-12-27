@@ -105,21 +105,28 @@ export const noteReported = (added: ReportedChildren) => {
   );
 };
 
-/** Since when this feature knows each machine. One it sees for the first time counts from now. */
+/** The newest time on each machine this browser sees for the first time. All up to then is past. */
+export function firstSights(
+  registry: AtomRegistry.AtomRegistry,
+  { catalogAtom, shellStateAtom }: Dependencies,
+  since: Since,
+  timeOf: (thread: OrchestrationV2ThreadShell) => DateTime.Utc,
+): Since {
+  const added = [...enabledEnvironmentIds(registry.get(catalogAtom))].flatMap((id) => {
+    const shell = since[id] === undefined ? liveSnapshot(registry.get(shellStateAtom(id))) : null;
+    if (!shell) return [];
+    const times = shell.threads.map((thread) => DateTime.toEpochMillis(timeOf(thread)));
+    return [[id, new Date(Math.max(0, ...times)).toISOString()] as const];
+  });
+  return Object.fromEntries(added);
+}
+
+/** Since when this feature knows each machine. */
 export function readSince(registry: AtomRegistry.AtomRegistry, input: Dependencies): Since {
   const { since } = registry.get(childHistoryAtom);
-  const added = [...enabledEnvironmentIds(registry.get(input.catalogAtom))].flatMap((id) => {
-    const shell =
-      since[id] === undefined ? liveSnapshot(registry.get(input.shellStateAtom(id))) : null;
-    if (!shell) return [];
-    const newest = Math.max(
-      0,
-      ...shell.threads.map((thread) => DateTime.toEpochMillis(thread.createdAt)),
-    );
-    return [[id, new Date(newest).toISOString()]];
-  });
-  if (added.length === 0) return since;
-  const next = { ...Object.fromEntries(added), ...since };
+  const added = firstSights(registry, input, since, (thread) => thread.createdAt);
+  if (Object.keys(added).length === 0) return since;
+  const next = { ...added, ...since };
   update(SINCE_KEY, () => next, NO_SINCE, Since);
   return next;
 }
