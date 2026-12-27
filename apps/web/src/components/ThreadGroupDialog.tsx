@@ -26,6 +26,7 @@ import {
   readThreadShell,
   readThreadShells,
 } from "../state/entities";
+import { readThreadWait } from "../state/pullRequestWaits";
 import { environmentThreadShells, threadEnvironment, threadFamilies } from "../state/threads";
 import { threadParentsAtom } from "../state/threadTree";
 import { useOrchestrationCommand } from "../state/use-orchestration-command";
@@ -112,6 +113,15 @@ function groupedDescendants(thread: Thread): Thread[] {
   return members.filter((member) => found.has(keyOf(member)));
 }
 
+/** Whether one of its threads sleeps until another thread settles or a pull request changes. */
+const isWaitingGroup = (group: ThreadGroup | null): boolean =>
+  group !== null &&
+  readThreadShells().some(
+    (thread) =>
+      thread.group?.id === group.id &&
+      readThreadWait(scopeThreadRef(thread.environmentId, thread.id)) !== undefined,
+  );
+
 /**
  * Moves threads into or out of groups, each on its own environment. The threads their agents started
  * in the same group go along, or they would leave their parent's tree. A thread that changed group
@@ -121,6 +131,7 @@ export function useSetThreadGroups() {
   const gt = useGT();
   const m = useMessages();
   const setGroup = useOrchestrationCommand(threadEnvironment.setGroup, { reportFailure: false });
+  const unsnooze = useOrchestrationCommand(threadEnvironment.unsnooze, { reportFailure: false });
   return async (requested: readonly GroupChange[]) => {
     const given = new Set(requested.map(({ thread }) => keyOf(thread)));
     const following = new Map(
@@ -139,12 +150,20 @@ export function useSetThreadGroups() {
     // The server puts a thread to sleep that joins a group in which all others sleep, so the ones
     // that are awake go first.
     const awake = Promise.all(
-      // The sidebar lists a parent that sleeps for its children as awake.
-      changes.map((change) =>
-        readThreadShell(scopeThreadRef(change.thread.environmentId, change.thread.id))?.snoozedUntil
-          ? null
-          : write(change),
-      ),
+      changes.map(async (change) => {
+        const ref = scopeThreadRef(change.thread.environmentId, change.thread.id);
+        // The sidebar lists a parent that sleeps for its children as awake.
+        if (readThreadShell(ref)?.snoozedUntil) return null;
+        const isWaiting = isWaitingGroup(change.group);
+        const result = await write(change);
+        // What the group waits for would not wake this one, too.
+        if (isWaiting && result._tag === "Success")
+          await unsnooze({
+            environmentId: ref.environmentId,
+            input: { threadId: ref.threadId, reason: "user" },
+          });
+        return result;
+      }),
     );
     const results = await Promise.all(
       changes.map(async (change, index) => (await awake)[index] ?? write(change)),
