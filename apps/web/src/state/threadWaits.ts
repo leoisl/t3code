@@ -21,7 +21,7 @@ import {
 } from "./pullRequestWaits";
 import { settleWaitsAtom } from "./settleWaits";
 import type { environmentShell } from "./shell";
-import { liveSnapshot } from "./threadTree";
+import { isThreadChanging, liveSnapshot } from "./threadTree";
 import type { threadEnvironment } from "./threads";
 
 const SHELL_CATCH_UP_MS = 100;
@@ -41,9 +41,7 @@ const createUpdatesAtom = (
   Atom.make((get) => {
     const readShell = (environmentId: EnvironmentId) =>
       liveSnapshot(get(shellStateAtom(environmentId)));
-    const isChanging = ({ environmentId, threadId }: ScopedThreadRef) =>
-      get(threads.pendingSyncAtom(environmentId)).has(threadId) ||
-      get(threads.pendingThreadIdsAtom(environmentId)).has(threadId);
+    const isChanging = (thread: ScopedThreadRef) => isThreadChanging(get, threads, thread);
     const settled = endedSettleWaits(get(settleWaitsAtom), readShell, isChanging);
     return [
       ...settled.map(({ wake, ...ended }) =>

@@ -31,6 +31,7 @@ import * as Atom from "effect/reactivity/Atom";
 import type * as AtomRegistry from "effect/reactivity/AtomRegistry";
 
 import { newestEntries, storedValue, withNewest } from "./storedValue";
+import type { threadEnvironment } from "./threads";
 
 const NO_PARENTS: ThreadParents = {};
 const storedParents = storedValue("t3code:thread-parents:v1", NO_PARENTS, ThreadParents);
@@ -132,6 +133,15 @@ export interface Dependencies {
 
 export const liveSnapshot = (shell: EnvironmentShellState): OrchestrationV2ShellSnapshot | null =>
   shell.status === "live" ? Option.getOrNull(shell.snapshot) : null;
+
+/** Whether this device sent, or still holds, a change to the thread that its shell may not show. */
+export const isThreadChanging = (
+  get: <A>(atom: Atom.Atom<A>) => A,
+  threads: Pick<typeof threadEnvironment, "pendingSyncAtom" | "pendingThreadIdsAtom">,
+  { environmentId, threadId }: ScopedThreadRef,
+): boolean =>
+  get(threads.pendingSyncAtom(environmentId)).has(threadId) ||
+  get(threads.pendingThreadIdsAtom(environmentId)).has(threadId);
 
 /**
  * Live only once the machine has also said what this device may do there. In the desktop app that

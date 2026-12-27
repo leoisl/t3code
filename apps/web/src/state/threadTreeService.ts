@@ -21,6 +21,7 @@ import {
   createAnsweredShellAtom,
   createThreadFamiliesAtom,
   forgetThreadTreeEnvironment,
+  isThreadChanging,
 } from "./threadTree";
 import { threadEnvironment } from "./threads";
 
@@ -79,9 +80,8 @@ export function startThreadTreeService(): void {
     ...dependencies,
     familiesAtom,
     commands: createThreadTreeCommands(connectionAtomRuntime),
-    isChanging: ({ environmentId, threadId }: ScopedThreadRef) =>
-      appAtomRegistry.get(threadEnvironment.pendingSyncAtom(environmentId)).has(threadId) ||
-      appAtomRegistry.get(threadEnvironment.pendingThreadIdsAtom(environmentId)).has(threadId),
+    isChanging: (thread: ScopedThreadRef) =>
+      isThreadChanging((atom) => appAtomRegistry.get(atom), threadEnvironment, thread),
     canOperate,
   };
   startThreadTree(appAtomRegistry, input);
