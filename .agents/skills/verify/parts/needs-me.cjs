@@ -141,8 +141,8 @@ exports.run = async (app, [approval, card, asking, finished, moving, loose, none
     (await anyCard.count()) === 1,
     page.url(),
   );
-  // A pause ends the reply.
-  await app.sleep(1_200);
+  // A pause ends the reply, but not in the page's first two seconds. Until then, every "j" counts as more of it.
+  await app.sleep(2_500);
   await app.goToCard("Asks in text");
   const reply = page.getByRole("textbox", { name: "Reply" });
   report(
