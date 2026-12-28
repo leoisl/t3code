@@ -401,6 +401,7 @@ describe("Spec: Delegated Completion Delivery", () => {
       Story.when(Thread.delegate(parent, "old work", { as: removed, completionWake: "always" })),
       Story.turnStarts(removed, /old work/),
       // Recorded on turn two, though turn one started the subagent.
+      Story.advance("1 second"),
       Story.when(Thread.send(kept, "second job")),
       Story.turnStarts(kept, /second job/),
       Story.emit(Provider.turnCompleted(parent)),

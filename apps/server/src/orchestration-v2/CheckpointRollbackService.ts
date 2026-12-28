@@ -106,7 +106,7 @@ export interface CheckpointRollbackServiceV2Shape {
     readonly checkpointId: CheckpointId;
     readonly scopeId: CheckpointScopeId;
     readonly restoreFiles?: boolean;
-    /** The rewind command: names the request when repositories are reported as left unrestored. */
+    /** The rewind command. Reporting unrestored repositories and stopping subagents need it. */
     readonly requestId?: CommandId;
   }) => Effect.Effect<void, CheckpointRollbackExecutionError>;
 }
