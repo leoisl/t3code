@@ -1,5 +1,9 @@
 import { formatFilePathForClipboard } from "@t3tools/client-runtime/media-actions";
-import { projectEntryPath, projectPanelPath } from "@t3tools/client-runtime/project-entry-path";
+import {
+  projectEntryPath,
+  projectOpenPath,
+  projectPanelPath,
+} from "@t3tools/client-runtime/project-entry-path";
 import { resolvePathLinkTarget } from "@t3tools/shared/fileLinks";
 import { resolveFilesystemReadAccess } from "@t3tools/client-runtime/state/filesystem";
 import { environmentSession } from "../../state/session";
@@ -432,12 +436,14 @@ function useThreadFilesWorkspace(params: {
     readonly title?: string;
     readonly workspaceRoot?: string;
   } | null;
+  const cwd = routeCwd ?? selectedThreadCwd ?? project?.workspaceRoot ?? null;
+  const path = normalizeRoutePath(params.path);
 
   return {
-    cwd: routeCwd ?? selectedThreadCwd ?? project?.workspaceRoot ?? null,
+    cwd,
     environmentId,
     projectName: routeProjectName ?? project?.title ?? "Files",
-    relativePath: normalizeRoutePath(params.path),
+    relativePath: path && projectOpenPath(path, cwd),
     selectedThread,
     threadId,
   };

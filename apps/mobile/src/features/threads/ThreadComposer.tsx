@@ -108,7 +108,6 @@ import {
   useComposerChrome,
   useCompactComposerEditor,
 } from "../../components/ComposerSurface";
-import { workspaceFileOpenPath } from "@t3tools/client-runtime/project-entry-path";
 import { fileRoutePathSegments } from "../files/filePath";
 import { ComposerActionButton, ComposerInlineControl } from "../../components/ComposerToolbar";
 import { formatTokens } from "@t3tools/shared/usageFormat";
@@ -1171,21 +1170,18 @@ export const ThreadComposer = function ThreadComposer(props: ThreadComposerProps
                   environmentId={props.environmentId}
                   onOpenMention={(path) => {
                     Keyboard.dismiss();
-                    const segments = fileRoutePathSegments(
-                      workspaceFileOpenPath(path, props.projectCwd),
-                    );
                     if (props.isDraft) {
                       navigation.navigate("NewTaskFile", {
                         environmentId: String(props.environmentId),
                         cwd: props.projectCwd ?? undefined,
                         projectName: project?.title,
-                        path: segments,
+                        path: fileRoutePathSegments(path),
                       });
                     } else {
                       navigation.navigate("ThreadFile", {
                         environmentId: String(props.environmentId),
                         threadId: String(props.selectedThread.id),
-                        path: segments,
+                        path: fileRoutePathSegments(path),
                       });
                     }
                   }}

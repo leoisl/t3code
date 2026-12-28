@@ -1,7 +1,4 @@
-import {
-  projectPanelPath,
-  workspaceFileOpenPath,
-} from "@t3tools/client-runtime/project-entry-path";
+import { projectOpenPath, projectPanelPath } from "@t3tools/client-runtime/project-entry-path";
 import { mediaFileReference, mediaUrlReference } from "@t3tools/client-runtime/media-reference";
 import type {
   AssetImageDimensions,
@@ -440,10 +437,10 @@ export function resolvePanelFilePath(
     : path;
 }
 
-/** Opens a file that may be named by absolute path. A draft has no thread to read the root from. */
+/** Opens a file that may be named by its full path. A draft has no thread to read the root from. */
 export function openPanelFile(threadRef: ScopedThreadRef, path: string, draftRoot?: string | null) {
   const panelRoot = threadPanelRoot(rightPanelHostRef(threadRef)) ?? draftRoot;
-  useRightPanelStore.getState().openFile(threadRef, workspaceFileOpenPath(path, panelRoot));
+  useRightPanelStore.getState().openFile(threadRef, projectOpenPath(path, panelRoot));
 }
 
 export function assetMediaActionsSource(input: {

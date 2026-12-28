@@ -250,7 +250,6 @@ import {
   MarkdownLinkContext,
   markdownDestination,
   markdownImageCopy,
-  openPanelFile,
   resolvePanelFilePath,
   threadPanelRoot,
 } from "./chat/ChatMarkdownMedia";
@@ -2109,7 +2108,7 @@ const CHAT_MARKDOWN_COMPONENTS = {
                   threadId: threadRef.threadId,
                   path: filePath,
                 },
-                onOpen: () => openPanelFile(threadRef, filePath),
+                onOpen: () => useRightPanelStore.getState().openFile(threadRef, filePath),
                 workspaceMutationId,
               }
             : imageSource._tag === "Direct"
