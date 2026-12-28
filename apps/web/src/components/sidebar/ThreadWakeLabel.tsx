@@ -6,6 +6,7 @@ import { isChildrenSnooze } from "@t3tools/client-runtime/state/thread-tree";
 import { T, Var } from "gt-react";
 import { AlarmClockIcon } from "lucide-react";
 
+import { threadKeyOf } from "../../lib/threadKey";
 import { useQuietThreadShellSelector } from "../../state/entities";
 import { pullRequestWaitsAtom } from "../../state/pullRequestWaits";
 import { settleWaitsAtom } from "../../state/settleWaits";
@@ -16,13 +17,31 @@ import { ChildrenWaitLabel } from "./SidebarThreadTree";
 
 type Thread = Pick<EnvironmentThreadShell, "environmentId" | "id">;
 
-/** Tells what each thread waits for besides a time, to see whether a group waits for one thing. */
-export function useWaitIds(): (threadKey: string) => string {
+/** Finds the thread that says when a sleeping group wakes, if all in it wait for the same time or thing. */
+export function useSharedWaker() {
   const settleWaits = useAtomValue(settleWaitsAtom);
   const pullRequestWaits = useAtomValue(pullRequestWaitsAtom);
-  return (threadKey) =>
+  const waitIdOf = (threadKey: string) =>
     settleWaits[threadKey]?.blocker.threadId ??
     Object.keys(pullRequestWaits[threadKey]?.pullRequests ?? {}).join(" ");
+  return <Member extends Thread & Pick<EnvironmentThreadShell, "snoozedUntil">>(
+    members: ReadonlyArray<Member>,
+  ): Member | undefined => {
+    const keys = new Set(members.map(threadKeyOf));
+    // One that wakes with another member, or that is only away with it, has no say.
+    const leading = members.filter((member) => {
+      const wait = settleWaits[threadKeyOf(member)];
+      const isAlong = wait?.wakesWithBlocker && keys.has(scopedThreadKey(wait.blocker));
+      return !isAlong && !isChildrenSnooze(member.snoozedUntil);
+    });
+    const [first] = leading;
+    const isShared = leading.every(
+      (member) =>
+        member.snoozedUntil === first!.snoozedUntil &&
+        waitIdOf(threadKeyOf(member)) === waitIdOf(threadKeyOf(first!)),
+    );
+    return isShared ? first : undefined;
+  };
 }
 
 /** When a sleeping thread wakes, or what it waits for. */
@@ -44,9 +63,15 @@ export function ThreadWakeLabel(props: { snoozedUntil: string; thread: Thread })
   );
   return (
     <span className="flex min-w-0 overflow-hidden whitespace-pre">
-      <T context="a snoozed thread wakes once the named thread settles">
-        Until <Var>{blocker}</Var>
-      </T>
+      {wait.wakesWithBlocker ? (
+        <T context="a snoozed thread wakes together with the named thread">
+          With <Var>{blocker}</Var>
+        </T>
+      ) : (
+        <T context="a snoozed thread wakes once the named thread settles">
+          Until <Var>{blocker}</Var>
+        </T>
+      )}
     </span>
   );
 }

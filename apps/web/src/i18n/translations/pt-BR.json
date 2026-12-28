@@ -4018,6 +4018,8 @@
   "5c08b15651d839e7": [["shortcut"], " para desfazer"],
   "c9d86f68f5e2e61f": "Desfazer",
   "5516c7d05e9e9565": [["summary"], ", ", ["label"]],
+  "8f67bd0e40f70f78": [["count", "plural", { "one": ["Isso também arquiva ", ["count"], " thread filha."], "other": ["Isso também arquiva ", ["count"], " threads filhas."] }]],
+  "2f4c6e7bece93048": [["count", "plural", { "one": [["count"], " thread filha ficou como estava"], "other": [["count"], " threads filhas ficaram como estavam"] }]],
   "1cb8a5dbdef2d085": ["A API da área de transferência não está disponível ao copiar ", ["target"], "."],
   "7ee89f8b69b18700": ["Falha ao copiar ", ["target"], " para a área de transferência."],
   "d1904a749c9a71c2": "A API da área de transferência não está disponível ao copiar o texto.",
@@ -4070,6 +4072,7 @@
   "bc7f37aa902e403d": "Não é possível arquivar enquanto o provedor está ativo.",
   "00fd39155f15d018": "O servidor deste ambiente ainda não permite concluir threads. Atualize o servidor para usar Concluir.",
   "2fe165f267edbf80": "O servidor deste ambiente ainda não permite adiar threads. Atualize o servidor para usar Adiar.",
+  "f70a5bc37f043715": "Esta thread está aguardando você. Responda à solicitação pendente antes de concluí-la.",
   "57496b93966ad0f7": "Esta thread está aguardando você. Responda à solicitação pendente antes de adiá-la.",
   "c773f8ffc9995bd7": "O servidor deste ambiente ainda não permite desativar a conclusão automática por thread. Atualize o servidor para usar este recurso.",
   "9ade536105186bfc": "O servidor deste ambiente ainda não permite fixar threads. Atualize o servidor para usar Fixar.",
@@ -13206,5 +13209,6 @@
   "5647e088bea49aa9": "notificação agente mãe concluída conclusão silenciar",
   "4b1b81c00cd541de": "notificação agente thread filha falha pergunta gerente",
   "f47001bad96171a8": ["Pergunta de ", { "i": 1, "v": "v" }],
-  "bf05ec4a1a437007": "Alertas silenciados"
+  "bf05ec4a1a437007": "Alertas silenciados",
+  "512f950b94f4d402": ["Com ", { "i": 1, "v": "v" }]
 }

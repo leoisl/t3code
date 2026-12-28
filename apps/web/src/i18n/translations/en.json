@@ -3560,6 +3560,8 @@
   "5c08b15651d839e7": [["shortcut"], " to undo"],
   "c9d86f68f5e2e61f": "Undo",
   "5516c7d05e9e9565": [["summary"], ", ", ["label"]],
+  "8f67bd0e40f70f78": [["count", "plural", { "one": ["This also archives ", ["count"], " child thread."], "other": ["This also archives ", ["count"], " child threads."] }]],
+  "2f4c6e7bece93048": [["count", "plural", { "one": [["count"], " child thread stayed as it was"], "other": [["count"], " child threads stayed as they were"] }]],
   "1cb8a5dbdef2d085": ["Clipboard API is unavailable while copying ", ["target"], "."],
   "7ee89f8b69b18700": ["Failed to copy ", ["target"], " to the clipboard."],
   "d1904a749c9a71c2": "Clipboard API is unavailable while copying text.",
@@ -3612,6 +3614,7 @@
   "bc7f37aa902e403d": "Cannot archive while the provider is active.",
   "00fd39155f15d018": "This environment's server does not support settling yet. Update the server to use Settle.",
   "2fe165f267edbf80": "This environment's server does not support snoozing yet. Update the server to use Snooze.",
+  "f70a5bc37f043715": "This thread is waiting on you. Respond to the pending request before settling it.",
   "57496b93966ad0f7": "This thread is waiting on you. Respond to the pending request before snoozing it.",
   "c773f8ffc9995bd7": "This environment's server does not support turning auto-settle off per thread yet. Update the server to use it.",
   "9ade536105186bfc": "This environment's server does not support pinning yet. Update the server to use Pin.",
@@ -12712,5 +12715,6 @@
   "5647e088bea49aa9": "notification agent parent finished completion mute",
   "4b1b81c00cd541de": "notification agent child thread failure question manager",
   "f47001bad96171a8": ["Question from ", { "i": 1, "v": "v" }],
-  "bf05ec4a1a437007": "Alerts muted"
+  "bf05ec4a1a437007": "Alerts muted",
+  "512f950b94f4d402": ["With ", { "i": 1, "v": "v" }]
 }

@@ -10,6 +10,7 @@ import {
   OrchestrationV2DispatchCommandError,
   type OrchestrationV2ThreadShell,
 } from "@t3tools/contracts/orchestrationV2";
+import { INDEFINITE_SNOOZE_UNTIL } from "@t3tools/contracts/settings";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
@@ -18,6 +19,7 @@ import * as AtomRegistry from "effect/reactivity/AtomRegistry";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
 
 import { createMemoryStorage } from "../lib/storage";
+import { readSettleWaits } from "./settleWaits";
 import { startThreadTree } from "./startThreadTree";
 import { createThreadFamiliesAtom, forgetThreadTreeEnvironment } from "./threadTree";
 
@@ -375,6 +377,26 @@ describe("startThreadTree", () => {
     await vi.advanceTimersByTimeAsync(3_000);
     expect(window.sent).toHaveLength(1);
     expect(window.sent[0]).toMatch(/^wake/);
+  });
+
+  it("lets a child wake with its parent that the server put to sleep as it started", async () => {
+    const forEver = { snoozedUntil: DateTime.makeUnsafe(INDEFINITE_SNOOZE_UNTIL) };
+    const createdAt = time("10:25:00");
+    using _window = openWindow([
+      parent({ ...forEver, snoozedAt }),
+      row("born-asleep", { ...forEver, createdAt, snoozedAt: time("10:25:01") }),
+      row("put-to-sleep", { ...forEver, createdAt, snoozedAt: time("10:40:00") }),
+      row("other", { ...forEver, createdAt, snoozedAt: time("10:25:01") }),
+    ]);
+    await vi.advanceTimersByTimeAsync(3_000);
+    expect(readSettleWaits()).toEqual({
+      "local:born-asleep": {
+        blocker: { environmentId, threadId: ThreadId.make("parent") },
+        blockerTitleSnapshot: "parent",
+        wakesWithBlocker: true,
+        sequence: 0,
+      },
+    });
   });
 
   it("leaves a sleeping parent alone while it knows none of its children", async () => {

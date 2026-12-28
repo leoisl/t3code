@@ -74,7 +74,7 @@ import {
   MenuSubPopup,
   MenuItemDetail,
 } from "../ui/menu";
-import { ThreadWakeLabel, useWaitIds } from "./ThreadWakeLabel";
+import { ThreadWakeLabel, useSharedWaker } from "./ThreadWakeLabel";
 
 type Thread = EnvironmentThreadShell;
 interface Outline {
@@ -87,6 +87,8 @@ interface Outline {
   readonly active: boolean;
   readonly collapsed: boolean;
   readonly sharedWakeAt: string | null;
+  /** The thread that waits for it. The others can be along with that one. */
+  readonly sharedWaker: Thread | undefined;
 }
 
 // Lower is more urgent. A status left out, like offline, leaves the heading its count.
@@ -150,7 +152,7 @@ function sidebarOutlines(
   activeKey: string | null,
   settledThreads: readonly Thread[],
   loadedThreads: readonly Thread[],
-  waitOf: ReturnType<typeof useWaitIds>,
+  wakerOf: ReturnType<typeof useSharedWaker>,
 ) {
   const result = new Map<string, Outline>();
   const settledGroups = threadGroups(settledThreads);
@@ -166,6 +168,7 @@ function sidebarOutlines(
       const id = `group:${section}:${groupId}`;
       const group = members[0]!.group!;
       const icon = groupIcons.get(groupId);
+      const sharedWaker = section === "snoozed" ? wakerOf(members) : undefined;
       const outline = {
         id,
         group: icon ? { ...group, icon } : group,
@@ -175,12 +178,8 @@ function sidebarOutlines(
           section === "settled" && (settledGroups.get(groupId)?.length ?? 0) > members.length,
         active: activeKey !== null && keys.includes(activeKey),
         collapsed: toggled.has(collapseKey(section, groupId)) !== startsCollapsed(section),
-        sharedWakeAt:
-          section === "snoozed" &&
-          members.every((t) => t.snoozedUntil === members[0]!.snoozedUntil) &&
-          new Set(keys.map(waitOf)).size === 1
-            ? (members[0]!.snoozedUntil ?? null)
-            : null,
+        sharedWakeAt: sharedWaker?.snoozedUntil ?? null,
+        sharedWaker,
       };
       for (const key of keys) result.set(key, outline);
     }
@@ -211,7 +210,7 @@ export function useSidebarOutlines(input: {
   readonly loadedThreads: readonly Thread[];
 }) {
   const { routeKey, routeRowKeys, threadKeys } = input;
-  const waitOf = useWaitIds();
+  const wakerOf = useSharedWaker();
   const [stored, setStored] = useLocalStorage(
     COLLAPSED_GROUPS_KEY,
     NO_COLLAPSED_GROUPS,
@@ -232,7 +231,7 @@ export function useSidebarOutlines(input: {
     routeKey,
     input.settledThreads,
     input.loadedThreads,
-    waitOf,
+    wakerOf,
   );
   return {
     /** By thread key. */
@@ -433,7 +432,7 @@ export function SidebarThreadGroup(props: {
         {sharedWake ? (
           <span className="flex max-w-1/2 shrink-0 items-center gap-1 text-xs font-normal text-info-foreground">
             <ClockIcon className="size-3 shrink-0" />
-            <ThreadWakeLabel snoozedUntil={sharedWake} thread={props.outline.members[0]!} />
+            <ThreadWakeLabel snoozedUntil={sharedWake} thread={props.outline.sharedWaker!} />
           </span>
         ) : null}
         {pullRequestCount > 0 ? (

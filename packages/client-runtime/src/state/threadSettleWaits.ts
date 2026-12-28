@@ -1,6 +1,9 @@
 import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import { ScopedThreadRef } from "@t3tools/contracts/environment";
-import type { OrchestrationV2ShellSnapshot } from "@t3tools/contracts/orchestrationV2";
+import type {
+  OrchestrationV2ShellSnapshot,
+  OrchestrationV2ThreadShell,
+} from "@t3tools/contracts/orchestrationV2";
 import { INDEFINITE_SNOOZE_UNTIL } from "@t3tools/contracts/settings";
 import * as DateTime from "effect/DateTime";
 import * as Schema from "effect/Schema";
@@ -15,6 +18,8 @@ import { isChildrenSnooze, type ThreadParents } from "./threadTree.ts";
 const SettleWait = Schema.Struct({
   blocker: ScopedThreadRef,
   blockerTitleSnapshot: Schema.String,
+  /** It fell asleep together with the blocker, its parent, and also wakes with it. */
+  wakesWithBlocker: Schema.optionalKey(Schema.Boolean),
   /** The snooze's sequence: another window's shell can still be behind it. */
   sequence: Schema.Number,
 });
@@ -35,8 +40,19 @@ export function settleWaitPresets(
   liveEnvironmentIds: ReadonlySet<EnvironmentId>,
 ): ReadonlyArray<SnoozePreset> {
   const refOf = (shell: EnvironmentThreadShell) => scopeThreadRef(shell.environmentId, shell.id);
-  // The thread and all that wait on it, also through others: the loop visits what it adds.
+  const isBelow = (key: string): boolean => {
+    const visited = new Set<string>();
+    for (let at = parents[key]; at && !visited.has(at); at = parents[at]) {
+      if (at === scopedThreadKey(refOf(thread))) return true;
+      visited.add(at);
+    }
+    return false;
+  };
+  // The thread and all that wait on it, also through others: the loop visits what it adds. What is
+  // below it falls asleep with it, so nothing that waits for that would ever end this sleep.
   const waiting = new Set([scopedThreadKey(refOf(thread))]);
+  for (const [waitingKey, wait] of Object.entries(waits))
+    if (isBelow(scopedThreadKey(wait.blocker))) waiting.add(waitingKey);
   for (const key of waiting) {
     // A parent sleeps until its children are settled.
     const parentKey = parents[key];
@@ -67,6 +83,12 @@ export function settleWaitPresets(
   }));
 }
 
+/** Asleep without a time, and not until its children settle. */
+const sleepsIndefinitely = (row: OrchestrationV2ThreadShell | undefined): boolean => {
+  const snoozedUntil = row?.snoozedUntil && DateTime.formatIso(row.snoozedUntil);
+  return !!snoozedUntil && isIndefiniteSnooze(snoozedUntil) && !isChildrenSnooze(snoozedUntil);
+};
+
 /**
  * The waits that are over by the live shells, and whether their thread still has to be woken. One
  * that this device is still changing is left alone: its row is old, and a wake would undo a settle.
@@ -80,17 +102,20 @@ export function endedSettleWaits(
     const thread = parseScopedThreadKey(key);
     const shell = thread && readShell(thread.environmentId);
     if (!shell || shell.snapshotSequence < wait.sequence || isChanging(thread)) return [];
-    const row = shell.threads.find(({ id }) => id === thread.threadId);
-    const snoozedUntil = row?.snoozedUntil && DateTime.formatIso(row.snoozedUntil);
-    if (!snoozedUntil || !isIndefiniteSnooze(snoozedUntil) || isChildrenSnooze(snoozedUntil)) {
+    if (!sleepsIndefinitely(shell.threads.find(({ id }) => id === thread.threadId))) {
       return [{ key, thread, wait, wake: false }];
     }
     const blockerShell = readShell(wait.blocker.environmentId);
     const blocker = blockerShell?.threads.find((row) => row.id === wait.blocker.threadId);
+    const isAwake =
+      wait.wakesWithBlocker && !isChanging(wait.blocker) && !sleepsIndefinitely(blocker);
     // A live shell leaves out archived, deleted and long settled threads. One that moved to
     // another machine settles there, not here.
     const done =
-      !blocker || blocker.settledOverride === "settled" || blocker.handoff?.state === "departed";
+      isAwake ||
+      !blocker ||
+      blocker.settledOverride === "settled" ||
+      blocker.handoff?.state === "departed";
     return blockerShell && done ? [{ key, thread, wait, wake: true }] : [];
   });
 }

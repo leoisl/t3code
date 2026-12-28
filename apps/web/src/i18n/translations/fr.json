@@ -4085,6 +4085,8 @@
   "5c08b15651d839e7": [["shortcut"], " pour annuler"],
   "c9d86f68f5e2e61f": "Annuler",
   "5516c7d05e9e9565": [["summary"], ", ", ["label"]],
+  "8f67bd0e40f70f78": [["count", "plural", { "one": ["Cela archive aussi ", ["count"], " fil enfant."], "other": ["Cela archive aussi ", ["count"], " fils enfants."] }]],
+  "2f4c6e7bece93048": [["count", "plural", { "one": [["count"], " fil enfant est resté tel quel"], "other": [["count"], " fils enfants sont restés tels quels"] }]],
   "1cb8a5dbdef2d085": ["L’API Presse-papiers n’est pas disponible pour copier ", ["target"], "."],
   "7ee89f8b69b18700": ["Échec de la copie de ", ["target"], " dans le presse-papiers."],
   "d1904a749c9a71c2": "L’API Presse-papiers n’est pas disponible pour copier le texte.",
@@ -4137,6 +4139,7 @@
   "bc7f37aa902e403d": "Impossible d’archiver tant que le fournisseur est actif.",
   "00fd39155f15d018": "Le serveur de cet environnement ne permet pas encore de clore les fils. Mettez à jour le serveur pour utiliser Clore.",
   "2fe165f267edbf80": "Le serveur de cet environnement ne permet pas encore de reporter les fils. Mettez à jour le serveur pour utiliser Reporter.",
+  "f70a5bc37f043715": "Ce fil attend votre réponse. Répondez à la demande en attente avant de le clore.",
   "57496b93966ad0f7": "Ce fil attend votre réponse. Répondez à la demande en attente avant de le reporter.",
   "c773f8ffc9995bd7": "Le serveur de cet environnement ne permet pas encore de désactiver la clôture automatique par fil. Mettez à jour le serveur pour l’utiliser.",
   "9ade536105186bfc": "Le serveur de cet environnement ne permet pas encore l’épinglage. Mettez à jour le serveur pour utiliser Épingler.",
@@ -13305,5 +13308,6 @@
   "5647e088bea49aa9": "notification agent parent terminé fin couper",
   "4b1b81c00cd541de": "notification agent fil enfant échec question responsable",
   "f47001bad96171a8": ["Question de ", { "i": 1, "v": "v" }],
-  "bf05ec4a1a437007": "Alertes coupées"
+  "bf05ec4a1a437007": "Alertes coupées",
+  "512f950b94f4d402": ["Avec ", { "i": 1, "v": "v" }]
 }

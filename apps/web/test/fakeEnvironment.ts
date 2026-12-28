@@ -415,7 +415,7 @@ let projects: ReadonlyArray<OrchestrationProjectShell> = [project];
 let holdCommand: (command: OrchestrationV2Command) => boolean = () => false;
 let pendingDispatches: Array<{
   readonly command: OrchestrationV2Command;
-  readonly reply: Deferred.Deferred<never, OrchestrationV2DispatchCommandError>;
+  readonly reply: Deferred.Deferred<{ sequence: number }, OrchestrationV2DispatchCommandError>;
 }> = [];
 let sequence = 1;
 const configSnapshot = () => ({
@@ -491,7 +491,10 @@ const handlers: Record<string, RpcHandler> = {
           thread: shellOf(fork),
         }).pipe(Effect.as({ sequence }));
       }
-      const reply = Deferred.makeUnsafe<never, OrchestrationV2DispatchCommandError>();
+      const reply = Deferred.makeUnsafe<
+        { sequence: number },
+        OrchestrationV2DispatchCommandError
+      >();
       pendingDispatches.push({ command, reply });
       return Deferred.await(reply);
     }),
@@ -626,7 +629,7 @@ export function installFakeEnvironment(
       Pick<OrchestrationProjectShell, "id" | "title"> &
         Partial<Pick<OrchestrationProjectShell, "repositoryIdentity">>
     >;
-    /** Commands left unanswered even when accepting, until `rejectPendingCommand`. */
+    /** Commands left unanswered even when accepting, until `acceptPendingCommand` or `reject…`. */
     readonly holdCommand?: (command: OrchestrationV2Command) => boolean;
     readonly providers?: ReadonlyArray<unknown>;
     readonly settings?: Record<string, unknown>;
@@ -741,6 +744,13 @@ export async function rejectPendingCommand(message: string): Promise<void> {
       }),
     ),
   );
+}
+
+/** Accepts the oldest unanswered command. */
+export async function acceptPendingCommand(): Promise<void> {
+  const pending = pendingDispatches.shift();
+  if (!pending) throw new Error("No pending command");
+  await Effect.runPromise(Deferred.succeed(pending.reply, { sequence: sequence + 1 }));
 }
 
 /** Commands the app dispatched to the environment, oldest first. */

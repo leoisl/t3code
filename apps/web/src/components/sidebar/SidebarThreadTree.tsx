@@ -8,6 +8,7 @@ import {
   groupsOfOneTree,
   isNewsToParent,
   nestThreadChildren,
+  sleepersAwayWithParent,
   sleepsForChildren,
 } from "@t3tools/client-runtime/state/thread-tree";
 import * as Atom from "effect/reactivity/Atom";
@@ -82,15 +83,46 @@ export const membersToSnooze = (group: {
 
 /** Threads that sleep until their children settle keep their place, so the lists see them awake. */
 export function keepSleepingParentsListed(threads: ReadonlyArray<Thread>) {
-  const sleepingKeys = new Set(threads.filter(sleepsForChildren).map(keyOf));
+  const sleepers = new Map(
+    threads.filter(sleepsForChildren).map((thread) => [keyOf(thread), thread] as const),
+  );
   return {
-    sleepingKeys,
+    /** The same threads asleep, by key. */
+    sleepers,
     threads:
-      sleepingKeys.size === 0
+      sleepers.size === 0
         ? threads
         : threads.map((thread) =>
-            sleepingKeys.has(keyOf(thread)) ? { ...thread, snoozedUntil: null } : thread,
+            sleepers.has(keyOf(thread)) ? { ...thread, snoozedUntil: null } : thread,
           ),
+  };
+}
+
+/** Moves those of them to Snoozed that are below a thread which the user put to sleep. */
+export function useSleepersAway<Lists extends SidebarLists>(
+  lists: Lists,
+  sleepers: ReadonlyMap<string, Thread>,
+): Lists {
+  const parents = useAtomValue(threadParentsAtom);
+  if (sleepers.size === 0 || lists.snoozedThreads.length === 0) return lists;
+  const listed = [...lists.pinnedThreads, ...lists.activeThreads, ...lists.workingThreads];
+  const awayKeys = sleepersAwayWithParent({
+    parents,
+    threads: [...listed, ...lists.snoozedThreads, ...lists.settledThreads],
+    awake: listed.filter((thread) => !sleepers.has(keyOf(thread))),
+    sleepers: sleepers.keys(),
+    snoozed: new Set(lists.snoozedThreads.map(keyOf)),
+  });
+  if (awayKeys.size === 0) return lists;
+  const stays = (thread: Thread) => !awayKeys.has(keyOf(thread));
+  return {
+    ...lists,
+    activeThreads: lists.activeThreads.filter(stays),
+    workingThreads: lists.workingThreads.filter(stays),
+    snoozedThreads: adjacentGroupMembers(
+      [...lists.snoozedThreads, ...[...sleepers.values()].filter((thread) => !stays(thread))],
+      true,
+    ),
   };
 }
 
@@ -102,13 +134,16 @@ interface ThreadLists {
   readonly workingThreads: ReadonlyArray<Thread>;
   readonly settledThreads: ReadonlyArray<Thread>;
 }
+interface SidebarLists extends ThreadLists {
+  readonly snoozedThreads: ReadonlyArray<Thread>;
+}
 
 /** Which rows show below which, and which of them a fold hides. */
 export function useSidebarThreadTree(
   lists: ThreadLists,
   input: {
     readonly workingShelfExpanded: boolean;
-    readonly sleepingKeys: ReadonlySet<string>;
+    readonly sleepers: ReadonlyMap<string, Thread>;
     readonly groupsOfOneTree: ReadonlySet<string>;
     readonly byProject: boolean;
     readonly routeKey: string | null;
@@ -125,7 +160,7 @@ export function useSidebarThreadTree(
     settled: lists.settledThreads,
     isInReach: (thread) => input.workingShelfExpanded || !workingKeys.has(keyOf(thread)),
     keepsSettled: (parent, child) =>
-      input.sleepingKeys.has(keyOf(parent)) &&
+      input.sleepers.has(keyOf(parent)) &&
       isNewsToParent(
         parent,
         child,
@@ -168,7 +203,7 @@ export function useSidebarThreadTree(
   const roots = (threads: ReadonlyArray<Thread>) =>
     parentKeyOf.size === 0 ? threads : threads.filter((thread) => !parentKeyOf.has(keyOf(thread)));
   return {
-    sleepingKeys: input.sleepingKeys,
+    sleepers: input.sleepers,
     routeRootKey,
     /** The open thread and all rows around it in its tree. */
     routeRowKeys: new Set(routeRootKey === null ? [] : visibleKeysFrom(routeRootKey)),
@@ -194,6 +229,26 @@ export function useSidebarThreadTree(
         const section = settledKeys.has(key) ? "settled" : sections.get(root);
         return section === undefined ? [] : [[key, section] as const];
       });
+    },
+    /**
+     * Leaves out those that wait for their children below another one of these. They are away and back
+     * with that one, and what is done to themselves would end the wait.
+     */
+    withoutWaiting: (threads: ReadonlyArray<Thread>) => {
+      const keys = threads.map(keyOf);
+      const awayKeys = sleepersAwayWithParent({
+        parents,
+        threads: [
+          ...lists.pinnedThreads,
+          ...lists.activeThreads,
+          ...lists.workingThreads,
+          ...threads,
+        ],
+        awake: NO_THREADS,
+        sleepers: keys.filter((key) => input.sleepers.has(key)),
+        snoozed: new Set(keys),
+      });
+      return awayKeys.size === 0 ? threads : threads.filter((each) => !awayKeys.has(keyOf(each)));
     },
     childrenOf,
     visibleChildrenOf,
@@ -231,7 +286,7 @@ export function useSidebarThreadTree(
 
 /** Whether the row says what it waits for. Work and requests of its own come first. */
 const showsChildrenWait = (tree: SidebarThreadTree, thread: Thread) =>
-  tree.sleepingKeys.has(keyOf(thread)) && resolveThreadListStatus(thread) === "ready";
+  tree.sleepers.has(keyOf(thread)) && resolveThreadListStatus(thread) === "ready";
 
 /** Set for a row below the thread that started it. */
 export interface PlaceBelowThread {

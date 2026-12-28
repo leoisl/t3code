@@ -6,10 +6,11 @@ import type {
 } from "@t3tools/contracts/orchestrationV2";
 import type * as Context from "effect/Context";
 import * as DateTime from "effect/DateTime";
-import { expect, it, vi } from "vite-plus/test";
+import { describe, expect, it, vi } from "vite-plus/test";
 import { page, userEvent } from "vite-plus/test/browser";
 
 import {
+  acceptPendingCommand,
   dispatchedCommands,
   ENVIRONMENT_ID,
   type FakeDriver,
@@ -129,16 +130,17 @@ function waitingThread(name: string, ...asks: ReadonlyArray<Ask>): FakeThread {
 const askingThread = (name: string) =>
   waitingThread(name, { id: `${name}-request`, questions: [COLOR, SIZES] });
 
-/** Makes "manager" the thread that started these. */
-const startedByManager = (...names: ReadonlyArray<string>) =>
+/** Makes `parent` the thread that started these. */
+const startedBy = (parent: string, ...names: ReadonlyArray<string>) =>
   localStorage.setItem(
     "t3code:thread-parents:v1",
     JSON.stringify(
       Object.fromEntries(
-        names.map((name) => [`${ENVIRONMENT_ID}:${name}`, `${ENVIRONMENT_ID}:manager`]),
+        names.map((name) => [`${ENVIRONMENT_ID}:${name}`, `${ENVIRONMENT_ID}:${parent}`]),
       ),
     ),
   );
+const startedByManager = (...names: ReadonlyArray<string>) => startedBy("manager", ...names);
 
 const inStrip = (name: string) =>
   page.getByRole("region", { name: `Question from Thread ${name}` });
@@ -520,6 +522,83 @@ it("sends no reply once its thread moved on, also before the card says so", asyn
   await expect.element(page.getByText(/^This thread moved on/)).toBeVisible();
   stop();
   expect(sent()).toEqual([]);
+});
+
+describe("a child that goes along with its parent", () => {
+  const latestRunCompletedAt = DateTime.makeUnsafe("2026-03-18T08:00:00.000Z");
+  const finished = (name: string, row: FakeThread["row"] = {}): FakeThread => ({
+    ...threadWithHistory(name, 1),
+    row: { latestRunCompletedAt, ...row },
+  });
+  const card = (name: string) => page.getByRole("region", { name: `Thread ${name}` });
+  /**
+   * The card of a parent that failed, so its child waits for the answer to what is done to it. The
+   * names are used once: a command without an answer holds all later ones on its thread.
+   */
+  const openParent = async (parent: string, child: FakeThread, isHeld: boolean) => {
+    startedBy(parent, child.id);
+    const environment = installFakeEnvironment([finished(parent, { status: "failed" }), child], {
+      acceptCommands: true,
+      holdCommand: ({ type, ...command }) =>
+        isHeld && type !== "thread.visit" && "threadId" in command && command.threadId === parent,
+    });
+    const app = await openApp("/needs-me");
+    await pressUntil(
+      () => card(parent).query() !== null,
+      () => userEvent.keyboard("j"),
+    );
+    return {
+      [Symbol.asyncDispose]: async () => {
+        await app[Symbol.asyncDispose]();
+        environment[Symbol.dispose]();
+      },
+    };
+  };
+  /** A card that says that its thread moved on would stay for 2.5 seconds. */
+  const isOver = () =>
+    expect.element(page.getByText("Nothing needs you"), { timeout: 1_500 }).toBeVisible();
+
+  it("is settled with it, and its card is no longer shown", async () => {
+    await using _app = await openParent("leader", finished("helper"), false);
+    await pressUntil(
+      () => sent().length > 0,
+      () => userEvent.keyboard("s"),
+    );
+    await vi.waitFor(() =>
+      expect(sent()).toMatchObject([
+        { type: "thread.settle", threadId: "leader" },
+        { type: "thread.settle", threadId: "helper" },
+      ]),
+    );
+    await isOver();
+  });
+
+  it("is snoozed with it while its card asks something", async () => {
+    const asker = waitingThread("asker", { id: "asker-request", questions: [COLOR] });
+    await using _app = await openParent("planner", asker, true);
+    const hour = page.getByRole("menuitem", { name: /1 hour/ });
+    await pressUntil(
+      () => hour.query() !== null,
+      () => userEvent.keyboard("z"),
+    );
+    await hour.click();
+    await expect.element(card("asker")).toBeVisible();
+    await acceptPendingCommand();
+    await isOver();
+  });
+
+  it("keeps a reply that was typed meanwhile, and says that it was not sent", async () => {
+    await using _app = await openParent("chief", finished("aide"), true);
+    await pressUntil(
+      () => card("aide").query() !== null,
+      () => userEvent.keyboard("s"),
+    );
+    const reply = page.getByRole("textbox", { name: "Reply" });
+    await reply.fill("Wait");
+    await acceptPendingCommand();
+    await expect.element(page.getByText(/^This thread moved on/)).toBeVisible();
+    await expect.element(reply).toHaveValue("Wait");
+  });
 });
 
 it("does not take the rest of an answer to a child for the manager or another child", async () => {

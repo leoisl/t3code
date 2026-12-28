@@ -4219,6 +4219,8 @@
   "5c08b15651d839e7": [["shortcut"], " zum Rückgängigmachen"],
   "c9d86f68f5e2e61f": "Rückgängig",
   "5516c7d05e9e9565": [["summary"], ", ", ["label"]],
+  "8f67bd0e40f70f78": [["count", "plural", { "one": ["Damit wird auch ", ["count"], " Unter-Thread archiviert."], "other": ["Damit werden auch ", ["count"], " Unter-Threads archiviert."] }]],
+  "2f4c6e7bece93048": [["count", "plural", { "one": [["count"], " Unter-Thread blieb, wie er war"], "other": [["count"], " Unter-Threads blieben, wie sie waren"] }]],
   "1cb8a5dbdef2d085": ["Die Zwischenablage-API ist beim Kopieren von ", ["target"], " nicht verfügbar."],
   "7ee89f8b69b18700": [["target"], " konnte nicht in die Zwischenablage kopiert werden."],
   "d1904a749c9a71c2": "Die Zwischenablage-API ist beim Kopieren des Textes nicht verfügbar.",
@@ -4271,6 +4273,7 @@
   "bc7f37aa902e403d": "Archivieren ist nicht möglich, während der Anbieter aktiv ist.",
   "00fd39155f15d018": "Der Server dieser Umgebung unterstützt das Erledigen noch nicht. Aktualisiere den Server, um „Erledigen“ zu nutzen.",
   "2fe165f267edbf80": "Der Server dieser Umgebung unterstützt das Zurückstellen noch nicht. Aktualisiere den Server, um „Zurückstellen“ zu nutzen.",
+  "f70a5bc37f043715": "Dieser Thread wartet auf dich. Beantworte die ausstehende Anfrage, bevor du ihn erledigst.",
   "57496b93966ad0f7": "Dieser Thread wartet auf dich. Beantworte die ausstehende Anfrage, bevor du ihn zurückstellst.",
   "c773f8ffc9995bd7": "Der Server dieser Umgebung unterstützt das Abschalten des automatischen Erledigens pro Thread noch nicht. Aktualisiere den Server, um es zu nutzen.",
   "9ade536105186bfc": "Der Server dieser Umgebung unterstützt das Anheften noch nicht. Aktualisiere den Server, um „Anheften“ zu nutzen.",
@@ -13500,5 +13503,6 @@
   "5647e088bea49aa9": "Benachrichtigung Agent übergeordnet fertig Abschluss stumm",
   "4b1b81c00cd541de": "Benachrichtigung Agent Unter-Thread Fehler Frage Manager",
   "f47001bad96171a8": ["Frage von ", { "i": 1, "v": "v" }],
-  "bf05ec4a1a437007": "Hinweise stummgeschaltet"
+  "bf05ec4a1a437007": "Hinweise stummgeschaltet",
+  "512f950b94f4d402": ["Mit ", { "i": 1, "v": "v" }]
 }

@@ -10,12 +10,17 @@ import * as Option from "effect/Option";
 import * as AsyncResult from "effect/reactivity/AsyncResult";
 import * as Atom from "effect/reactivity/Atom";
 import * as AtomRegistry from "effect/reactivity/AtomRegistry";
+import { mSource } from "gt-react";
+import { renderToStaticMarkup } from "react-dom/server";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
 
+import { archiveNote } from "./threadFollowers";
 import { useThreadActions } from "./useThreadActions";
 import { readSettleWaits, saveSettleWait } from "../state/settleWaits";
 import { startThreadWaits } from "../state/threadWaits";
+import { noteParents } from "../state/threadTree";
 import { threadEnvironment } from "../state/threads";
+import { appAtomRegistry } from "../rpc/atomRegistry";
 import { toastManager } from "../components/ui/toast";
 import { useThreadUndoNotice } from "./showThreadUndoNotice";
 import { announce } from "../lib/announce";
@@ -75,8 +80,12 @@ vi.mock("../uiStateStore", () => ({ useUiStateStore: () => vi.fn() }));
 vi.mock("../lib/announce", () => ({ announce: vi.fn(), cancelAnnouncement: vi.fn() }));
 vi.mock("../lib/archivedThreadsState", () => ({
   refreshArchivedThreadsForEnvironment: vi.fn(),
-  readArchivedThreadShell: () => null,
-  readArchivedThreadShells: () => [],
+  readArchivedThreadShell: ({ threadId }: { threadId: string }) => {
+    const thread = others.get(threadId);
+    return thread?.archivedAt ? thread : null;
+  },
+  readArchivedThreadShells: () =>
+    [...others.values()].filter(({ archivedAt }) => archivedAt !== null),
   readArchivedProject: () => null,
   readArchivedProjects: () => [],
 }));
@@ -93,11 +102,17 @@ const threadShell = vi.hoisted(() => ({
 }));
 // Archived rows have no loaded shell, so deleting one takes the unresolved path.
 const shellLoaded = vi.hoisted(() => ({ current: true }));
+/** Threads that some tests need besides that one, by id. */
+const others = vi.hoisted(
+  () => new Map<string, { readonly id: string; readonly archivedAt: string | null }>(),
+);
 const waitForThreadShell = vi.hoisted(() => vi.fn(async (_ref: unknown) => true));
 vi.mock("../state/entities", async (original) => ({
   ...(await original<typeof import("../state/entities")>()),
   readEnvironmentServerConfigLoaded: () => true,
-  readThreadShell: () => (shellLoaded.current ? { ...threadShell } : null),
+  readThreadShell: ({ threadId }: { threadId: string }) =>
+    others.get(threadId) ?? (shellLoaded.current ? { ...threadShell } : null),
+  readThreadShells: () => [...others.values()].filter(({ archivedAt }) => archivedAt === null),
   waitForThreadShell,
 }));
 const liveEnvironments = vi.hoisted(() => ({ current: new Set<string>() }));
@@ -160,6 +175,7 @@ beforeEach(() => {
   threadShell.unsettledAt = null;
   threadShell.snoozedUntil = null;
   shellLoaded.current = true;
+  others.clear();
 });
 afterEach(() => {
   vi.runAllTimers();
@@ -361,9 +377,10 @@ describe("Undo of a snooze that replaced an earlier wake time", () => {
     const awake = { ...target, threadId: ThreadId.make("awake") };
     const { snoozeThread } = useThreadActions();
     threadShell.snoozedUntil = earlierWake;
-    await snoozeThread(target, newWake, { bulk: true });
+    const batch = new Set([target, awake].map(scopedThreadKey));
+    await snoozeThread(target, newWake, { batch });
     threadShell.snoozedUntil = null;
-    await snoozeThread(awake, newWake, { bulk: true });
+    await snoozeThread(awake, newWake, { batch });
     expect(useThreadUndoNotice.getState().notice).toMatchObject({ action: "Snoozed", count: 2 });
 
     commands.snooze.mockClear();
@@ -549,5 +566,290 @@ describe("Undo with a wait for another thread to settle", () => {
     saveSettleWait(target, undefined);
     await currentUndo()();
     expect(readSettleWaits()).toEqual(stored("earlier", 7));
+  });
+});
+
+describe("an action on a thread whose agent started others", () => {
+  const { environmentId } = target;
+  const ref = (id: string) => ({ environmentId, threadId: ThreadId.make(id) });
+  const keyOf = (id: string) => scopedThreadKey(ref(id));
+  const [until, earlier] = ["2100-01-01T00:00:00.000Z", "2099-01-01T00:00:00.000Z"];
+  const now = "2026-01-01T00:00:00.000Z";
+  type Change = Record<string, unknown>;
+  const all = ["child", "grandchild", "manager"];
+
+  /** "manager" started "child", which started "grandchild". */
+  const family = (changes: Partial<Record<string, Change>> = {}) => {
+    for (const id of all)
+      others.set(id, {
+        ...threadShell,
+        id,
+        archivedAt: null,
+        title: `The ${id}`,
+        lineage: { parentThreadId: null, relationshipToParent: null, rootThreadId: id },
+        group: null,
+        handoff: null,
+        runtime: null,
+        latestRun: null,
+        pendingBackgroundTasks: [],
+        hasPendingApprovals: false,
+        hasPendingUserInput: false,
+        hasActionableProposedPlan: false,
+        settledOverride: null,
+        settledAt: null,
+        ...changes[id],
+      } as never);
+    noteParents(appAtomRegistry, {} as Parameters<typeof noteParents>[1], {
+      [keyOf("child")]: keyOf("manager"),
+      [keyOf("grandchild")]: keyOf("child"),
+    });
+  };
+  const each = (change: Change) => Object.fromEntries(all.map((id) => [id, change]));
+  const snapshot = () => new Map(others);
+  /** The rows in which these fields are set. */
+  const which = (field: string, value?: unknown) =>
+    all.filter((id) => {
+      const row = others.get(id) as unknown as Change;
+      return value === undefined ? row[field] != null : row[field] === value;
+    });
+  const sent = (command: keyof typeof commands) =>
+    commands[command].mock.calls.map(([{ input }]) => input.threadId).toSorted();
+  const refuse = (message: string) => AsyncResult.failure(Cause.fail(new Error(message)));
+  /** What goes along is not waited for. */
+  const settled = async (acting: Promise<{ readonly _tag: string }>) => {
+    const { _tag } = await acting;
+    await vi.advanceTimersByTimeAsync(0);
+    return _tag;
+  };
+
+  beforeEach(() => {
+    for (const thread of [target, ...all.map(ref)]) saveSettleWait(thread, undefined);
+    // The list shows a change before the server answers.
+    const shows = (command: keyof typeof commands, change: (input: Change) => Change) =>
+      commands[command].mockImplementation(({ input }) => {
+        others.set(input.threadId, { ...others.get(input.threadId)!, ...change(input) });
+        return Promise.resolve({ _tag: "Success", value: { sequence: 1 } });
+      });
+    shows("snooze", ({ snoozedUntil }) => ({ snoozedUntil }));
+    shows("unsnooze", () => ({ snoozedUntil: null }));
+    shows("settle", () => ({ settledOverride: "settled", settledAt: now, snoozedUntil: null }));
+    shows("unsettle", () => ({ settledOverride: null, settledAt: null }));
+    shows("archive", () => ({ archivedAt: now }));
+    shows("unarchive", () => ({ archivedAt: null }));
+    shows("pin", () => ({ pinnedAt: now, snoozedUntil: null, settledOverride: null }));
+  });
+
+  it.each([
+    ["snoozes", "Snoozed", "snoozedUntil"],
+    ["settles", "Settled", "settledAt"],
+    ["archives", "Archived", "archivedAt"],
+  ] as const)(
+    "%s all of them, and one Undo brings each back as it was",
+    async (_, action, field) => {
+      family({ child: { snoozedUntil: earlier } });
+      const before = snapshot();
+      const actions = useThreadActions();
+      await settled(
+        action === "Snoozed"
+          ? actions.snoozeThread(ref("manager"), until)
+          : actions[action === "Settled" ? "settleThread" : "archiveThread"](ref("manager")),
+      );
+      expect(which(field)).toEqual(all);
+      expect(useThreadUndoNotice.getState().notice).toMatchObject({ action, count: 3 });
+      await currentUndo()();
+      expect(snapshot()).toEqual(before);
+    },
+  );
+
+  it("wakes, reopens and restores what went along", async () => {
+    const { unarchiveThread, unsettleThread, unsnoozeThread } = useThreadActions();
+    family(each({ snoozedUntil: until }));
+    await settled(unsnoozeThread(ref("manager")));
+    expect(which("snoozedUntil")).toEqual([]);
+    family(each({ settledOverride: "settled", settledAt: now }));
+    await settled(unsettleThread(ref("manager")));
+    expect(which("settledAt")).toEqual([]);
+    family(each({ archivedAt: now }));
+    await settled(unarchiveThread(ref("manager")));
+    expect(which("archivedAt")).toEqual([]);
+  });
+
+  it("brings them back with a pin of the thread itself, but wakes none below one that is awake", async () => {
+    const { pinThread } = useThreadActions();
+    family(each({ snoozedUntil: until }));
+    await settled(pinThread(ref("manager")));
+    expect(which("snoozedUntil")).toEqual([]);
+    family(each({ settledOverride: "settled", settledAt: now }));
+    await settled(pinThread(ref("manager")));
+    expect(which("settledOverride")).toEqual([]);
+    family({ child: { snoozedUntil: until } });
+    await settled(pinThread(ref("manager")));
+    expect(which("snoozedUntil")).toEqual(["child"]);
+    expect(sent("pin")).toEqual(["manager", "manager", "manager"]);
+  });
+
+  it("acts once on each when several of them are picked", async () => {
+    family({ grandchild: { snoozedUntil: earlier } });
+    const before = snapshot();
+    const { snoozeThread } = useThreadActions();
+    const batch = new Set([keyOf("manager"), keyOf("child")]);
+    await Promise.all(
+      ["manager", "child"].map((id) => settled(snoozeThread(ref(id), until, { batch }))),
+    );
+    expect(sent("snooze")).toEqual(all);
+    await currentUndo()();
+    expect(snapshot()).toEqual(before);
+  });
+
+  it("tells before an archive how many go along", () => {
+    family();
+    expect(archiveNote(ref("manager"), mSource)).toEqual(["This also archives 2 child threads."]);
+    expect(archiveNote(ref("child"), mSource)).toEqual(["This also archives 1 child thread."]);
+    expect(archiveNote(ref("grandchild"), mSource)).toEqual([]);
+    family({ child: { runtime: { status: "running", activeRunId: "run" } } });
+    expect(archiveNote(ref("manager"), mSource)).toEqual(["This also archives 1 child thread."]);
+  });
+
+  it.each([
+    ["is known to work", { runtime: { status: "running", activeRunId: "run" } }, ["manager"]],
+    ["looks idle", {}, all],
+  ])(
+    "changes none of them when the server refuses the thread itself, which %s",
+    async (_, manager, asked) => {
+      family({ manager, child: { snoozedUntil: earlier } });
+      const before = snapshot();
+      const settle = commands.settle.getMockImplementation()!;
+      commands.settle.mockImplementation((command) =>
+        command.input.threadId === "manager"
+          ? Promise.resolve(refuse("The manager is still running."))
+          : settle(command),
+      );
+      expect(await settled(useThreadActions().settleThread(ref("manager")))).toBe("Failure");
+      expect(sent("settle")).toEqual(asked);
+      expect(snapshot()).toEqual(before);
+      expect(useThreadUndoNotice.getState().notice).toBeNull();
+    },
+  );
+
+  it("changes none of them when the thread itself waits for the user", async () => {
+    family({ manager: { hasPendingApprovals: true } });
+    expect(await settled(useThreadActions().snoozeThread(ref("manager"), until))).toBe("Failure");
+    expect(commands.snooze).not.toHaveBeenCalled();
+  });
+
+  it("also takes back what is still under way when Undo is pressed", async () => {
+    family();
+    const before = snapshot();
+    let answer!: () => void;
+    const settle = commands.settle.getMockImplementation()!;
+    commands.settle.mockImplementation(async (command) => {
+      if (command.input.threadId === "child")
+        await new Promise<void>((resolve) => (answer = resolve));
+      return settle(command);
+    });
+    await settled(useThreadActions().settleThread(ref("manager")));
+    expect(which("settledAt")).toEqual(["grandchild", "manager"]);
+    await currentUndo()();
+    answer();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(sent("settle")).toEqual(all);
+    expect(snapshot()).toEqual(before);
+    expect(useThreadUndoNotice.getState().notice).toBeNull();
+  });
+
+  it("names the ones that stay, and takes the others along", async () => {
+    const add = vi.spyOn(toastManager, "add").mockReturnValue("toast");
+    const said = () => {
+      const { title, description } = add.mock.lastCall![0] as { title: string; description: never };
+      return [title, ...renderToStaticMarkup(description).replace(/<.*?>/g, "").split("\n")];
+    };
+    const { archiveThread, settleThread, snoozeThread } = useThreadActions();
+    family({ child: { hasPendingApprovals: true } });
+    expect(await settled(snoozeThread(ref("manager"), until))).toBe("Success");
+    expect(which("snoozedUntil")).toEqual(["grandchild", "manager"]);
+    expect(said()).toEqual([
+      "1 child thread stayed as it was",
+      "The child: This thread is waiting on you. Respond to the pending request before snoozing it.",
+    ]);
+
+    family({ child: { pendingBackgroundTasks: [{ kind: "command", awaited: true }] } });
+    await settled(archiveThread(ref("manager")));
+    expect(which("archivedAt")).toEqual(["grandchild", "manager"]);
+    expect(said()).toEqual([
+      "1 child thread stayed as it was",
+      "The child: Cannot archive while the provider is active.",
+    ]);
+
+    // The server would settle it, and drop a question that it can no longer wait for.
+    family({ child: { hasPendingUserInput: true } });
+    await settled(settleThread(ref("manager")));
+    expect(which("settledAt")).toEqual(["grandchild", "manager"]);
+    expect(said()).toEqual([
+      "1 child thread stayed as it was",
+      "The child: This thread is waiting on you. Respond to the pending request before settling it.",
+    ]);
+
+    family();
+    const settle = commands.settle.getMockImplementation()!;
+    commands.settle.mockImplementation((command) => {
+      const { threadId } = command.input;
+      return threadId === "manager"
+        ? settle(command)
+        : Promise.resolve(refuse(`Thread ${threadId} is still running. Stop it before settling.`));
+    });
+    await settled(settleThread(ref("manager")));
+    expect(said()).toEqual([
+      "2 child threads stayed as they were",
+      "The child is still running. Stop it before settling.",
+      "The grandchild is still running. Stop it before settling.",
+    ]);
+    expect(add).toHaveBeenCalledTimes(4);
+  });
+
+  it("wakes them with the thread itself when it sleeps without a time", async () => {
+    family();
+    const wait = { blocker: target, blockerTitleSnapshot: "The blocker" };
+    await settled(
+      useThreadActions().snoozeThread(ref("manager"), INDEFINITE_SNOOZE_UNTIL, { wait }),
+    );
+    const withManager = {
+      blocker: ref("manager"),
+      blockerTitleSnapshot: "The manager",
+      wakesWithBlocker: true,
+      sequence: 1,
+    };
+    expect(readSettleWaits()).toEqual({
+      [keyOf("manager")]: { ...wait, sequence: 1 },
+      [keyOf("child")]: withManager,
+      [keyOf("grandchild")]: withManager,
+    });
+  });
+
+  it("also wakes one with the thread itself that was picked together with it", async () => {
+    family();
+    const { snoozeThread } = useThreadActions();
+    const batch = new Set([keyOf("manager"), keyOf("grandchild")]);
+    for (const id of ["manager", "grandchild"])
+      await settled(snoozeThread(ref(id), INDEFINITE_SNOOZE_UNTIL, { batch }));
+    expect(readSettleWaits()).toMatchObject({
+      [keyOf("child")]: { blocker: ref("manager"), wakesWithBlocker: true },
+      [keyOf("grandchild")]: { blocker: ref("manager"), wakesWithBlocker: true },
+    });
+    expect(readSettleWaits()[keyOf("manager")]).toBeUndefined();
+  });
+
+  it("takes them along when it gets another time", async () => {
+    family(each({ snoozedUntil: until }));
+    await settled(useThreadActions().snoozeThread(ref("manager"), earlier));
+    expect(which("snoozedUntil", earlier)).toEqual(all);
+  });
+
+  it("leaves the thread that it waits for awake, with all below it", async () => {
+    family();
+    const wait = { blocker: ref("child"), blockerTitleSnapshot: "The child" };
+    await settled(
+      useThreadActions().snoozeThread(ref("manager"), INDEFINITE_SNOOZE_UNTIL, { wait }),
+    );
+    expect(which("snoozedUntil")).toEqual(["manager"]);
   });
 });

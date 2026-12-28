@@ -1,8 +1,10 @@
 import { scopedThreadKey, scopeThreadRef } from "@t3tools/client-runtime/environment";
 import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/models";
+import { isIndefiniteSnooze } from "@t3tools/client-runtime/state/thread-settled";
 import {
   isChildrenSnooze,
   isIdleParent,
+  isTogether,
   owedToParent,
   type ReportedChildren,
   shouldSleepForChildren,
@@ -58,6 +60,24 @@ const joinedSleepingGroup = (families: Families, thread: EnvironmentThreadShell)
       other.settledOverride !== "settled" &&
       isChildrenSnooze(other.snoozedUntil) &&
       (other.snoozedAt ?? "") < (thread.snoozedAt ?? ""),
+  );
+
+const sleepsForEver = ({ snoozedUntil }: EnvironmentThreadShell) =>
+  snoozedUntil != null && isIndefiniteSnooze(snoozedUntil) && !isChildrenSnooze(snoozedUntil);
+
+/**
+ * The children that the server put to sleep without a time as they started, because all others in the
+ * group sleep. Nothing would wake them, so they have to wake with their parent.
+ */
+export const bornAsleep = (families: Families) =>
+  [...families.values()].flatMap(({ parent, children }) =>
+    parent !== null && sleepsForEver(parent)
+      ? children.flatMap(({ ref, row }) =>
+          row !== null && sleepsForEver(row) && isTogether(row.snoozedAt, row.createdAt)
+            ? [{ ref, parent }]
+            : [],
+        )
+      : [],
   );
 
 /** Whether a parent should fall asleep now, or wake because its children are done. */

@@ -27,6 +27,8 @@ export interface NeedsMeView {
   readonly hasMovedOn: boolean;
   /** The threads that leave the list because of what the user just did on their cards. */
   readonly acting: ReadonlySet<string>;
+  /** Those that leave it together with one of them. */
+  readonly along: ReadonlySet<string>;
 }
 
 export const viewOf = (queue: NeedsMeQueue): NeedsMeView => ({
@@ -34,10 +36,11 @@ export const viewOf = (queue: NeedsMeQueue): NeedsMeView => ({
   shown: null,
   hasMovedOn: false,
   acting: new Set(),
+  along: new Set(),
 });
 
-const without = (keys: ReadonlySet<string>, key: string) =>
-  new Set([...keys].filter((candidate) => candidate !== key));
+const without = (keys: ReadonlySet<string>, gone: ReadonlyArray<string>) =>
+  new Set([...keys].filter((key) => !gone.includes(key)));
 
 // Undo is offered for 5 seconds, and a new action extends it. No snooze is this short.
 const UNDO_WINDOW_MS = 30_000;
@@ -54,6 +57,8 @@ function syncView(view: NeedsMeView, entries: ReadonlyArray<NeedsMeEntry>): Need
   const queue = syncNeedsMeQueue(view.queue, entries, isUndone);
   const { shown } = view;
   const wants = entryOf(entries, shown?.key ?? null)?.signature;
+  const isTaken = (key: string) =>
+    view.acting.has(key) || (view.along.has(key) && !hasReplyDraft(key));
   // An action of the user moves on at once. Everything else keeps the card and says so, even if
   // the thread is soon back with something new. If it wants that right away, only typed text keeps
   // the card: it was not meant for that.
@@ -61,12 +66,11 @@ function syncView(view: NeedsMeView, entries: ReadonlyArray<NeedsMeEntry>): Need
     shown !== null &&
     !queue.handled.has(shown.key) &&
     wants !== shown.signature &&
-    (view.hasMovedOn ||
-      (!view.acting.has(shown.key) && (wants === undefined || hasReplyDraft(shown.key))));
+    (view.hasMovedOn || (!isTaken(shown.key) && (wants === undefined || hasReplyDraft(shown.key))));
   const next = hasMovedOn ? shown : entryOf(entries, queue.current);
   if (queue === view.queue && next === shown && hasMovedOn === view.hasMovedOn) return view;
   const acting = [...view.acting].filter((key) => queue.order.includes(key));
-  return { queue, shown: next, hasMovedOn, acting: new Set(acting) };
+  return { ...view, queue, shown: next, hasMovedOn, acting: new Set(acting) };
 }
 
 /** Loads the next card's thread, so that it is there when the card comes. */
@@ -157,9 +161,16 @@ export function NeedsMeCards({
             acting:
               state === "sending"
                 ? new Set([...current.acting, shown.key])
-                : without(current.acting, shown.key),
+                : without(current.acting, [shown.key]),
           }))
         }
+        onTakeAlong={(keys, running) => {
+          setView((current) => ({ ...current, along: new Set([...current.along, ...keys]) }));
+          // One that stays is a card like any other again.
+          const forget = () =>
+            setView((current) => ({ ...current, along: without(current.along, keys) }));
+          void running.finally(() => setTimeout(forget, MOVED_ON_MS));
+        }}
         onLeaveForThread={onLeaveForThread}
       />
     </>

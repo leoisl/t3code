@@ -61,7 +61,8 @@ export function rememberedList<T, E>(
         learn(known, readLocalStorageValue(storageKey, NONE, schema));
         return Object.fromEntries(valuesOf(known));
       };
-      get.addFinalizer(subscribeLocalStorageKey(storageKey, () => get.setSelf(read())));
+      if (typeof window !== "undefined")
+        get.addFinalizer(subscribeLocalStorageKey(storageKey, () => get.setSelf(read())));
       return read();
     }),
     /** With more than `maxStored` entries, those of least worth are not stored, old ones first. */

@@ -7,9 +7,13 @@ import {
   CHILDREN_SNOOZE_UNTIL,
   groupsOfOneTree,
   type ChildRecord,
+  isAtRest,
   nestThreadChildren,
   planContinuation,
   shouldSleepForChildren,
+  sleepersAwayWithParent,
+  threadsThatFollow,
+  type TreeAction,
   type TreeParent,
 } from "./threadTree.ts";
 
@@ -88,6 +92,8 @@ describe("shouldSleepForChildren", () => {
     ["a question for the user", false, { hasPendingUserInput: true }, child()],
     ["a time the user picked", false, { snoozedUntil: at(59) }, child()],
     ["a wake by hand", false, { lastSnoozeWakeAt: at(25) }, child()],
+    ["a wake by hand while it worked", true, { lastSnoozeWakeAt: at(16) }, child()],
+    ["a time that was over while it worked", true, { snoozedUntil: at(16) }, child()],
     ["a pin, which wakes it too", true, { lastSnoozeWakeAt: at(25), pinnedAt: at(25) }, child()],
     [
       "a message after a wake by hand",
@@ -223,5 +229,167 @@ describe("nestThreadChildren", () => {
     expect(oneTree([inGroup("a", settled), b])).toBe(false);
     expect(oneTree([inGroup("a", { title: "Renamed" }), b])).toBe(false);
     expect(oneTree([a, inGroup("b", other)], true)).toBe(false);
+  });
+});
+
+describe("threadsThatFollow", () => {
+  type Id = "a" | "b" | "c" | "d";
+  const later = at(40);
+  const asleep = (snoozedUntil: string) => ({ snoozedUntil, snoozedAt: at(25) });
+  const archived = (minute: number) => ({ archivedAt: at(minute) });
+  const group = (id: string, name = id) => ({ group: { id, name } });
+  /** "a" started b and d, and b started c. The last link closes a circle, which must not matter. */
+  const links = { b: "a", c: "b", d: "a", a: "d" };
+  const following = (
+    action: TreeAction,
+    changes: Partial<Record<Id, Partial<TreeParent> | "missing">> = {},
+    except: ReadonlyArray<Id> = [],
+  ) => {
+    const threads = (["a", "b", "c", "d"] as const).flatMap((id) => {
+      const change = changes[id];
+      return change === "missing" ? [] : [shell(id, change)];
+    });
+    const parents = Object.fromEntries(
+      Object.entries(links).map(([from, to]) => [`local:${from}`, `local:${to}`]),
+    );
+    return threadsThatFollow(action, threads[0]!, {
+      threads,
+      parents,
+      except: new Set(except.map((id) => `local:${id}`)),
+      now: at(30),
+    })
+      .map(({ id }) => id)
+      .toSorted()
+      .join("");
+  };
+
+  it.each<[string, string, TreeAction, Parameters<typeof following>[1]]>([
+    ["all below it, at any depth", "bcd", "settle", {}],
+    ["not a pinned one, nor what is below that", "d", "settle", { b: { pinnedAt: at(1) } }],
+    [
+      "not one in another group, nor what is below that",
+      "d",
+      "settle",
+      { a: group("a"), b: group("x"), c: group("x"), d: group("a") },
+    ],
+    ["one whose group has its own name", "bcd", "settle", { b: group("b"), c: group("b") }],
+    ["what is below one that is settled", "cd", "settle", { b: settled(5) }],
+    ["what is below one that is no longer listed", "cd", "settle", { b: "missing" }],
+    [
+      "not a pinned one below one that is no longer listed",
+      "d",
+      "settle",
+      { b: "missing", c: { pinnedAt: at(1) } },
+    ],
+    [
+      "not the row of one that moved to another machine",
+      "cd",
+      "settle",
+      { b: { handoff: { state: "departed" } as TreeParent["handoff"] } },
+    ],
+    ["a snooze: open ones", "cd", "snooze", { b: settled(5) }],
+    ["a snooze: also one that sleeps already", "bcd", "snooze", { b: asleep(at(50)) }],
+    [
+      "a snooze: not one that sleeps for its own children",
+      "cd",
+      "snooze",
+      { b: asleep(CHILDREN_SNOOZE_UNTIL) },
+    ],
+    [
+      "a snooze: one that asks the user meanwhile",
+      "bcd",
+      "snooze",
+      { b: { ...asleep(CHILDREN_SNOOZE_UNTIL), hasPendingUserInput: true } },
+    ],
+    [
+      "a wake: those that sleep",
+      "bd",
+      "wake",
+      { a: asleep(later), b: asleep(later), c: asleep(at(28)), d: asleep(at(50)) },
+    ],
+    [
+      "a wake: not one that sleeps for its own children",
+      "",
+      "wake",
+      { a: asleep(later), b: asleep(CHILDREN_SNOOZE_UNTIL) },
+    ],
+    [
+      "a wake from its sleep for its children: none",
+      "",
+      "wake",
+      { a: asleep(CHILDREN_SNOOZE_UNTIL), b: asleep(later) },
+    ],
+    ["a wake of one that is awake: none", "", "wake", { b: asleep(later) }],
+    ["an archive: also settled ones", "bcd", "archive", { b: settled(5) }],
+    ["an archive: not archived ones", "cd", "archive", { b: archived(5) }],
+    [
+      "a reopen: those settled with it",
+      "bc",
+      "reopen",
+      {
+        a: settled(20),
+        b: settled(20),
+        c: { ...settled(20), settledAt: "2026-12-25T10:20:03.000Z" },
+        d: settled(19),
+      },
+    ],
+    [
+      "a restore: those archived with it",
+      "b",
+      "restore",
+      { a: archived(20), b: archived(20), c: archived(5) },
+    ],
+  ])("%s", (_, expected, action, changes) => {
+    expect(following(action, changes)).toBe(expected);
+  });
+
+  it("leaves out some threads, with all below them", () => {
+    expect(following("settle", {}, ["b"])).toBe("d");
+    expect(following("settle", { b: "missing" }, ["b"])).toBe("d");
+  });
+});
+
+describe("isAtRest", () => {
+  const command = (awaited: boolean) => [{ taskId: "x", kind: "command", awaited }];
+  it.each<[string, boolean, Record<string, unknown>]>([
+    ["one that finished its turn", true, {}],
+    ["one whose turn failed", true, { runtime: { ...shell("x").runtime, status: "failed" } }],
+    ["one with a server that it left running", true, { pendingBackgroundTasks: command(false) }],
+    ["one that waits for a command", false, { pendingBackgroundTasks: command(true) }],
+    ["one that works", false, { runtime: { ...shell("x").runtime, status: "running" } }],
+    ["one with a queued message", false, { runtime: { ...shell("x").runtime, status: "queued" } }],
+    ["one that waits for an approval", false, { hasPendingApprovals: true }],
+    ["one that waits for an answer", false, { hasPendingUserInput: true }],
+  ])("%s: %s", (_, isIt, changes) => {
+    expect(isAtRest(shell("x", { pendingBackgroundTasks: [], ...changes } as never))).toBe(isIt);
+  });
+});
+
+describe("sleepersAwayWithParent", () => {
+  type Id = "a" | "b" | "c" | "d";
+  /** "a" started b, which started c, which started d. The user put a to sleep, and b and c wait. */
+  const away = (
+    awake: ReadonlyArray<Id> = [],
+    changes: Partial<Record<Id, Partial<TreeParent>>> = {},
+  ) => {
+    const listed = (ids: ReadonlyArray<Id>) => ids.map((id) => shell(id, changes[id]));
+    const keys = sleepersAwayWithParent({
+      parents: { "local:b": "local:a", "local:c": "local:b", "local:d": "local:c" },
+      threads: listed(["a", "b", "c", "d"]),
+      awake: listed(awake),
+      sleepers: ["local:b", "local:c"],
+      snoozed: new Set(["local:a", ...(awake.includes("d") ? [] : ["local:d"])]),
+    });
+    return [...keys].join();
+  };
+  it("finds the waiting parents below a thread that the user put to sleep", () => {
+    expect(away()).toBe("local:b,local:c");
+    expect(away([], { c: { pinnedAt: at(1) } })).toBe("local:b");
+    expect(away([], { b: { group: { id: "x", name: "X" } } })).toBe("");
+  });
+  it("leaves them in place above one that is awake", () => {
+    expect(away(["d"])).toBe("");
+    // That one has a row of its own.
+    expect(away(["d"], { d: { pinnedAt: at(1) } })).toBe("local:b,local:c");
   });
 });

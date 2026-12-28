@@ -12,6 +12,7 @@ import {
   scopeProjectRef,
   scopeThreadRef,
 } from "@t3tools/client-runtime/environment";
+import { CHILDREN_SNOOZE_UNTIL } from "@t3tools/client-runtime/state/thread-tree";
 import * as ThreadUndo from "@t3tools/client-runtime/state/thread-undo";
 import { sortSettledThreads } from "@t3tools/client-runtime/state/thread-sort";
 import * as shelfHooks from "../state/olderSettledShelf";
@@ -20,7 +21,7 @@ import { EnvironmentId, ProjectId, RunId, ThreadId } from "@t3tools/contracts/ba
 import type { ScopedThreadRef } from "@t3tools/contracts/environment";
 import { IssueTrackerKind } from "@t3tools/contracts/issue";
 import { ProviderInstanceId } from "@t3tools/contracts/providerInstance";
-import { DEFAULT_CLIENT_SETTINGS } from "@t3tools/contracts/settings";
+import { DEFAULT_CLIENT_SETTINGS, INDEFINITE_SNOOZE_UNTIL } from "@t3tools/contracts/settings";
 import { SourceControlProviderKind } from "@t3tools/contracts/sourceControl";
 import { resolveSidebarRowLayout } from "./sidebar/sidebarRowLayout";
 import { isMacPlatform } from "@t3tools/shared/keybindings";
@@ -40,15 +41,22 @@ import { useNowMinute } from "../hooks/useNowMinute";
 import { __setClientSettingsForTests, getClientSettings } from "../hooks/useSettings";
 import { useThreadRouteTarget } from "../hooks/useThreadRouteTarget";
 import { I18nProvider } from "../i18n/I18nProvider";
+import { threadKeyOf as threadShellKey } from "../lib/threadKey";
+import { readLocalApi } from "../localApi";
 import {
   readEnvironmentServerConfigLoaded,
   readEnvironmentThreadGroupsEnabled,
   readThreadShell,
+  readThreadShells,
   useProjects,
   useQuietThreadShells,
   useServerConfigEnvironmentIds,
 } from "../state/entities";
 import { projectFaviconUrlAtom } from "../state/assets";
+import { useThreadUndoNotice } from "../hooks/showThreadUndoNotice";
+import { saveSettleWait } from "../state/settleWaits";
+import { noteParents } from "../state/threadTree";
+import { appAtomRegistry } from "../rpc/atomRegistry";
 import { readEnvironmentScope, useEnvironmentScope } from "../state/session";
 import { useConnectedEnvironmentIds, useEnvironmentIdentities } from "../state/environments";
 import { useOrchestrationCommand } from "../state/use-orchestration-command";
@@ -1003,6 +1011,310 @@ describe("sidebar settle sweep", () => {
     });
 
     expect(settle).not.toHaveBeenCalled();
+  });
+});
+
+/** Notes which thread's agent started which thread. */
+const startedBy = (parents: Readonly<Record<string, string>>) =>
+  noteParents(appAtomRegistry, {} as Parameters<typeof noteParents>[1], parents);
+
+describe("settling a thread and those that its agent started", () => {
+  /**
+   * The agent of thread 200 started thread 201, whose change the list can show late, or which waits
+   * for a command. 202 is on its own.
+   */
+  const openFamily = async (
+    stack: DisposableStack,
+    { open = 200, isLate = false, isBusy = false } = {},
+  ) => {
+    const previousSettings = getClientSettings();
+    stack.defer(() => __setClientSettingsForTests(previousSettings));
+    __setClientSettingsForTests({
+      ...DEFAULT_CLIENT_SETTINGS,
+      sidebarWorkingShelfEnabled: false,
+      confirmThreadArchive: true,
+    });
+    const activeProject = project("active");
+    const threads = [200, 201, 202].map((index) => ({
+      ...threadShell(activeProject.id, index),
+      activeOrderKey: `a${index}`,
+      pendingBackgroundTasks:
+        isBusy && index === 201
+          ? [
+              {
+                taskId: "build",
+                kind: "command" as const,
+                awaited: true as const,
+                description: "Builds",
+              },
+            ]
+          : [],
+    }));
+    const keys = threads.map(threadShellKey);
+    startedBy({ [keys[1]!]: keys[0]! });
+    const settle = vi.fn().mockResolvedValue(AsyncResult.success({ sequence: 1 }));
+    vi.mocked(useProjects).mockReturnValue([activeProject]);
+    vi.mocked(useQuietThreadShells).mockReturnValue(threads);
+    vi.mocked(readThreadShells).mockReturnValue(threads);
+    vi.mocked(readThreadShell).mockImplementation((ref) => {
+      const thread = threads.find(({ id }) => id === ref.threadId) ?? null;
+      const isSent = settle.mock.calls.some(([{ input }]) => input.threadId === ref.threadId);
+      return thread && isSent && !(isLate && thread === threads[1])
+        ? { ...thread, settledOverride: "settled", settledAt: thread.createdAt }
+        : thread;
+    });
+    vi.mocked(useThreadRouteTarget).mockReset();
+    vi.mocked(useServerConfigEnvironmentIds).mockReturnValue(
+      new Set([activeProject.environmentId]),
+    );
+    vi.mocked(readEnvironmentServerConfigLoaded).mockReturnValue(true);
+    vi.mocked(useOrchestrationCommand).mockReturnValue(settle);
+    stack.defer(() => {
+      localStorage.removeItem("t3code:thread-parents:v1");
+      useThreadSelectionStore.getState().clearSelection();
+      for (const key of keys) ThreadUndo.invalidate("settle", key);
+      for (const mocked of [
+        useProjects,
+        useQuietThreadShells,
+        readThreadShells,
+        readThreadShell,
+        useServerConfigEnvironmentIds,
+        readEnvironmentServerConfigLoaded,
+        useOrchestrationCommand,
+        readLocalApi,
+      ])
+        vi.mocked(mocked as () => unknown).mockReset();
+    });
+    const root = createRootRoute({
+      component: () => (
+        <SidebarProvider>
+          <Sidebar routeReveal={{ observedKey: null, pendingKey: null }} />
+        </SidebarProvider>
+      ),
+    });
+    const router = createRouter({
+      routeTree: root.addChildren([
+        createRoute({ getParentRoute: () => root, path: "/$environmentId/$threadId" }),
+      ]),
+      history: createMemoryHistory({ initialEntries: [`/local/thread-${open}`] }),
+    });
+    const screen = await render(
+      <I18nProvider>
+        <RouterProvider router={router} />
+      </I18nProvider>,
+      // The sidebar needs real route params for each navigation.
+      { router: false },
+    );
+    const row = (index: number) =>
+      page.elementLocator(screen.container.querySelector(`[data-sidebar-row="${keys[index]}"]`)!);
+    await expect.element(row(open - 200)).toHaveAttribute("aria-current", "page");
+    const openMenu = (index: number) =>
+      userEvent.click(screen.getByText(`Thread ${index}`, { exact: true }), { button: "right" });
+    return {
+      screen,
+      router,
+      row,
+      keys,
+      openMenu,
+      settled: () => settle.mock.calls.map(([{ input }]) => input.threadId),
+    };
+  };
+
+  it.each([
+    ["the thread is open", { open: 200, isLate: true }],
+    ["one that goes along is open", { open: 201 }],
+  ])("goes on to a thread that is not one of them when %s", async (_, options) => {
+    using stack = new DisposableStack();
+    const { router, row, screen, settled } = await openFamily(stack, options);
+    await using _screen = screen;
+    await userEvent.click(
+      row(0).getByRole("button", { name: "Settle thread", exact: true }).first(),
+    );
+    await vi.waitFor(() => expect(router.state.location.pathname).toBe("/local/thread-202"));
+    expect(settled()).toEqual(["thread-200", "thread-201"]);
+  });
+
+  it("stays with an open one that has to stay", async () => {
+    using stack = new DisposableStack();
+    const { router, row, screen, settled } = await openFamily(stack, { open: 201, isBusy: true });
+    await using _screen = screen;
+    const navigate = vi.spyOn(router, "navigate");
+    await userEvent.click(
+      row(0).getByRole("button", { name: "Settle thread", exact: true }).first(),
+    );
+    await vi.waitFor(() => expect(useThreadUndoNotice.getState().notice).not.toBeNull());
+    expect(settled()).toContain("thread-200");
+    expect(navigate).not.toHaveBeenCalled();
+  });
+
+  it("asks before it archives them all", async () => {
+    using stack = new DisposableStack();
+    const { openMenu, row, screen } = await openFamily(stack);
+    await using _screen = screen;
+    vi.mocked(readEnvironmentScope).mockReturnValue(true);
+    stack.defer(() => vi.mocked(readEnvironmentScope).mockReset());
+    const confirm = vi.fn(async (_question: string) => false);
+    vi.mocked(readLocalApi).mockReturnValue({
+      contextMenu: { show: async () => "archive" },
+      dialogs: { confirm },
+    } as never);
+    await openMenu(200);
+    await vi.waitFor(() => expect(confirm).toHaveBeenCalledOnce());
+    expect(confirm.mock.lastCall![0]).toBe(
+      'Archive thread "Thread 200"?\nThis also archives 1 child thread.',
+    );
+    await expect.element(row(0)).toBeVisible();
+  });
+
+  it("settles each of them once when all are selected", async () => {
+    using stack = new DisposableStack();
+    const { keys, openMenu, screen, settled } = await openFamily(stack);
+    await using _screen = screen;
+    vi.mocked(readLocalApi).mockReturnValue({
+      contextMenu: { show: async () => "settle" },
+    } as never);
+    await act(() => useThreadSelectionStore.setState({ selectedThreadKeys: new Set(keys) }));
+    await openMenu(202);
+    await vi.waitFor(() => expect(settled()).toHaveLength(3));
+    expect(settled().toSorted()).toEqual(["thread-200", "thread-201", "thread-202"]);
+  });
+});
+
+describe("a thread group in which one waits for its own children", () => {
+  /** The agent of "manager" started "middle", whose agent started "worker". "other" is not in the group. */
+  const openGroup = async (
+    stack: DisposableStack,
+    snoozes: { readonly manager: string; readonly worker: string | null },
+  ) => {
+    const workspace = project("release");
+    const group = { id: "release", name: "Release" };
+    const thread = (id: string, snoozedUntil: string | null, isGrouped = true) => ({
+      ...makeThreadFixture({
+        environmentId: workspace.environmentId,
+        projectId: workspace.id,
+        id: ThreadId.make(id),
+        title: id,
+        group: isGrouped ? group : null,
+      }),
+      snoozedUntil,
+      snoozedAt: snoozedUntil && "2026-01-01T00:00:00.000Z",
+    });
+    const threads = [
+      thread("manager", snoozes.manager),
+      thread("middle", CHILDREN_SNOOZE_UNTIL),
+      thread("worker", snoozes.worker),
+      thread("other", "2100-01-02T00:00:00.000Z", false),
+    ];
+    const stored = {
+      "t3code:sidebar:snoozed-expanded": true,
+      "t3code:sidebar:collapsed-groups": ["snoozed:release"],
+    };
+    for (const [key, value] of Object.entries(stored))
+      localStorage.setItem(key, JSON.stringify(value));
+    startedBy({ "local:middle": "local:manager", "local:worker": "local:middle" });
+    const command = vi.fn().mockResolvedValue(AsyncResult.success({ sequence: 1 }));
+    const mocks = [
+      [useProjects, [workspace]],
+      [useQuietThreadShells, threads],
+      [readThreadShells, threads],
+      [useServerConfigEnvironmentIds, new Set([workspace.environmentId])],
+      [readEnvironmentServerConfigLoaded, true],
+      [readEnvironmentThreadGroupsEnabled, true],
+      [useThreadRouteTarget, null],
+      [useOrchestrationCommand, command],
+    ] as const;
+    for (const [mocked, value] of mocks) vi.mocked(mocked as () => unknown).mockReturnValue(value);
+    vi.mocked(readThreadShell).mockImplementation(
+      (ref) => threads.find(({ id }) => id === ref.threadId) ?? null,
+    );
+    stack.defer(() => {
+      for (const key of Object.keys(stored)) localStorage.removeItem(key);
+      for (const [mocked] of mocks) vi.mocked(mocked as () => unknown).mockReset();
+      vi.mocked(readThreadShell).mockReset();
+      for (const { id } of threads) ThreadUndo.invalidate("snooze", `local:${id}`);
+    });
+    const screen = await render(
+      <SidebarProvider>
+        <Sidebar routeReveal={{ observedKey: null, pendingKey: null }} />
+      </SidebarProvider>,
+      { router: "/" },
+    );
+    const heading = screen.getByRole("button", { name: /^Release/ }).first();
+    await userEvent.click(heading, { button: "right" });
+    return {
+      screen,
+      [Symbol.asyncDispose]: () => screen[Symbol.asyncDispose](),
+      acted: () => [...new Set(command.mock.calls.map(([{ input }]) => input.threadId))].toSorted(),
+    };
+  };
+
+  it("keeps that wait when the group wakes, and lists it with the group", async () => {
+    using stack = new DisposableStack();
+    const later = "2100-01-01T00:00:00.000Z";
+    await using group = await openGroup(stack, { manager: later, worker: later });
+    const rows = [...group.screen.container.querySelectorAll<HTMLElement>("[data-sidebar-row]")];
+    expect(rows.map((row) => row.dataset.sidebarRow)).toEqual([
+      "shelf:snoozed",
+      "group:snoozed:release",
+      "local:manager",
+      "local:worker",
+      "local:middle",
+      "local:other",
+    ]);
+    await page.getByRole("menuitem", { name: "Wake group" }).click();
+    expect(group.acted()).toEqual(["manager", "worker"]);
+  });
+
+  it("says on its heading what the manager waits for, because the others wake with it", async () => {
+    using stack = new DisposableStack();
+    const { environmentId } = project("release");
+    const ref = (id: string) => ({ environmentId, threadId: ThreadId.make(id) });
+    const waitFor = (id: string) => ({ blocker: ref(id), blockerTitleSnapshot: id, sequence: 1 });
+    saveSettleWait(ref("manager"), waitFor("other"));
+    saveSettleWait(ref("worker"), { ...waitFor("manager"), wakesWithBlocker: true });
+    stack.defer(() => {
+      for (const id of ["manager", "worker"]) saveSettleWait(ref(id), undefined);
+    });
+    const waits = { manager: INDEFINITE_SNOOZE_UNTIL, worker: INDEFINITE_SNOOZE_UNTIL };
+    await using group = await openGroup(stack, waits);
+    const heading = group.screen.container.querySelector(
+      '[data-sidebar-row="group:snoozed:release"]',
+    )!;
+    expect(heading.textContent).toContain("Until other");
+  });
+
+  it("keeps that wait when the pointer sweeps over the buttons", async () => {
+    using stack = new DisposableStack();
+    const later = "2100-01-01T00:00:00.000Z";
+    await using group = await openGroup(stack, { manager: later, worker: later });
+    await userEvent.keyboard("{Escape}");
+    const buttonOf = (id: string) =>
+      group.screen.container.querySelector<HTMLElement>(
+        `[data-sidebar-row="local:${id}"] button[aria-label="Wake thread now"]`,
+      )!;
+    const point = (type: string, id: string) => {
+      const { x, y } = buttonOf(id).getBoundingClientRect();
+      const [clientX, clientY] = [x + 4, y + 4];
+      const options = { bubbles: true, cancelable: true, isPrimary: true, pointerId: 1, button: 0 };
+      const buttons = type === "pointerup" ? 0 : 1;
+      return new PointerEvent(type, { ...options, buttons, clientX, clientY });
+    };
+    await act(() => {
+      buttonOf("manager").dispatchEvent(point("pointerdown", "manager"));
+      document.dispatchEvent(point("pointermove", "worker"));
+      document.dispatchEvent(point("pointermove", "middle"));
+      document.dispatchEvent(point("pointerup", "middle"));
+    });
+    expect(group.acted()).toEqual(["manager", "worker"]);
+  });
+
+  it("keeps that wait when the group is snoozed", async () => {
+    using stack = new DisposableStack();
+    const waits = { manager: CHILDREN_SNOOZE_UNTIL, worker: null };
+    await using group = await openGroup(stack, waits);
+    await page.getByRole("menuitem", { name: "Snooze group" }).click();
+    await page.getByRole("menuitem", { name: /^In 1 hour/ }).click();
+    expect(group.acted()).toEqual(["manager", "worker"]);
   });
 });
 

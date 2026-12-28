@@ -6,6 +6,7 @@ import {
   type ThreadGroup,
 } from "@t3tools/contracts/orchestrationV2";
 import { graphemePrefix } from "@t3tools/shared/graphemes";
+import { backgroundWorkHoldsCompletion } from "@t3tools/shared/orchestrationV2PendingBackgroundWork";
 import { formatThreadLink } from "@t3tools/shared/threadLinks";
 import * as Schema from "effect/Schema";
 
@@ -149,7 +150,9 @@ export function shouldSleepForChildren(
     ms(parent.snoozedUntil),
     ms(parent.unsettledAt),
   );
-  const askedSince = ms(parent.latestUserAuthoredMessageAt) >= releasedAt;
+  // While it worked, that ended a snooze of the user and no wait for its children.
+  const isReleasedInTurn = releasedAt > ms(run.requestedAt) && releasedAt <= ms(run.completedAt);
+  const askedSince = isReleasedInTurn || ms(parent.latestUserAuthoredMessageAt) >= releasedAt;
   // Also news when it settled during the turn, or while the app was closed.
   const isUnheard = (child: TreeChild & ChildHistory) => {
     const owed = owedSince(child.reported);
@@ -327,4 +330,157 @@ export function nestThreadChildren<T extends TreeRow>(input: {
     else children.set(rowKey(parent), [child]);
   }
   return children;
+}
+
+/** What the user can do to a thread and to the ones below it at once. */
+export type TreeAction = "snooze" | "wake" | "settle" | "reopen" | "archive" | "restore";
+
+type Shell = EnvironmentThreadShell;
+
+/** Nothing runs or is queued in it, nothing waits for the user, and it waits for no work of its own. */
+export const isAtRest = (thread: Shell): boolean =>
+  ["ready", "failed", "limited"].includes(resolveThreadListStatus(thread)) &&
+  !backgroundWorkHoldsCompletion(thread.pendingBackgroundTasks);
+
+/** Whether the user took a thread out of the tree of one above it. */
+const isOnItsOwn = (child: Shell, parent: Shell): boolean =>
+  child.pinnedAt != null ||
+  (child.group != null &&
+    child.group.id !== parent.group?.id &&
+    !isNamedAfter(child.group, child.title));
+
+/**
+ * The keys of the threads above one in its tree, nearest first. The list can lack some of them, which
+ * are archived, deleted or were settled long ago.
+ */
+function* treeAbove(
+  thread: Shell,
+  parents: ThreadParents,
+  byKey: ReadonlyMap<string, Shell>,
+): Generator<string> {
+  const visited = new Set([rowKey(thread)]);
+  let child = thread;
+  for (let key = parents[rowKey(thread)]; key && !visited.has(key); key = parents[key]) {
+    const parent = byKey.get(key);
+    if (parent && isOnItsOwn(child, parent)) return;
+    yield key;
+    visited.add(key);
+    child = parent ?? child;
+  }
+}
+
+/** A settle or archive of a tree reaches its last thread by then, also on a slow connection. */
+const TOGETHER_MS = 10_000;
+export const isTogether = (left: string | null, right: string | null): boolean =>
+  Math.abs(ms(left) - ms(right)) <= TOGETHER_MS;
+
+const isAsleepByUser = ({ snoozedUntil }: Shell, now: string) =>
+  ms(snoozedUntil) > ms(now) && !isChildrenSnooze(snoozedUntil);
+
+function follows(action: TreeAction, thread: Shell, child: Shell, now: string): boolean {
+  if (child.handoff?.state === "departed") return false;
+  if ((child.archivedAt !== null) !== (action === "restore")) return false;
+  const isSettled = child.settledOverride === "settled";
+  switch (action) {
+    case "snooze":
+      // One that sleeps for its own children would no longer hear that they are done.
+      return !isSettled && !sleepsForChildren(child);
+    case "wake":
+      return isAsleepByUser(thread, now) && isAsleepByUser(child, now);
+    case "settle":
+      return !isSettled;
+    case "reopen":
+      return isSettled && isTogether(child.settledAt, thread.settledAt);
+    case "archive":
+      return true;
+    case "restore":
+      return isTogether(child.archivedAt, thread.archivedAt);
+  }
+}
+
+/** Whether one of them can go along now. Another one works, or waits for the user, and stays. */
+export function canFollow(action: TreeAction, child: Shell, now: string): boolean {
+  if (action === "snooze") return canSnooze(child, { now });
+  return (action !== "settle" && action !== "archive") || isAtRest(child);
+}
+
+/** The nearest one of `keys` above a thread in its tree. */
+export function nearestAbove(
+  thread: Shell,
+  keys: ReadonlySet<string>,
+  input: { readonly threads: ReadonlyArray<Shell>; readonly parents: ThreadParents },
+): string | undefined {
+  const byKey = new Map(input.threads.map((each) => [rowKey(each), each]));
+  return [...treeAbove(thread, input.parents, byKey)].find((key) => keys.has(key));
+}
+
+/**
+ * The threads that go along with what the user does to the one that started them, at any depth. One
+ * that they pinned or moved to another group is on its own, with all below it.
+ */
+export function threadsThatFollow(
+  action: TreeAction,
+  thread: Shell,
+  input: {
+    readonly threads: ReadonlyArray<Shell>;
+    readonly parents: ThreadParents;
+    /** These stay out, too, with all below them. */
+    readonly except: ReadonlySet<string>;
+    readonly now: string;
+  },
+): ReadonlyArray<Shell> {
+  const { parents, except, now } = input;
+  const byKey = new Map([...input.threads, thread].map((each) => [rowKey(each), each]));
+  const isBelow = (child: Shell): boolean => {
+    for (const key of treeAbove(child, parents, byKey)) {
+      if (key === rowKey(thread)) return true;
+      if (except.has(key)) return false;
+    }
+    return false;
+  };
+  return input.threads.filter(
+    (child) =>
+      rowKey(child) !== rowKey(thread) &&
+      !except.has(rowKey(child)) &&
+      follows(action, thread, child, now) &&
+      isBelow(child),
+  );
+}
+
+/**
+ * The threads that sleep for their children while the user has put one above them to sleep. They keep
+ * waiting, but have no place in the list until that one is back or something below them is awake.
+ */
+export function sleepersAwayWithParent(input: {
+  readonly parents: ThreadParents;
+  readonly threads: ReadonlyArray<Shell>;
+  readonly awake: ReadonlyArray<Shell>;
+  /** Those that sleep for their children. */
+  readonly sleepers: Iterable<string>;
+  /** Those that the user put to sleep. */
+  readonly snoozed: ReadonlySet<string>;
+}): ReadonlySet<string> {
+  const { parents, snoozed } = input;
+  /** Whether the user put one above it to sleep. Most sleepers have none, which their keys tell. */
+  const hasSnoozedAbove = (sleeper: string): boolean => {
+    const visited = new Set<string>();
+    for (let at = parents[sleeper]; at && !visited.has(at); at = parents[at]) {
+      if (snoozed.has(at)) return true;
+      visited.add(at);
+    }
+    return false;
+  };
+  const candidates = [...input.sleepers].filter(hasSnoozedAbove);
+  if (candidates.length === 0) return new Set();
+  const byKey = new Map(input.threads.map((thread) => [rowKey(thread), thread]));
+  const needed = new Set(input.awake.flatMap((thread) => [...treeAbove(thread, parents, byKey)]));
+  const isAway = (key: string): boolean => {
+    const sleeper = byKey.get(key);
+    return (
+      sleeper !== undefined &&
+      !needed.has(key) &&
+      [...treeAbove(sleeper, parents, byKey)].some((at) => snoozed.has(at))
+    );
+  };
+  return new Set(candidates.filter(isAway));
 }

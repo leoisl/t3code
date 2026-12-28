@@ -4054,6 +4054,8 @@
   "5c08b15651d839e7": [["shortcut"], " para deshacer"],
   "c9d86f68f5e2e61f": "Deshacer",
   "5516c7d05e9e9565": [["summary"], ", ", ["label"]],
+  "8f67bd0e40f70f78": [["count", "plural", { "one": ["También se archiva ", ["count"], " hilo hijo."], "other": ["También se archivan ", ["count"], " hilos hijos."] }]],
+  "2f4c6e7bece93048": [["count", "plural", { "one": [["count"], " hilo hijo quedó como estaba"], "other": [["count"], " hilos hijos quedaron como estaban"] }]],
   "1cb8a5dbdef2d085": ["La API del portapapeles no está disponible al copiar ", ["target"], "."],
   "7ee89f8b69b18700": ["No se pudo copiar ", ["target"], " al portapapeles."],
   "d1904a749c9a71c2": "La API del portapapeles no está disponible al copiar texto.",
@@ -4106,6 +4108,7 @@
   "bc7f37aa902e403d": "No se puede archivar mientras el proveedor está activo.",
   "00fd39155f15d018": "El servidor de este entorno aún no permite resolver hilos. Actualiza el servidor para usar Resolver.",
   "2fe165f267edbf80": "El servidor de este entorno aún no permite posponer hilos. Actualiza el servidor para usar Posponer.",
+  "f70a5bc37f043715": "Este hilo está esperando tu respuesta. Responde a la solicitud pendiente antes de resolverlo.",
   "57496b93966ad0f7": "Este hilo está esperando tu respuesta. Responde a la solicitud pendiente antes de posponerlo.",
   "c773f8ffc9995bd7": "El servidor de este entorno aún no permite desactivar la resolución automática por hilo. Actualiza el servidor para usarlo.",
   "9ade536105186bfc": "El servidor de este entorno aún no permite fijar hilos. Actualiza el servidor para usar Fijar.",
@@ -13246,5 +13249,6 @@
   "5647e088bea49aa9": "notificación agente padre terminado finalización silenciar",
   "4b1b81c00cd541de": "notificación agente hilo hijo fallo pregunta gestor",
   "f47001bad96171a8": ["Pregunta de ", { "i": 1, "v": "v" }],
-  "bf05ec4a1a437007": "Avisos silenciados"
+  "bf05ec4a1a437007": "Avisos silenciados",
+  "512f950b94f4d402": ["Con ", { "i": 1, "v": "v" }]
 }

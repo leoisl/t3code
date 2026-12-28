@@ -20,7 +20,7 @@ import { NeedsMeKindLabel } from "./NeedsMeKindLabel";
 import { NeedsMeSnoozeMenu } from "./NeedsMeSnoozeMenu";
 import { ThreadOriginLine } from "./ThreadOriginLine";
 import type { AnswerState } from "./ThreadQuestion";
-import { useCardActions } from "./useCardActions";
+import { type TakeAlong, useCardActions } from "./useCardActions";
 import { useInputHold } from "./useInputHold";
 import { isModEnter, usePageKeys } from "./usePageKeys";
 
@@ -32,6 +32,7 @@ export function NeedsMeCard({
   onMove,
   onHandled,
   onAnswer,
+  onTakeAlong,
   onLeaveForThread,
 }: {
   entry: NeedsMeEntry;
@@ -42,6 +43,7 @@ export function NeedsMeCard({
   onMove: (step: 1 | -1) => void;
   onHandled: (entry: NeedsMeEntry) => void;
   onAnswer: (state: AnswerState) => void;
+  onTakeAlong: TakeAlong;
   onLeaveForThread: () => void;
 }) {
   const router = useRouter();
@@ -59,6 +61,7 @@ export function NeedsMeCard({
     isRead: lastAnswer.isLoaded,
     onHandled,
     onAnswer,
+    onTakeAlong,
   });
   const [snoozeOpen, setSnoozeOpen] = useState(false);
   const section = useRef<HTMLElement | null>(null);

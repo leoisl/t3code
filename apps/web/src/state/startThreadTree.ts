@@ -1,3 +1,4 @@
+import { scopeThreadRef } from "@t3tools/client-runtime/environment";
 import { enabledEnvironmentIds } from "@t3tools/client-runtime/state/connections";
 import type { createThreadTreeCommands } from "@t3tools/client-runtime/state/thread-tree-commands";
 import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
@@ -19,7 +20,14 @@ import {
   threadParentsAtom,
 } from "./threadTree";
 import { carryOut } from "./threadTreeActions";
-import { newlyOwed, parentsOfMoved, planForParent, type TreePlan } from "./threadTreePlan";
+import {
+  bornAsleep,
+  newlyOwed,
+  parentsOfMoved,
+  planForParent,
+  type TreePlan,
+} from "./threadTreePlan";
+import { readThreadWait, saveThreadWait } from "./threadWait";
 
 const EVALUATE_DELAY_MS = 250;
 const UNDO_POLL_MS = 1_000;
@@ -110,6 +118,15 @@ export function startThreadTree(
     );
     const { families, planFor, isLookingUp } = look();
     noteReported(registry, input, newlyOwed(families, registry.get(childHistoryAtom).reported));
+    for (const { ref, parent } of bornAsleep(families)) {
+      if (readThreadWait(ref) !== undefined) continue;
+      saveThreadWait(ref, {
+        blocker: scopeThreadRef(parent.environmentId, parent.id),
+        blockerTitleSnapshot: parent.title,
+        wakesWithBlocker: true,
+        sequence: 0,
+      });
+    }
     for (const parentKey of timers.keys()) if (!families.has(parentKey)) cancel(parentKey);
     for (const parentKey of families.keys()) {
       if (running.has(parentKey)) continue;

@@ -60,6 +60,7 @@ vi.mock("../components/customThreadMenu", () => ({
   withOpenBeside: (items: unknown) => items,
 }));
 vi.mock("../components/threadWaitPresets", () => ({ threadWaitPresets: () => [] }));
+vi.mock("./threadFollowers", () => ({ archiveNote: () => [] }));
 vi.mock("../threadPopoutActions", () => ({ popOutThread: vi.fn() }));
 vi.mock("@tanstack/react-router", () => ({
   useRouter: () => ({ navigate: async () => recordEffect("project-settings") }),

@@ -111,6 +111,13 @@ describe("settleWaitPresets", () => {
       ),
     ).toEqual(["unrelated", "loop", "free"]);
   });
+
+  it("leaves out a thread that waits for one below the sleeping one, which would fall asleep too", () => {
+    const parents = { [key("child")]: key("a"), [key("grandchild")]: key("child") };
+    const waits = { [key("waits")]: waitOn("grandchild"), [key("on-it")]: waitOn("waits") };
+    const candidates = ["child", "grandchild", "waits", "on-it"].map((id) => shell(id));
+    expect(offered(candidates, waits, parents).toSorted()).toEqual(["child", "grandchild"]);
+  });
 });
 
 describe("endedSettleWaits", () => {
@@ -131,10 +138,12 @@ describe("endedSettleWaits", () => {
     readonly sequence?: number;
     readonly offline?: EnvironmentId;
     readonly changing?: string;
+    readonly wakesWithBlocker?: boolean;
   }) => {
     const rows = { thread: asleep, blocker: {}, ...input };
+    const { wakesWithBlocker = false } = input;
     return endedSettleWaits(
-      { [key("a")]: waitOn("b", THERE) },
+      { [key("a")]: { ...waitOn("b", THERE), wakesWithBlocker } },
       (environmentId) => {
         if (environmentId === input.offline) return null;
         return environmentId === HERE
@@ -180,6 +189,26 @@ describe("endedSettleWaits", () => {
     "keeps waiting while %s",
     (_, input) => {
       expect(ended(input)).toEqual([]);
+    },
+  );
+
+  it.each([
+    ["wakes", true, { blocker: { snoozedUntil: null } }],
+    ["has a wake time now", true, { blocker: { snoozedUntil: DateTime.add(v2Now, { hours: 1 }) } }],
+    [
+      "sleeps for its children",
+      true,
+      {
+        blocker: { snoozedUntil: DateTime.makeUnsafe(CHILDREN_SNOOZE_UNTIL) },
+      },
+    ],
+    ["settles", true, { blocker: settled }],
+    ["sleeps on", false, { blocker: asleep }],
+    ["is still being put to sleep", false, { blocker: {}, changing: "b" }],
+  ] satisfies ReadonlyArray<[string, boolean, Parameters<typeof ended>[0]]>)(
+    "a child that fell asleep with its parent, when that %s: wakes %s",
+    (_, wakes, input) => {
+      expect(ended({ ...input, wakesWithBlocker: true })).toEqual(wakes ? [true] : []);
     },
   );
 });

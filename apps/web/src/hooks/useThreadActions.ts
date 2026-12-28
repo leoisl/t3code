@@ -10,9 +10,15 @@ import {
   scopeThreadRef,
   scopedThreadKey,
 } from "@t3tools/client-runtime/environment";
-import { settlePromise, squashAtomCommandFailure } from "@t3tools/client-runtime/state/runtime";
+import {
+  type AtomCommandResult,
+  settlePromise,
+  squashAtomCommandFailure,
+} from "@t3tools/client-runtime/state/runtime";
 import { canSnooze, threadWokeAt } from "@t3tools/client-runtime/state/thread-settled";
+import { resolveThreadRequest } from "@t3tools/client-runtime/state/thread-status";
 import { threadRuntimeCanArchive } from "@t3tools/client-runtime/state/models";
+import { isAtRest } from "@t3tools/client-runtime/state/thread-tree";
 import {
   AuthOrchestrationOperateScope,
   AuthSourceControlWriteScope,
@@ -81,6 +87,7 @@ import type { SnoozeChoice } from "../components/customSnoozeDialogStore";
 import { isInSidebarProfile } from "../lib/newThreadProfile";
 import { readThreadWait, saveThreadWait, type ThreadWait } from "../state/threadWait";
 import { rememberSleepers } from "./rememberSleepers";
+import { type ShowUndo, waitForParent, waitForPicked, withFollowers } from "./threadFollowers";
 import { restoreWait, useBeginWait, withWait } from "./useThreadWaitActions";
 
 export class ThreadArchiveBlockedError extends Schema.TaggedError<ThreadArchiveBlockedError>()(
@@ -153,6 +160,24 @@ export class ThreadSnoozeBlockedError extends Schema.TaggedError<ThreadSnoozeBlo
   get i18nMessage(): MarkedText {
     return [
       msg("This thread is waiting on you. Respond to the pending request before snoozing it."),
+    ];
+  }
+}
+
+export class ThreadSettleBlockedError extends Schema.TaggedError<ThreadSettleBlockedError>()(
+  "ThreadSettleBlockedError",
+  {
+    environmentId: EnvironmentId,
+    threadId: ThreadId,
+  },
+) {
+  override get message(): string {
+    return markedTextEnglish(this.i18nMessage);
+  }
+
+  get i18nMessage(): MarkedText {
+    return [
+      msg("This thread is waiting on you. Respond to the pending request before settling it."),
     ];
   }
 }
@@ -499,11 +524,14 @@ export function useThreadActions() {
     return result;
   };
 
-  const archiveThread = async (target: ScopedThreadRef, opts: { onArchived?: () => void } = {}) => {
+  const archiveThread = async (
+    target: ScopedThreadRef,
+    opts: { onArchived?: () => void; showUndo?: ShowUndo | undefined; onlyAtRest?: boolean } = {},
+  ) => {
     const resolved = resolveThreadTarget(target);
     if (!resolved) return AsyncResult.success(undefined);
     const { thread, threadRef } = resolved;
-    if (!threadRuntimeCanArchive(thread.runtime)) {
+    if (!threadRuntimeCanArchive(thread.runtime) || (opts.onlyAtRest && !isAtRest(thread))) {
       return AsyncResult.failure(
         Cause.fail(
           new ThreadArchiveBlockedError({
@@ -542,7 +570,7 @@ export function useThreadActions() {
     }
     refreshArchivedThreadsForEnvironment(threadRef.environmentId);
     opts.onArchived?.();
-    showThreadUndoNotice({
+    (opts.showUndo ?? showThreadUndoNotice)({
       action: "Archived",
       claim: action,
       undo: () =>
@@ -1042,7 +1070,11 @@ export function useThreadActions() {
     return result;
   };
 
-  const settleThread = async (target: ScopedThreadRef) => {
+  const settleThread = async (
+    target: ScopedThreadRef,
+    /** The server settles a thread with some kinds of questions, and drops these for good. */
+    opts: { showUndo?: ShowUndo | undefined; keepsRequests?: boolean } = {},
+  ) => {
     if (!readEnvironmentServerConfigLoaded(target.environmentId)) {
       return AsyncResult.failure(
         Cause.fail(
@@ -1054,6 +1086,9 @@ export function useThreadActions() {
       );
     }
     const resolved = resolveThreadTarget(target);
+    if (opts.keepsRequests && resolved && resolveThreadRequest(resolved.thread) !== null) {
+      return AsyncResult.failure(Cause.fail(new ThreadSettleBlockedError(target)));
+    }
     const nowIso = new Date().toISOString();
     const wokeAt = resolved ? threadWokeAt(resolved.thread, { now: nowIso }) : null;
     const undoPlan = withWait(target, ThreadUndo.planThreadUndo("settle", resolved?.thread));
@@ -1074,7 +1109,7 @@ export function useThreadActions() {
     if (wokeAt !== null) {
       markThreadVisited(scopedThreadKey(target), wokeAt);
     }
-    showThreadUndoNotice({
+    (opts.showUndo ?? showThreadUndoNotice)({
       action: "Settled",
       claim: action,
       undo: () => putSleepersBack(runUndoPlan(target, undoPlan)),
@@ -1195,7 +1230,7 @@ export function useThreadActions() {
   const snoozeThread = async (
     target: ScopedThreadRef,
     snoozedUntil: string,
-    opts: Pick<SnoozeChoice, "wait"> & { bulk?: boolean } = {},
+    opts: Pick<SnoozeChoice, "wait"> & { bulk?: boolean; showUndo?: ShowUndo | undefined } = {},
   ) => {
     if (!readEnvironmentServerConfigLoaded(target.environmentId)) {
       return AsyncResult.failure(
@@ -1231,7 +1266,7 @@ export function useThreadActions() {
       return result;
     }
     storeWait(target, snoozedUntil, result.value);
-    showThreadUndoNotice({
+    (opts.showUndo ?? showThreadUndoNotice)({
       // A batch can mix snoozed and awake threads; one label keeps it one notice with one Undo.
       action: !opts.bulk && undoPlan[0].action === "snooze" ? "Rescheduled" : "Snoozed",
       claim: action,
@@ -1319,15 +1354,56 @@ export function useThreadActions() {
   };
 
   return {
-    archiveThread,
-    unarchiveThread,
+    // Undo has a plan for each thread, so it uses the actions above and not these.
+    archiveThread: (target: ScopedThreadRef, opts?: { onArchived?: () => void }) =>
+      withFollowers("archive", target, (thread, showUndo) =>
+        archiveThread(thread, { ...(thread === target ? opts : { onlyAtRest: true }), showUndo }),
+      ),
+    unarchiveThread: (target: ScopedThreadRef) =>
+      withFollowers("restore", target, (thread) => unarchiveThread(thread)),
     deleteThread,
     confirmAndDeleteThread,
-    settleThread,
-    unsettleThread,
-    snoozeThread,
-    unsnoozeThread,
-    pinThread,
+    settleThread: (target: ScopedThreadRef, batch?: ReadonlySet<string>) =>
+      withFollowers(
+        "settle",
+        target,
+        (thread, showUndo) => settleThread(thread, { showUndo, keepsRequests: thread !== target }),
+        { batch },
+      ),
+    unsettleThread: (target: ScopedThreadRef) =>
+      withFollowers("reopen", target, (thread) => unsettleThread(thread)),
+    snoozeThread: (
+      target: ScopedThreadRef,
+      snoozedUntil: string,
+      choice: Pick<SnoozeChoice, "wait"> & { batch?: ReadonlySet<string> | undefined } = {},
+    ) =>
+      withFollowers(
+        "snooze",
+        target,
+        (thread, showUndo) =>
+          snoozeThread(thread, snoozedUntil, {
+            wait:
+              thread === target
+                ? (choice.wait ?? waitForPicked(target, snoozedUntil, choice.batch))
+                : waitForParent(target, snoozedUntil),
+            bulk: choice.batch !== undefined || showUndo !== undefined,
+            showUndo,
+          }),
+        choice,
+      ),
+    unsnoozeThread: (target: ScopedThreadRef) => withFollowers("wake", target, unsnoozeThread),
+    // A pin also brings back what was snoozed or settled.
+    pinThread: (target: ScopedThreadRef, opts?: Parameters<typeof pinThread>[1]) => {
+      const isSettled = readThreadShell(target)?.settledOverride === "settled";
+      return withFollowers<AtomCommandResult<unknown, unknown>>(
+        isSettled ? "reopen" : "wake",
+        target,
+        (thread) => {
+          if (thread === target) return pinThread(target, opts);
+          return isSettled ? unsettleThread(thread) : unsnoozeThread(thread);
+        },
+      );
+    },
     unpinThread,
     confirmAndUnpinThread,
     requestThreadGroupUnpinConfirmation,
