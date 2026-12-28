@@ -393,7 +393,7 @@ function createApp(folder, isDesktop) {
   /** Acts on the open thread through the command palette. */
   app.palette = async (query, ...options) => {
     const input = app.page.locator("[role=dialog] input").first();
-    await app.page.keyboard.press("Control+k");
+    await app.page.keyboard.press("ControlOrMeta+k");
     await input.waitFor();
     await input.fill(query);
     for (const option of options)
@@ -403,7 +403,7 @@ function createApp(folder, isDesktop) {
   /** Puts a thread to sleep until another one is settled, which has to be among the twelve latest. */
   app.snoozeUntil = async (title, blocker) => {
     await app.select(title);
-    await app.page.keyboard.press("Control+k");
+    await app.page.keyboard.press("ControlOrMeta+k");
     const input = app.page.locator("[role=dialog] input").first();
     await input.fill("snooze until");
     const choice = app.page.getByRole("option", { name: /Until thread settles/ }).first();
@@ -416,7 +416,7 @@ function createApp(folder, isDesktop) {
     await input.waitFor({ state: "detached" });
   };
   app.showNeedsMe = async () => {
-    await app.page.keyboard.press("Control+Alt+j");
+    await app.page.keyboard.press("ControlOrMeta+Alt+j");
     await app.page.getByRole("group", { name: "What to show" }).waitFor();
   };
   /** Goes to a thread's card on the page "Needs me". */

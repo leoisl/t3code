@@ -31,25 +31,19 @@ computer needs `vp exec playwright install chromium` in `apps/web`, once. For th
    Environments**. The description of https://github.com/leoisl/t3code/pull/28 lists the custom
    frontend's features and scenarios. Go through those that a change can affect. For the thread tree,
    the account **Tree** starts real child threads: send it `start A, B` (see `tree-agent.cjs`).
-3. Stop the dev server and repeat the main cases with the finished build, on Linux in the official
-   desktop app, and on a Mac, where that would open a window and use the user's own settings, in the
-   hidden browser. Port 3773 is the one of their real T3 Code:
+3. Stop the dev server and try the finished build. `finished.cjs` does that by itself, in a hidden browser
+   with data of its own, on every computer. On Linux, repeat the main cases in the official desktop app. On a
+   Mac, `desktop.sh` doesn't run, and a second copy of the app would open windows on the user's screen.
 
    ```bash
-   (cd apps/web && vp build)
+   node .claude/skills/verify/finished.cjs              # builds, all parts; or only the named ones
    .claude/skills/verify/desktop.sh $T <version>        # Linux, in the background; the version in About T3 Code
    node .claude/skills/verify/check.cjs $T desktop      # takes the names of parts, too
-
-   T3CODE_TELEMETRY_ENABLED=false node apps/server/src/bin.ts serve --base-dir $T/home \
-     --host 127.0.0.1 --port 14773 --no-browser         # a Mac, in the background; serves apps/web/dist
-   node .claude/skills/verify/check.cjs $T
    ```
 
    Connect to the app with `chromium.connectOverCDP("http://127.0.0.1:9333")`. Right-click menus are the
    system's there: use the command palette, or `xdotool` with `DISPLAY=:77`. The user pulls the finished
-   build from their private repository `leoisl/t3code-custom-frontend`: `apps/web/dist` without the
-   `*.map` files. Before you push one there, test that folder: it is the third argument of
-   `desktop.sh`.
+   build from a private repository, see `.agents/custom-frontend/daily.md`.
 
 4. Say what you ran and what it showed. If it didn't build or start, give the error.
 

@@ -6,7 +6,7 @@ exports.run = async (app) => {
   const name = () => picker.innerText().then((label) => label.trim().replace(/\s+/g, " "));
   const newThread = async () => {
     const before = page.url();
-    await page.keyboard.press("Control+Shift+o");
+    await page.keyboard.press("ControlOrMeta+Shift+o");
     await page
       .getByRole("option", { name: /storefront/ })
       .first()
@@ -25,7 +25,7 @@ exports.run = async (app) => {
   /** Sends a message, of which `typed` is there already. */
   const send = async (words, typed = "") => {
     await text.click();
-    await page.keyboard.press("Control+End");
+    await page.keyboard.press(process.platform === "darwin" ? "Meta+ArrowDown" : "Control+End");
     await page.keyboard.type(words + app.run);
     await page.keyboard.press("Enter");
     return (await becomes(() => runs(typed + words), 8000)) ?? "";

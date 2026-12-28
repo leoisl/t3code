@@ -3,7 +3,7 @@
 exports.run = async (app) => {
   const { becomes, page, report } = app;
   await app.profile("Work");
-  await page.keyboard.press("Control+Shift+o");
+  await page.keyboard.press("ControlOrMeta+Shift+o");
   await page
     .getByRole("option", { name: /storefront/ })
     .first()

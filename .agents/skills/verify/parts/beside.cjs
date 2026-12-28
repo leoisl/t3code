@@ -90,7 +90,7 @@ exports.run = async (app, [, right, asks, runs]) => {
   await openBeside("Right runs");
   await chat.getByText("Which color?").first().waitFor();
   await words(beside).click();
-  await page.keyboard.press("Control+a");
+  await page.keyboard.press("ControlOrMeta+a");
   await page.keyboard.press("Backspace");
   // After a click on its text, neither side's box has the keyboard, but the right thread still has the line.
   await beside.getByText("npm test: yes").last().click();

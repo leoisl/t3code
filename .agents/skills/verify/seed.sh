@@ -28,7 +28,7 @@ node -e '
 
 for project in storefront recipes; do
   git init -q -b main "$repos/$project"
-  git -C "$repos/$project" -c user.name=Test -c user.email=test@example.com commit -q --allow-empty -m Start
+  git -C "$repos/$project" -c user.name=Test -c user.email=test@example.com -c commit.gpgsign=false commit -q --allow-empty -m Start
   t3 project add --base-dir "$home" --title "$project" "$repos/$project"
 done
 

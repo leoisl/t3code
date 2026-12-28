@@ -41,7 +41,8 @@ async function main() {
       await app.page?.screenshot({ path: path.join(folder, `${name}.png`) }).catch(() => {});
     }
     await app.close();
-    tidied = app.tidy();
+    // A quick part after a slow one must not hide that the slow one is still being tidied up.
+    tidied = Promise.all([tidied, app.tidy()]);
     console.log(`   ${seconds(since)}`);
   }
   await tidied;
