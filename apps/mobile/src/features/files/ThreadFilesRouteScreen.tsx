@@ -248,6 +248,7 @@ function FileContent(props: {
   readonly resolveVideoUri: () => Promise<string | null>;
   readonly fileContents: string | null;
   readonly fileError: string | null;
+  readonly projectName: string;
   readonly relativePath: string;
   readonly threadId: ThreadId | null;
   readonly initialLine: number | null;
@@ -377,6 +378,7 @@ function FileContent(props: {
           cwd={props.cwd}
           environmentId={props.environmentId}
           markdown={props.fileContents}
+          projectName={props.projectName}
           relativePath={props.relativePath}
           threadId={props.threadId}
           onRefresh={props.onRefresh}
@@ -1251,6 +1253,7 @@ export function ThreadFileScreen(props: ThreadFileRouteScreenProps) {
           fileContents={fileContents}
           fileError={decodedTextPending ? null : fileQuery.error}
           initialLine={targetLine}
+          projectName={projectName}
           relativePath={relativePath}
           threadId={threadId}
           truncated={fileTruncated}
