@@ -11,6 +11,8 @@ exports.run = async (app) => {
       .getByRole("option", { name: /storefront/ })
       .first()
       .click();
+    // The palette gives the focus back to the message box when it is gone, which closes an open picker.
+    await page.locator("[role=dialog] input").first().waitFor({ state: "detached" });
     // The same empty thread can come back, so its address may stay.
     await becomes(() => page.url() !== before, 800);
     await text.waitFor();

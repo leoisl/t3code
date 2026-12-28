@@ -8,6 +8,8 @@ exports.run = async (app) => {
     .getByRole("option", { name: /storefront/ })
     .first()
     .click();
+  // The palette gives the focus back to the message box when it is gone, which closes an open picker.
+  await page.locator("[role=dialog] input").first().waitFor({ state: "detached" });
   const picker = page.locator("[data-chat-provider-model-picker]").last();
   const bars = async (low) =>
     (await picker.locator("[data-provider-usage-bars]").count()) === 1 &&
@@ -28,13 +30,18 @@ exports.run = async (app) => {
         name: new RegExp(`^${account}, Session: ${session}% left.*Weekly: ${week}% left`),
       })
       .count();
+  const isTold = await becomes(
+    async () =>
+      (await tells("Claude", 9, 55)) === 1 && (await tells("Personal Claude", 80, 90)) === 1,
+    5000,
+  );
+  const names = await accounts
+    .getByRole("button")
+    .evaluateAll((all) => all.map((button) => button.getAttribute("aria-label")));
   report(
     "the picker tells what is left on each account",
-    await becomes(
-      async () =>
-        (await tells("Claude", 9, 55)) === 1 && (await tells("Personal Claude", 80, 90)) === 1,
-      5000,
-    ),
+    isTold,
+    names.join(" | ") || "the picker is closed",
   );
   await page.keyboard.press("Escape");
 };
