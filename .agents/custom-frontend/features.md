@@ -80,9 +80,9 @@ Stored: `t3code:sidebar-profile-colors:v1`.
 
 ## Child threads (`child-threads`)
 
-- Files: `state/threadTree*`, `state/startThreadTree`, `state/threadParentLookups`, `state/childHandoff`, `state/automaticMessage`, `components/sidebar/SidebarThreadTree`, `components/sidebar/threadTreeRow`, `components/chat/useChildrenSnoozeLabel`
-- Names: `childrenWait`, `childrenWaitText`, `needsUser`, `countYields`, `isDoneChild`
-- Commits: `e2678e1517`, `b772d9c133`, `7a389aadab`, `3a813cbbbe`, `798208dc5b`, `7dbd815ca2`, `ba68c58061`, `3cc0b7f973`, `830a05dc50`
+- Files: `state/threadTree*`, `state/startThreadTree`, `state/threadParentLookups`, `state/childHandoff`, `state/automaticMessage`, `components/sidebar/SidebarThreadTree`, `components/sidebar/threadTreeRow`, `components/chat/useChildrenSnoozeLabel`, `hooks/threadFollowers`
+- Names: `childrenWait`, `childrenWaitText`, `needsUser`, `countYields`, `isDoneChild`, `parkedKeys`, `leftKey`, `withoutWaiting`, `showUndo`, `onlyAtRest`, `keepsRequests`, `ThreadSettleBlockedError`, `acceptPendingCommand`, `openFamily`, `openGroup`, `startedBy`
+- Commits: `e2678e1517`, `b772d9c133`, `7a389aadab`, `3a813cbbbe`, `798208dc5b`, `7dbd815ca2`, `ba68c58061`, `3cc0b7f973`, `830a05dc50`, `81514f78eb`
 
 Take out `stuck-children quiet-children child-threads` together. Muting and the profile rule for alerts
 stay.
@@ -96,11 +96,14 @@ By hand:
   `adjacentGroupMembers(…, true)` still has to bring the threads of a group together, which the tree
   did. Only the test about groups in folders notices.
 - `SidebarThreadRow.tsx`, `useThreadRowStatus.ts`, `ThreadWakeLabel.tsx`: what a sleeping parent says.
+- What the user does to a parent and its children at once, not tried out yet: `useThreadActions.ts`
+  gives out its actions as they are, with `bulk` for several threads. `threadSettleWaits.ts` and
+  `ThreadWakeLabel.tsx` lose `wakesWithBlocker`, and Needs me loses `onTakeAlong`.
 - `threadMute.ts`: a thread's own choice is all that counts. `ThreadAlertSettings.tsx` and
   `settingsSearch.ts` lose **Quiet child threads**.
 - Both kinds of wait: the check for `isChildrenSnooze`, and the parents in `settleWaitPresets`.
 - Needs me: the kind `child`, the parents that sleep, **Started by**, and `isAutomaticMessageId`. In
-  its browser test, the cases that call `startedByManager`.
+  its browser test, the cases that call `startedBy` or `startedByManager`.
 - `openBeside.ts` no longer lists a thread's parent and children first.
 
 Stored: `t3code:thread-parents:v1`, `t3code:thread-tree-…:v1` (`since`, `sleeps`, `reported`,
@@ -252,7 +255,7 @@ Stored: `t3code:settle-waits:v1`.
 - Names: `rescheduleItems`
 - Commits: `209664d167`
 
-By hand: `rescheduleItems` in the menus, the option `bulk` of `snoozeThread`, which only chose between
+By hand: `rescheduleItems` in the menus, the option `bulk` of `snoozeThread`, which only chooses between
 **Rescheduled** and **Snoozed**, and one case in each of two tests. Nothing is stored.
 
 ## Thread groups in the Boring sidebar (`groups`)
