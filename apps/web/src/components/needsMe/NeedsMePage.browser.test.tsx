@@ -22,6 +22,7 @@ import {
 import { openApp } from "../../../test/openApp";
 import { useComposerDraftStore } from "../../composerDraftStore";
 import { useAttachmentUploadStore } from "../../lib/attachmentUploadQueue";
+import { isMacPlatform } from "../../lib/utils";
 import { questionAttachmentDraftId } from "../../questionAttachments";
 import { appAtomRegistry } from "../../rpc/atomRegistry";
 import { environmentSession } from "../../state/session";
@@ -42,6 +43,11 @@ vi.mock(
     return { ...actual, layer: Layer.succeed(actual.ConnectionDriver, fakeDriver) };
   },
 );
+
+/** The only key that approves a command. */
+const APPROVE = isMacPlatform(navigator.platform)
+  ? "{Meta>}{Enter}{/Meta}"
+  : "{Control>}{Enter}{/Control}";
 
 const option = (label: string) => ({ label, description: label });
 const COLOR = {
@@ -327,7 +333,7 @@ it("does not take a double click on one child's answer for the answer to the nex
   );
 });
 
-it("does not take a click on one approval of a card for another that comes or goes", async () => {
+it("does not take a click or key on one approval of a card for another", async () => {
   const command = (id: string) => ({ id, command: id });
   const waiting = (...ids: ReadonlyArray<string>) => waitingThread("runner", ...ids.map(command));
   using _environment = installFakeEnvironment([waiting("one", "two")], { acceptCommands: true });
@@ -336,6 +342,9 @@ it("does not take a click on one approval of a card for another that comes or go
   const approve = page.getByRole("button", { name: "Approve", exact: true });
   await expect.element(approve.nth(1)).toBeVisible();
   clock.pass();
+  (approve.last().element() as HTMLElement).focus();
+  await userEvent.keyboard(APPROVE);
+  expect(sent()).toEqual([]);
   await approve.last().click();
   const second = { requestId: "two", decision: "accept" };
   await vi.waitFor(() => expect(sent()).toMatchObject([second]));
@@ -407,7 +416,7 @@ it("does not take the rest of a typed answer for keys, when its question is gone
   await userEvent.keyboard("j");
   await expect.element(page.getByText("rm -rf build")).toBeVisible();
   clock.pass();
-  await userEvent.keyboard("a");
+  await userEvent.keyboard(APPROVE);
   await vi.waitFor(() =>
     expect(sent()).toMatchObject([{ requestId: "approval", decision: "accept" }]),
   );
@@ -441,7 +450,8 @@ it.each(["Your own answer", "Search threads"])(
     await expect.element(command).toBeVisible();
     // A look at the keyboard can take that long.
     clock.pass(1_500);
-    for (const key of "and so on") {
+    // Some send with the key that approves here.
+    for (const key of [..."and so on", APPROVE]) {
       clock.pass(300);
       await userEvent.keyboard(key);
     }
@@ -450,6 +460,8 @@ it.each(["Your own answer", "Search threads"])(
 
     clock.pass(1_100);
     await userEvent.keyboard("a");
+    expect(sent()).toEqual([]);
+    await userEvent.keyboard(APPROVE);
     await vi.waitFor(() =>
       expect(sent()).toMatchObject([{ requestId: "approval", decision: "accept" }]),
     );

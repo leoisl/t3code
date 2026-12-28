@@ -46,18 +46,24 @@ exports.run = async (app, [approval, card, asking, finished, moving, loose, none
   await app.goToCard("Wants to run");
   const requests = page.locator("section[aria-busy] [data-request]");
   await becomes(async () => (await requests.count()) === 2, 4000);
+  const approve = () => page.keyboard.press("ControlOrMeta+Enter");
   await page.keyboard.press("a");
-  await page.keyboard.press("a");
+  await page.keyboard.press("Enter");
+  const isNone = await stays(() => app.responses(approval) === 0, 1000);
+  await approve();
+  await approve();
   await becomes(async () => (await requests.count()) === 1, 5000);
   // Meant for the first one, which has just gone.
-  await page.keyboard.press("a");
+  await approve();
   const isOne = await stays(() => app.responses(approval) === 1, 1000);
-  await page.keyboard.press("a");
+  await approve();
   await becomes(() => answers(approval).length > 0, 5000);
   report(
-    "A pressed again and again approves only what was read",
-    isOne && answers(approval).join() === "git branch -d one: yes\ngit branch -d two: yes",
-    `${isOne}, ${answers(approval).join()}`,
+    "Cmd+Enter pressed again and again approves only what was read, and a single key nothing",
+    isNone &&
+      isOne &&
+      answers(approval).join() === "git branch -d one: yes\ngit branch -d two: yes",
+    `${isNone}, ${isOne}, ${answers(approval).join()}`,
   );
   await app.goToCard("Three questions");
   // One choice goes on by itself. Several, and words of your own, need Enter.
@@ -177,13 +183,14 @@ exports.run = async (app, [approval, card, asking, finished, moving, loose, none
 
   await app.goToCard("Asks, then runs");
   await page.keyboard.press("r");
-  // Its next request is a command, and "a" would approve it. The user types on without a pause.
+  // Its next request is a command. "d" would decline it, and the key that some send with would approve it. The user
+  // types on without a pause.
   await Promise.all([
-    page.keyboard.type("banananananananananana", { delay: 100 }),
+    page.keyboard.type("dadadadadadadadadadada", { delay: 100 }).then(approve),
     app.send(then, "from elsewhere"),
   ]);
   report(
-    "the rest of an answer approves nothing when its question was settled elsewhere",
+    "the rest of an answer decides nothing when its question was settled elsewhere",
     await stays(() => app.responses(then) === 1, 1000),
     `${app.responses(then)} answers`,
   );
@@ -192,7 +199,7 @@ exports.run = async (app, [approval, card, asking, finished, moving, loose, none
   // The page takes the first keys for the rest of the answer.
   await app.sleep(2_500);
   await app.goToCard("Asks, then runs");
-  await page.keyboard.press("a");
+  await approve();
   await becomes(() => app.responses(then) === 2, 4000);
 
   await app.goToCard("Moves on");

@@ -48,6 +48,4 @@ Take a line out when it is settled.
 
 - The user has a list of what only they can try: real accounts, settling child threads on the phone, alerts,
   gestures and keys on a Mac. They haven't reported anything yet.
-- On **Needs me**, a plain `A` approves at once. They were offered a key with `Cmd` instead and haven't
-  decided.
 - `stuckChildrenStore.ts` still reads what older builds stored. That can go in January.

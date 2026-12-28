@@ -129,16 +129,17 @@ On web and desktop, **Needs me** below Search shows how many threads of the chos
 
 The page shows one card per thread, with your last message, the agent's last answer, and what it needs. When you have answered, the next card comes. The order stays as it is while you work through it: threads that are blocked, then failed ones, then those that ask you something in their answer, then finished ones you have not read. In each part, the one that waits longest is first. New ones join at the end. The machine and project filters of the sidebar don't apply here.
 
-| Key        | Action                                                     |
-| ---------- | ---------------------------------------------------------- |
-| `A`, `D`   | Approve or decline the first approval                      |
-| `1` to `9` | Choose an answer to a question                             |
-| `Enter`    | Send what you chose or typed, or go to the next question   |
-| `R`        | Write a reply                                              |
-| `S`, `Z`   | Settle or snooze the thread                                |
-| `J`, `K`   | Next or previous card. A skipped card comes round again    |
-| `O`        | Open the thread. Back returns to its place among the cards |
-| `Esc`      | Leave the text box, or the page. It never settles anything |
+| Key         | Action                                                     |
+| ----------- | ---------------------------------------------------------- |
+| `mod+enter` | Approve the first approval                                 |
+| `D`         | Decline it                                                 |
+| `1` to `9`  | Choose an answer to a question                             |
+| `Enter`     | Send what you chose or typed, or go to the next question   |
+| `R`         | Write a reply                                              |
+| `S`, `Z`    | Settle or snooze the thread                                |
+| `J`, `K`    | Next or previous card. A skipped card comes round again    |
+| `O`         | Open the thread. Back returns to its place among the cards |
+| `Esc`       | Leave the text box, or the page. It never settles anything |
 
 - To answer a question with none of its choices, click the button. No key does that.
 - If a thread moves on without you, for example because you answered on your phone, the card says so and nothing is sent. Text you typed stays until you go on.

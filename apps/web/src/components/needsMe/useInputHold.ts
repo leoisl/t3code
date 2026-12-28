@@ -11,12 +11,13 @@ import { useStableCallback } from "../../hooks/useStableCallback";
 import { isEditableFocused } from "../../lib/editableFocus";
 import { useOwnerWindow } from "../../lib/ownerWindow";
 import { registerCommands } from "../../shortcuts/dispatcher";
+import { isModEnter } from "./usePageKeys";
 
 const HOLD_MS = 500;
 /** To notice that the text box is gone, and between two keys of somebody who types on without a look. */
 const NOTICE_MS = 2_000;
 const TYPING_MS = 1_000;
-const HELD_KEYS = /^(?:[1-9asdz]|enter)$/;
+const HELD_KEYS = /^(?:[1-9dsz]|enter)$/;
 const CUT_OFF_KEY = "t3code:typing-cut-off:v1";
 /** Longer than any reload takes. */
 const RELOAD_MS = 30_000;
@@ -70,12 +71,15 @@ export function useInputHold(
   const holdKey = useStableCallback((event: KeyboardEvent) => {
     const { target } = event;
     if (!(target instanceof Element)) return false;
+    // By itself, it only starts a shortcut.
+    if (event.key === "Meta" || event.key === "Control") return false;
     const last = cutOff ?? typed.current;
     const now = performance.now();
     const isInArea = area.current?.contains(target) === true;
     const isTyping = isEditableFocused(target);
     const isMeant = isInArea || (hasPageKeys && !isTyping);
-    const isPlain = !event.metaKey && !event.ctrlKey && !event.altKey;
+    // It approves, and it can end a text as well.
+    const isPlain = isModEnter(event) || (!event.metaKey && !event.ctrlKey && !event.altKey);
     const isEnter = event.key === "Enter";
     if (!event.repeat) pressed.current = isMeant ? target : null;
     const isStillDown =

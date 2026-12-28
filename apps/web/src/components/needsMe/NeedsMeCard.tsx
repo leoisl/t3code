@@ -22,7 +22,7 @@ import { ThreadOriginLine } from "./ThreadOriginLine";
 import type { AnswerState } from "./ThreadQuestion";
 import { useCardActions } from "./useCardActions";
 import { useInputHold } from "./useInputHold";
-import { usePageKeys } from "./usePageKeys";
+import { isModEnter, usePageKeys } from "./usePageKeys";
 
 export function NeedsMeCard({
   entry,
@@ -77,6 +77,14 @@ export function NeedsMeCard({
     onAnswer("failed");
   });
 
+  /** Presses that button of the first approval, if the card has one. */
+  const decide = (decision: "accept" | "decline") => {
+    const button = answerBox.current
+      ?.querySelector("[data-request]")
+      ?.querySelector<HTMLButtonElement>(`button[data-decision="${decision}"]`);
+    button?.click();
+    return button != null;
+  };
   usePageKeys((event) => {
     if (event.repeat) return false;
     const key = event.key.toLowerCase();
@@ -93,22 +101,23 @@ export function NeedsMeCard({
       answerBox.current?.querySelector("textarea")?.focus();
       return true;
     }
+    const control = event.target instanceof Element ? event.target.closest("button, a") : null;
+    if (isModEnter(event)) {
+      // On a link it is that one's own key, and on the card's buttons, which can belong to another approval.
+      const isTaken = control?.tagName === "A" || section.current?.contains(control);
+      return !isTaken && decide("accept");
+    }
     if (key === "enter") {
       // On a button or a link it is that one's own key.
-      if (event.target instanceof Element && event.target.closest("button, a")) return false;
+      if (control !== null) return false;
       answerBox.current?.querySelector<HTMLButtonElement>("[data-sends-answer]")?.click();
       return true;
     }
     if (key === "s") settle?.();
     else if (key === "z") {
       if (snooze !== null) setSnoozeOpen(true);
-    } else if (key === "a" || key === "d") {
-      const decision = key === "a" ? "accept" : "decline";
-      answerBox.current
-        ?.querySelector("[data-request]")
-        ?.querySelector<HTMLButtonElement>(`button[data-decision="${decision}"]`)
-        ?.click();
-    } else return false;
+    } else if (key === "d") decide("decline");
+    else return false;
     return true;
   });
 
