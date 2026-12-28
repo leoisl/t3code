@@ -21,6 +21,25 @@ replace them, the known limits, the build the user has, and **who does this chec
   pull when they want to. Don't start a second copy of the desktop app without asking: it opens a window,
   and only its own `HOME` keeps it away from their settings.
 
+## On the user's Mac
+
+Claude Code runs commands there in a sandbox. It blocks these, and the task's text allows them outside of it.
+Run them there at once, and nothing else:
+
+- `git checkout` and `git merge`: nothing in the sandbox may write to `.agents/skills`.
+- `vp`, and the scripts in `.agents/custom-frontend` and `.claude/skills/verify`: pnpm keeps a lock in
+  `/tmp`, the scripts use folders there, and the hidden browser can't start.
+
+`vp` is in `~/.vite-plus`, with a link in `~/.local/bin`. It brings the Node and pnpm of this project, and
+leaves the user's own alone.
+
+Big test runs have frozen this Mac. Like this, the full check of step 6 takes two minutes and leaves a third
+of the memory free. Without the limits, it starts three heavy steps at once:
+
+```bash
+VITEST_MAX_WORKERS=2 nice vp run check:changed TAG --concurrency 1
+```
+
 ## Each time
 
 `TAG` stands for the newest nightly, such as `v0.1.19-nightly.20261228.6911`. As a variable, write it
@@ -107,7 +126,10 @@ Once, with the user there, in your own thread:
    - `freshSession: true` and `bindToCurrentThread: false`: all runs share one thread and one folder of
      their own, and none has to read a long conversation again.
    - Prompt: "In this repository, run `git fetch origin claude/dreamy-gates-hb6sy1` and
-     `git show FETCH_HEAD:.agents/custom-frontend/daily.md`. Do the daily check as it says."
+     `git show FETCH_HEAD:.agents/custom-frontend/daily.md`. Do the daily check as it says. You may run these
+     outside the sandbox, in your own folder: `git checkout` and `git merge` for this branch, `vp`, and the
+     scripts in `.agents/custom-frontend` and `.claude/skills/verify`. If anything else is blocked, stop and
+     tell me." Only the user can give this permission: ask them first.
 5. Only then replace the line in the description, with today's date: "**The daily check** runs on my laptop,
    in T3 Code, since DATE. [daily.md](https://github.com/leoisl/t3code/blob/claude/dreamy-gates-hb6sy1/.agents/custom-frontend/daily.md)
    says what it does and how to take it over. Only one place may do it." The cloud's task reads that line
