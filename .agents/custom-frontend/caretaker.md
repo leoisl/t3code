@@ -39,7 +39,7 @@ What [daily.md](daily.md) lists under "Never" holds for every change. Also:
    `gh api repos/leoisl/t3code/pulls/28 --jq .body`. Then run `gh repo set-default leoisl/t3code`. In a
    clone made with `gh`, it otherwise means upstream's repository, and `gh pr comment 28` would write there.
 2. Move the daily check to where you are, as [daily.md](daily.md) says under "Taking it over on a computer".
-   Until its last step, the cloud keeps doing it, every day at 04:31 UTC.
+   Until its last step, the place that has it now keeps doing it.
 3. Tell the user in a few lines what you set up, what you tried, and what is open.
 
 ## Open since 2026-12-28

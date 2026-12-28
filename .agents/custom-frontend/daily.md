@@ -30,6 +30,11 @@ Run them there at once, and nothing else:
 - `vp`, and the scripts in `.agents/custom-frontend` and `.claude/skills/verify`: pnpm keeps a lock in
   `/tmp`, the scripts use folders there, and the hidden browser can't start.
 
+`gh` runs outside by itself, but only as a command of its own: without a pipe, a redirect or `$(…)`. So in
+step 8, read the description without `> /tmp/…`. It is too long to show, so the tool saves it in a file. That
+file ends with some lines of `gh` itself, from `hint:` on. Leave them out, and check that your copy is as long
+as `--jq '.body | length'` says.
+
 `vp` is in `~/.vite-plus`, with a link in `~/.local/bin`. It brings the Node and pnpm of this project, and
 leaves the user's own alone.
 
