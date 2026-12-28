@@ -49,6 +49,7 @@ cd ../custom-frontend-check && vp i
    with a clear brief, and check its result: the user wants you to manage such work.
 4. **Check:** `node .agents/custom-frontend/features.cjs` names what belongs to no feature yet. Then
    `vp run check:changed TAG`: with the tag, not with your last commit.
+   Run nothing heavy next to it, such as the build: its type check alone needs more than 8 GB of memory.
 5. **Try it in the running app** with the `verify` skill, all parts, on the finished build and with new
    data. After a change near child threads, make sure that a parent still gets exactly one message, and
    never more than six about stuck children in a row. They cost the user money.
