@@ -415,6 +415,8 @@ function createApp(folder, isDesktop) {
       .click();
     await input.waitFor({ state: "detached" });
   };
+  /** As the app sees it. A Mac has other keys. */
+  app.isMac = () => app.page.evaluate(() => navigator.platform.startsWith("Mac"));
   app.showNeedsMe = async () => {
     await app.page.keyboard.press("ControlOrMeta+Alt+j");
     await app.page.getByRole("group", { name: "What to show" }).waitFor();

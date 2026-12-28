@@ -18,7 +18,7 @@ exports.run = async (app) => {
       .locator('[data-app-sidebar] [data-sidebar="sidebar"]')
       .evaluate((element) => getComputedStyle(element).backgroundColor);
   const seen = [];
-  const modifier = process.platform === "darwin" ? "Control" : "Alt";
+  const modifier = (await app.isMac()) ? "Control" : "Alt";
   for (const [digit, expected] of ["true,true", "true,false", "false,true"].entries()) {
     await page.keyboard.press(`${modifier}+${digit + 1}`);
     if (await shows(expected)) seen.push(await surface());

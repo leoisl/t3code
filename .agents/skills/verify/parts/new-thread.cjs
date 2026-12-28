@@ -25,7 +25,7 @@ exports.run = async (app) => {
   /** Sends a message, of which `typed` is there already. */
   const send = async (words, typed = "") => {
     await text.click();
-    await page.keyboard.press(process.platform === "darwin" ? "Meta+ArrowDown" : "Control+End");
+    await page.keyboard.press((await app.isMac()) ? "Meta+ArrowDown" : "Control+End");
     await page.keyboard.type(words + app.run);
     await page.keyboard.press("Enter");
     return (await becomes(() => runs(typed + words), 8000)) ?? "";
