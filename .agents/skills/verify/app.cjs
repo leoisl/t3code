@@ -1,12 +1,20 @@
 // What the parts of check.cjs share: T3 Code's command line, its database, and one fresh window for each part.
 const { execFile } = require("node:child_process");
 const fs = require("node:fs");
+const { createRequire } = require("node:module");
 const path = require("node:path");
 const { DatabaseSync } = require("node:sqlite");
 const { promisify } = require("node:util");
-const { chromium } = require("playwright");
 
 const root = path.resolve(__dirname, "../../..");
+/** A cloud container brings its own Playwright, with the only browser there. Elsewhere it is the one of apps/web. */
+const { chromium } = (() => {
+  try {
+    return require("playwright");
+  } catch {
+    return createRequire(path.join(root, "apps/web/package.json"))("playwright");
+  }
+})();
 /** Only these accounts may work here. They run scripts of this repository and cost nothing. */
 const STAND_INS = ["devReplay", "claude_work", "claude_personal", "tree_work", "tree_personal"];
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));

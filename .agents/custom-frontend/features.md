@@ -8,7 +8,7 @@ what each one does and which upstream changes would replace it.
 feature's own files (without `src/` and endings), names that stand for it in upstream's files, and
 its commits.
 
-**After each merge**, also of a new nightly, run `node .agents/custom-frontend/features.cjs`. It names
+**After each merge**, also of a new nightly ([the daily check](daily.md)), run `node .agents/custom-frontend/features.cjs`. It names
 the files and commits that belong to no feature yet. Add them to the lists below. It compares with the
 nightly that was merged last; `--nightly=COMMIT` names another one.
 

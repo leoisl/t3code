@@ -6,8 +6,9 @@ description:
 ---
 
 Run everything from the repository root, with `T` as a new, empty folder outside it, never `~/.t3`.
-A cloud container has no `vp`: run `container_setup.sh` from the `t3code-fix` skill first. For the
-phone apps, use `test-t3-mobile` instead.
+A cloud container has no `vp`: run `container_setup.sh` from the `t3code-fix` skill first. Any other
+computer needs `vp exec playwright install chromium` in `apps/web`, once. For the phone apps, use
+`test-t3-mobile` instead.
 
 1. Build and start:
 
@@ -30,16 +31,22 @@ phone apps, use `test-t3-mobile` instead.
    Environments**. The description of https://github.com/leoisl/t3code/pull/28 lists the custom
    frontend's features and scenarios. Go through those that a change can affect. For the thread tree,
    the account **Tree** starts real child threads: send it `start A, B` (see `tree-agent.cjs`).
-3. Stop the dev server and repeat the main cases in the official desktop app:
+3. Stop the dev server and repeat the main cases with the finished build, on Linux in the official
+   desktop app, and on a Mac, where that would open a window and use the user's own settings, in the
+   hidden browser. Port 3773 is the one of their real T3 Code:
 
    ```bash
    (cd apps/web && vp build)
-   .claude/skills/verify/desktop.sh $T <version>        # in the background; the version in About T3 Code
+   .claude/skills/verify/desktop.sh $T <version>        # Linux, in the background; the version in About T3 Code
    node .claude/skills/verify/check.cjs $T desktop      # takes the names of parts, too
+
+   T3CODE_TELEMETRY_ENABLED=false node apps/server/src/bin.ts serve --base-dir $T/home \
+     --host 127.0.0.1 --port 14773 --no-browser         # a Mac, in the background; serves apps/web/dist
+   node .claude/skills/verify/check.cjs $T
    ```
 
-   Connect with `chromium.connectOverCDP("http://127.0.0.1:9333")`. Right-click menus are the system's
-   there: use the command palette, or `xdotool` with `DISPLAY=:77`. The user pulls the finished
+   Connect to the app with `chromium.connectOverCDP("http://127.0.0.1:9333")`. Right-click menus are the
+   system's there: use the command palette, or `xdotool` with `DISPLAY=:77`. The user pulls the finished
    build from their private repository `leoisl/t3code-custom-frontend`: `apps/web/dist` without the
    `*.map` files. Before you push one there, test that folder: it is the third argument of
    `desktop.sh`.
