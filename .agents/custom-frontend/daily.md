@@ -106,8 +106,9 @@ VITEST_MAX_WORKERS=2 nice vp run check:changed TAG --concurrency 1
 
 9. **Tell the user** in a few plain lines what changed for them and that `git pull` brings it, if a
    feature was taken out or works differently, a fix matters to them, upstream added something they would
-   want, or something is broken. Otherwise write nothing at all, also not between the steps: T3 Code then
-   settles the thread without an alert.
+   want, or something is broken. Otherwise finish without a single word, and write
+   nothing between the steps either: T3 Code takes any text for a reply, leaves the thread open and alerts
+   the user. Without text, it settles the thread by itself.
 
 If you can't finish the merge this time, check instead that the build they have still works in the newest
 nightly, and say what stands in the way.
@@ -134,7 +135,8 @@ Once, with the user there, in your own thread:
      `git show FETCH_HEAD:.agents/custom-frontend/daily.md`. Do the daily check as it says. You may run these
      outside the sandbox, in your own folder: `git checkout` and `git merge` for this branch, `vp`, and the
      scripts in `.agents/custom-frontend` and `.claude/skills/verify`. If anything else is blocked, stop and
-     tell me." Only the user can give this permission: ask them first.
+     tell me. Write nothing between the steps. If there is nothing to tell me in the end, finish without a
+     single word: any text sets off an alert." Only the user can give this permission: ask them first.
 5. Only then replace the line in the description, with today's date: "**The daily check** runs on my laptop,
    in T3 Code, since DATE. [daily.md](https://github.com/leoisl/t3code/blob/claude/dreamy-gates-hb6sy1/.agents/custom-frontend/daily.md)
    says what it does and how to take it over. Only one place may do it." The cloud's task reads that line
