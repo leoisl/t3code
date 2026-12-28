@@ -275,7 +275,7 @@ function offerUndo(
   sequence: number,
 ) {
   showThreadUndoNotice({
-    action,
+    action: ThreadUndo.isReschedule(plan) ? "Rescheduled" : action,
     sequence,
     claim,
     undo: async () => {

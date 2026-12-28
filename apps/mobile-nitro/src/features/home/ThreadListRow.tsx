@@ -1291,16 +1291,17 @@ function ThreadListRowView(props: ThreadRowData) {
     ? resolveThreadListSnoozeGateExpiryMs(thread, { now: thread.latestUserMessageAt ?? "" })
     : null;
   const snoozeGateNowMs = useNowAfter(snoozeGateExpiryMs === null ? null : snoozeGateExpiryMs + 1);
+  const snoozable = () => canSnooze(thread, { now: new Date(snoozeGateNowMs).toISOString() });
   const resolveSwipeActions = () =>
     resolveThreadListSwipeActions({
       variant,
       settlementSupported: context.settlementSupported,
       snoozeSupported: context.snoozeSupported,
-      snoozable: canSnooze(thread, { now: new Date(snoozeGateNowMs).toISOString() }),
+      snoozable: snoozable(),
       snoozed: snoozedRow,
     });
-  const resolveSnoozeMenu = (swipeActions: ReturnType<typeof resolveThreadListSwipeActions>) =>
-    swipeActions.secondary === "snooze"
+  const resolveSnoozeMenu = () =>
+    resolveSwipeActions().menuSnooze
       ? rowSnoozeMenu(threadListMinute(new Date().toISOString()), context.snoozePresets, m)
       : null;
   // A choice is read against the presets its menu showed, even after a minute tick or a rebuild.
@@ -1422,7 +1423,7 @@ function ThreadListRowView(props: ThreadRowData) {
         removeThreadFromGroup(thread);
         return;
       case "snooze": {
-        const menu = resolveSnoozeMenu(resolveSwipeActions());
+        const menu = resolveSnoozeMenu();
         if (!menu) return;
         void chooseOption(
           m(msg("Snooze until")),
@@ -1469,7 +1470,6 @@ function ThreadListRowView(props: ThreadRowData) {
   };
 
   const menuItems = () => {
-    const swipeActions = resolveSwipeActions();
     const config = appAtomRegistry.get(environmentServerConfigsAtom).get(thread.environmentId);
     const sharePermitted = appAtomRegistry.get(
       serverEnvironment.createGuestShare.permissionAtom(thread.environmentId),
@@ -1494,14 +1494,13 @@ function ThreadListRowView(props: ThreadRowData) {
     const threadGroups = canGroupThreads
       ? appAtomRegistry.get(environmentThreadShells.listedThreadGroupsAtom)
       : [];
-    const snoozeEntries = showSnoozeMenu("menu", resolveSnoozeMenu(swipeActions));
+    const snoozeEntries = showSnoozeMenu("menu", resolveSnoozeMenu());
     const menu = threadRowMenu({
       thread,
       variant,
       snoozed: snoozedRow,
       context,
       regenerating,
-      snoozeSecondary: swipeActions.secondary === "snooze",
       snoozeEntries,
       canMoveUp: item.canMoveUp,
       canMoveDown: item.canMoveDown,
@@ -1551,7 +1550,7 @@ function ThreadListRowView(props: ThreadRowData) {
           ? {
               menu: {
                 title: m(msg("Snooze until")),
-                items: showSnoozeMenu("swipe", resolveSnoozeMenu(defaults)),
+                items: showSnoozeMenu("swipe", resolveSnoozeMenu()),
               },
             }
           : {}),
@@ -1967,7 +1966,7 @@ const SWIPE_BUTTONS = {
   },
   unsnooze: {
     label: msg({ context: "verb, thread action" })`Wake`,
-    icon: "clock",
+    icon: "bell.badge",
     accessibilityLabel: (title: string) => msg`Wake ${{ title }} now`,
   },
   unsettle: {
@@ -1994,7 +1993,7 @@ function threadRowMenu(input: {
   readonly snoozed: boolean;
   readonly context: ThreadRowContext;
   readonly regenerating: boolean;
-  readonly snoozeSecondary: boolean;
+  /** Empty when the thread cannot be snoozed right now. */
   readonly snoozeEntries: ReadonlyArray<MenuEntry>;
   readonly canMoveUp: boolean;
   readonly canMoveDown: boolean;
@@ -2192,12 +2191,33 @@ function threadRowMenu(input: {
     destructive: [DELETE],
   };
   const trailingWithArchive = [...copy, ...autoSettle, ARCHIVE];
+  // The snooze submenu lists the same choices as the swipe's.
   const layout = (parts: Parameters<typeof layoutThreadListRowMenuActions<RowMenuAction>>[0]) =>
-    layoutThreadListRowMenuActions<RowMenuAction>(parts, m).map(toMenuEntry);
+    layoutThreadListRowMenuActions<RowMenuAction>(parts, m)
+      .map(toMenuEntry)
+      .map((entry) =>
+        entry.id === "snooze" ? { ...entry, children: input.snoozeEntries } : entry,
+      );
+  const snooze: RowMenuAction[] =
+    input.snoozeEntries.length > 0
+      ? [
+          {
+            id: "snooze",
+            title: input.snoozed
+              ? m(msg("Reschedule"))
+              : m(msg({ context: "verb, thread action" })`Snooze`),
+            image: "clock",
+          },
+        ]
+      : [];
   if (input.snoozed) {
     return layout({
       ...shared,
-      direct: [{ id: "unsnooze", title: m(msg("Wake thread")), image: "clock" }, ...quickTail],
+      direct: [
+        { id: "unsnooze", title: m(msg("Wake thread")), image: "bell.badge" },
+        ...snooze,
+        ...quickTail,
+      ],
       organize: organizeBase,
       trailing: trailingWithArchive,
     });
@@ -2229,16 +2249,7 @@ function threadRowMenu(input: {
       trailing: trailingWithArchive,
     });
   }
-  const snooze = input.snoozeSecondary
-    ? [
-        {
-          id: "snooze",
-          title: m(msg({ context: "verb, thread action" })`Snooze`),
-          image: "clock",
-        } satisfies RowMenuAction,
-      ]
-    : [];
-  const entries = layout({
+  return layout({
     ...shared,
     direct: [
       {
@@ -2253,8 +2264,4 @@ function threadRowMenu(input: {
     organize: [...organizeBase, ...reorder],
     trailing: trailingWithArchive,
   });
-  // The snooze submenu lists the same choices as the swipe's.
-  return entries.map((entry) =>
-    entry.id === "snooze" ? { ...entry, children: input.snoozeEntries } : entry,
-  );
 }

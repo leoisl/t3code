@@ -143,7 +143,7 @@ export function threadTitleActions(thread: EnvironmentThreadShell, now: string) 
       : thread.settledOverride === "settled"
         ? "unsettleThread"
         : "settleThread",
-    snooze: !snoozed && canSnooze(thread, { now }),
+    snooze: canSnooze(thread, { now }),
   } as const;
 }
 
@@ -209,9 +209,12 @@ export function resolveThreadListSwipeActions(input: {
 }): {
   readonly primary: Exclude<ThreadListSwipeAction, "snooze">;
   readonly secondary: "snooze" | null;
+  /** A snoozed row's menu offers new times too, while its swipe only wakes it. */
+  readonly menuSnooze: boolean;
 } {
+  const menuSnooze = input.snoozeSupported && input.snoozable;
   if (input.snoozed === true) {
-    return { primary: "unsnooze", secondary: null };
+    return { primary: "unsnooze", secondary: null, menuSnooze };
   }
   const primary = input.settlementSupported
     ? input.variant === "slim"
@@ -220,7 +223,8 @@ export function resolveThreadListSwipeActions(input: {
     : "archive";
   return {
     primary,
-    secondary: input.snoozeSupported && input.snoozable ? "snooze" : null,
+    secondary: menuSnooze ? "snooze" : null,
+    menuSnooze,
   };
 }
 
@@ -267,7 +271,7 @@ export function changeThreadSwipe(
 }
 
 export function resolveThreadSwipeButtons(
-  defaults: ReturnType<typeof resolveThreadListSwipeActions>,
+  defaults: Pick<ReturnType<typeof resolveThreadListSwipeActions>, "primary" | "secondary">,
   preferences: ThreadSwipePreferences = DEFAULT_THREAD_SWIPES,
   thread: Pick<EnvironmentThreadShell, "pinnedAt" | "latestRun" | "runtime" | "source">,
   canOperate: boolean,

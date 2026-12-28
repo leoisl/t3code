@@ -31,10 +31,15 @@ const [pinned, active, working, settledOpen, settledOther] = previewThreads({
   random: null,
 }).map((sample) => ({ ...sample.thread, pinnedAt: null, settledOverride: null }));
 
-it("offers the matching pin action in the title menu only for eligible threads", () => {
+it("offers the matching pin, wake and snooze actions in the title menu only for eligible threads", () => {
   const thread = active!;
   expect(threadTitleActions(thread, NOW)?.pin).toBe("pinThread");
   expect(threadTitleActions({ ...thread, pinnedAt: NOW }, NOW)?.pin).toBe("unpinThread");
+  const snoozed = { ...thread, snoozedAt: NOW, snoozedUntil: "2026-06-02T09:00:00.000Z" };
+  expect(threadTitleActions(snoozed, NOW)).toMatchObject({
+    primary: "unsnoozeThread",
+    snooze: true,
+  });
   expect(threadTitleActions({ ...thread, archivedAt: NOW }, NOW)).toBeNull();
 });
 
