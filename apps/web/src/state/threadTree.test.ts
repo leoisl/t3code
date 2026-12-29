@@ -167,7 +167,8 @@ describe("startThreadTree", () => {
     await vi.advanceTimersByTimeAsync(60_000);
     expect(window.sent).toEqual([]);
     window.show(parent({}), row("old", {}), row("new", { createdAt: time("10:16:00") }));
-    await vi.advanceTimersByTimeAsync(5_000);
+    // Well before the sidebar stops counting it as working, two seconds after its turn.
+    await vi.advanceTimersByTimeAsync(1_500);
     expect(window.sent[0]).toBe("sleep");
   });
 
@@ -346,7 +347,7 @@ describe("startThreadTree", () => {
     using window = openWindow([parent({})], [away]);
     await vi.advanceTimersByTimeAsync(1_000);
     window.show(parent({}), row("child", { createdAt: time("10:16:00") }));
-    await vi.advanceTimersByTimeAsync(3_000);
+    await vi.advanceTimersByTimeAsync(2_000);
     const move = { handoffId: "move", environmentId: away, label: "Away" };
     const moved = row("child", {
       createdAt: time("10:16:00"),
@@ -374,7 +375,7 @@ describe("startThreadTree", () => {
       parent({ ...asleep, group }),
       row("before", { ...asleep, createdBy: "user", snoozedAt: time("10:20:30"), group }),
     );
-    await vi.advanceTimersByTimeAsync(3_000);
+    await vi.advanceTimersByTimeAsync(2_000);
     expect(window.sent).toHaveLength(1);
     expect(window.sent[0]).toMatch(/^wake/);
   });

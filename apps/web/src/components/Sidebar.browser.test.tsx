@@ -57,7 +57,11 @@ import { useThreadUndoNotice } from "../hooks/showThreadUndoNotice";
 import { saveSettleWait } from "../state/settleWaits";
 import { noteParents } from "../state/threadTree";
 import { appAtomRegistry } from "../rpc/atomRegistry";
-import { readEnvironmentScope, useEnvironmentScope } from "../state/session";
+import {
+  readEnvironmentScope,
+  useEnvironmentScope,
+  useEnvironmentsWithScope,
+} from "../state/session";
 import { useConnectedEnvironmentIds, useEnvironmentIdentities } from "../state/environments";
 import { useOrchestrationCommand } from "../state/use-orchestration-command";
 import { useThreadRunningTerminalIds } from "../state/terminalSessions";
@@ -1315,6 +1319,564 @@ describe("a thread group in which one waits for its own children", () => {
     await page.getByRole("menuitem", { name: "Snooze group" }).click();
     await page.getByRole("menuitem", { name: /^In 1 hour/ }).click();
     expect(group.acted()).toEqual(["manager", "worker"]);
+  });
+});
+
+describe("threads that work in a group, or below the thread that started them", () => {
+  const { environmentId, id: projectId } = project("release");
+  const works = {
+    runtime: {
+      status: "running" as const,
+      activeRunId: RunId.make("run"),
+      providerInstanceId: ProviderInstanceId.make("codex"),
+      providerName: null,
+      lastError: null,
+      updatedAt: "2026-01-01T00:00:00.000Z",
+    },
+  };
+  const sleeps = { snoozedUntil: CHILDREN_SNOOZE_UNTIL, snoozedAt: "2026-01-01T00:00:00.000Z" };
+  const thread = (
+    id: string,
+    group: string | null,
+    changes: Partial<EnvironmentThreadShell> = {},
+  ): EnvironmentThreadShell => ({
+    ...makeThreadFixture({ environmentId, projectId, id: ThreadId.make(id), title: id }),
+    group: group === null ? null : { id: group, name: group },
+    ...changes,
+  });
+  const open = async (
+    stack: DisposableStack,
+    threads: ReadonlyArray<EnvironmentThreadShell>,
+    isFolded = false,
+  ) => {
+    const previousSettings = getClientSettings();
+    __setClientSettingsForTests(DEFAULT_CLIENT_SETTINGS);
+    const previousProfile = useSidebarProfileStore.getState().profile;
+    useSidebarProfileStore.getState().setProfile("all");
+    const isExpanded = "t3code:sidebar:working-expanded";
+    localStorage.setItem(isExpanded, String(!isFolded));
+    localStorage.removeItem("t3code:sidebar:collapsed-groups");
+    const command = vi.fn().mockResolvedValue(AsyncResult.success({ sequence: 1 }));
+    const mocks = [
+      [useProjects, [project("release")]],
+      [useQuietThreadShells, threads],
+      [useServerConfigEnvironmentIds, new Set([environmentId])],
+      [useConnectedEnvironmentIds, [environmentId]],
+      [useEnvironmentScope, true],
+      [useEnvironmentsWithScope, new Set([environmentId])],
+      [readEnvironmentServerConfigLoaded, true],
+      [readEnvironmentScope, true],
+      [useThreadRouteTarget, null],
+      [useOrchestrationCommand, command],
+    ] as const;
+    for (const [mocked, value] of mocks) vi.mocked(mocked as () => unknown).mockReturnValue(value);
+    stack.defer(() => {
+      __setClientSettingsForTests(previousSettings);
+      useSidebarProfileStore.getState().setProfile(previousProfile);
+      localStorage.removeItem(isExpanded);
+      localStorage.removeItem("t3code:sidebar:collapsed-groups");
+      localStorage.removeItem("t3code:thread-parents:v1");
+      for (const [mocked] of mocks) vi.mocked(mocked as () => unknown).mockReset();
+    });
+    const ui = () => (
+      <SidebarProvider>
+        <Sidebar routeReveal={{ observedKey: null, pendingKey: null }} />
+      </SidebarProvider>
+    );
+    const screen = await render(ui());
+    return {
+      screen,
+      [Symbol.asyncDispose]: () => screen[Symbol.asyncDispose](),
+      /** Each row with the heading or the row that it is below. */
+      rows: () =>
+        Array.from(
+          screen.container.querySelectorAll<HTMLElement>("[data-sidebar-row]"),
+          ({ dataset }) => `${dataset.sidebarParent ?? "top"} > ${dataset.sidebarRow}`,
+        ).filter((row) => !row.startsWith("top > shelf:")),
+      update: (changed: ReadonlyArray<EnvironmentThreadShell>) => {
+        vi.mocked(useQuietThreadShells).mockReturnValue(changed);
+        return screen.rerender(ui());
+      },
+      moves: () =>
+        command.mock.calls.flatMap(([{ input }]) =>
+          input.orderKey === undefined ? [] : [[input.threadId, input.orderKey] as const],
+        ),
+    };
+  };
+
+  /** Drags rows, and lets the server have the keys that this sends. */
+  const dragIn = (
+    sidebar: Awaited<ReturnType<typeof open>>,
+    threads: ReadonlyArray<EnvironmentThreadShell>,
+  ) => {
+    let current = threads;
+    let seen = 0;
+    const row = (id: string) =>
+      sidebar.screen.container.querySelector<HTMLElement>(`[data-sidebar-row="${id}"]`)!;
+    const change = (id: string, changes: Partial<EnvironmentThreadShell>) => {
+      current = current.map((each) => (each.id === id ? { ...each, ...changes } : each));
+    };
+    return {
+      change,
+      boxOf: (id: string) => row(id).getBoundingClientRect(),
+      drag: async (id: string, toY: number) => {
+        const { left, top } = row(id).getBoundingClientRect();
+        const start = top + 10;
+        const pointer = (type: string, clientY: number) =>
+          new PointerEvent(type, {
+            bubbles: true,
+            cancelable: true,
+            isPrimary: true,
+            pointerId: 1,
+            buttons: type === "pointerup" ? 0 : 1,
+            clientX: left + 40,
+            clientY,
+          });
+        await act(() => row(id).dispatchEvent(pointer("pointerdown", start)));
+        for (const y of [start + Math.sign(toY - start) * 20, (start + toY) / 2, toY]) {
+          await act(() => document.dispatchEvent(pointer("pointermove", y)));
+        }
+        await act(() => document.dispatchEvent(pointer("pointerup", toY)));
+      },
+      /** Where `drag` has to go so that the row ends up right over another one. */
+      over: (id: string, other: string) => {
+        const [from, to] = [row(id).getBoundingClientRect(), row(other).getBoundingClientRect()];
+        return from.top + 10 + (to.top + to.bottom - from.top - from.bottom) / 2;
+      },
+      /** The keys that the last drop sent, by thread, once there are as many. */
+      sent: async (count: number) => {
+        await vi.waitFor(() => expect(sidebar.moves()).toHaveLength(seen + count));
+        const keys: Record<string, string> = Object.fromEntries(sidebar.moves().slice(seen));
+        seen += count;
+        return keys;
+      },
+      land: async (keys: Readonly<Record<string, string>>) => {
+        for (const [id, activeOrderKey] of Object.entries(keys))
+          change(id, { activeOrderKey, activeOrderAt: "2026-01-10T00:00:00.000Z" });
+        await sidebar.update(current);
+        // The next drag starts from where the rows then are.
+        const { container } = sidebar.screen;
+        await vi.waitFor(() => expect(container.getAnimations({ subtree: true })).toEqual([]));
+      },
+    };
+  };
+
+  it("lists each of them in Working, but a family only as a whole", async () => {
+    using stack = new DisposableStack();
+    startedBy({
+      "local:worker": "local:manager",
+      "local:done": "local:boss",
+      "local:busy": "local:boss",
+      "local:answered": "local:lead",
+    });
+    const personal = {
+      modelSelection: {
+        instanceId: ProviderInstanceId.make("claudeAgent_personal_claude"),
+        model: "model",
+      },
+    };
+    const before = [
+      thread("idle", "release", personal),
+      thread("builds", "release", works),
+      // Named after its first thread, so the family stands for its group and there is no heading.
+      thread("manager", "manager", sleeps),
+      thread("worker", "manager", works),
+      thread("boss", "boss", sleeps),
+      thread("done", "boss"),
+      thread("busy", "boss", works),
+      thread("lead", null, works),
+      thread("answered", null),
+      thread("alone", null, works),
+      thread("kept", "pinned", { ...works, pinnedAt: "2026-01-02T00:00:00.000Z" }),
+      thread("along", "pinned", works),
+    ];
+    await using sidebar = await open(stack, before);
+    await expect.element(sidebar.screen.getByText("builds", { exact: true })).toBeVisible();
+    const pinned = [
+      "top > group:pinned:pinned",
+      "group:pinned:pinned > local:along",
+      "group:pinned:pinned > local:kept",
+    ];
+    expect(sidebar.rows()).toEqual([
+      ...pinned,
+      "top > group:active:release",
+      "group:active:release > local:idle",
+      "top > local:boss",
+      "local:boss > local:done",
+      "local:boss > local:busy",
+      "top > local:lead",
+      "local:lead > local:answered",
+      "shelf:working > group:working:release",
+      "group:working:release > local:builds",
+      "shelf:working > local:alone",
+      "shelf:working > local:manager",
+      "local:manager > local:worker",
+    ]);
+
+    // The worker is done, and the user has settled what "boss" and "lead" still showed as done.
+    const settled = { settledOverride: "settled" as const, settledAt: "2026-01-01T00:00:00.000Z" };
+    const after = before.map((each) =>
+      each.id === "worker"
+        ? thread("worker", "manager")
+        : each.id === "done" || each.id === "answered"
+          ? { ...each, ...settled }
+          : each,
+    );
+    const { id: threadId } = after.find(({ id }) => id === "busy")!;
+    vi.mocked(useThreadRouteTarget).mockReturnValue({
+      kind: "server",
+      threadRef: { environmentId, threadId },
+    });
+    await sidebar.update(after);
+    const active = [
+      "top > group:active:release",
+      "group:active:release > local:idle",
+      "top > local:manager",
+      "local:manager > local:worker",
+    ];
+    const family = [
+      "shelf:working > local:boss",
+      "local:boss > local:busy",
+      "local:boss > local:done",
+    ];
+    // A thread that stops counts as working for two more seconds.
+    await vi.waitFor(
+      () =>
+        expect(sidebar.rows()).toEqual([
+          ...pinned,
+          ...active,
+          "shelf:working > group:working:release",
+          "group:working:release > local:builds",
+          "shelf:working > local:alone",
+          ...family,
+          "shelf:working > local:lead",
+        ]),
+      { timeout: 4000 },
+    );
+
+    // Folded, the section still shows the open thread, with its family.
+    const toggle = sidebar.screen.getByRole("button", { name: /^Working/ });
+    // Clicks count again half a second after the last row moved by itself.
+    await vi.waitFor(
+      async () => {
+        if (toggle.element().getAttribute("aria-expanded") === "true") await toggle.click();
+        expect(sidebar.rows()).toEqual([...pinned, ...active, ...family]);
+      },
+      { timeout: 4000, interval: 300 },
+    );
+
+    // What a profile hides does not hold a group in Active.
+    await act(() => useSidebarProfileStore.getState().setProfile("work"));
+    await vi.waitFor(() =>
+      expect(sidebar.rows()).toEqual([...pinned, ...active.slice(2), ...family]),
+    );
+
+    // Without the section, all of them stay in Active.
+    __setClientSettingsForTests({ ...DEFAULT_CLIENT_SETTINGS, sidebarWorkingShelfEnabled: false });
+    await sidebar.update(after);
+    await vi.waitFor(() => expect(sidebar.rows().join()).toContain("top > local:boss"));
+    expect(sidebar.rows()).toContain("group:active:release > local:builds");
+    expect(sidebar.rows().join()).not.toContain("working");
+  });
+
+  it("keeps a sleeping parent in Active that needs the user, or for which nothing works", async () => {
+    using stack = new DisposableStack();
+    const names = ["asks", "blocked", "seen"] as const;
+    startedBy(Object.fromEntries(names.map((name) => [`local:${name}-child`, `local:${name}`])));
+    const answers = "t3code:plain-questions:v1";
+    const store = (value: Record<string, { readonly runId: string; readonly asks: boolean }>) => {
+      localStorage.setItem(answers, JSON.stringify(value));
+      window.dispatchEvent(Object.assign(new Event("storage"), { key: answers }));
+    };
+    store({ "local:asks": { runId: "asks", asks: true } });
+    stack.defer(() => store({}));
+    const parent = (id: (typeof names)[number], lastVisitedAt: string | null) => {
+      const each = thread(id, null, sleeps);
+      return {
+        ...each,
+        lastVisitedAt,
+        latestRun: {
+          runId: RunId.make(id),
+          status: "completed" as const,
+          requestedAt: "2026-01-01T00:00:00.000Z",
+          startedAt: "2026-01-01T00:00:00.000Z",
+          completedAt: "2026-01-01T00:00:00.000Z",
+          assistantMessageId: null,
+        },
+        source: { ...each.source, latestRunPermissionDenied: id !== "asks" },
+      };
+    };
+    await using sidebar = await open(stack, [
+      parent("asks", "2026-01-02T00:00:00.000Z"),
+      // Its turn ended on actions that the provider blocked. The user has opened the other one since.
+      parent("blocked", null),
+      parent("seen", "2026-01-02T00:00:00.000Z"),
+      ...names.map((name) => thread(`${name}-child`, null, works)),
+      // Its children are settled, so it continues in a moment.
+      thread("childless", null, sleeps),
+    ]);
+    await vi.waitFor(() =>
+      expect(sidebar.rows()).toEqual([
+        "top > local:asks",
+        "local:asks > local:asks-child",
+        "top > local:blocked",
+        "local:blocked > local:blocked-child",
+        "top > local:childless",
+        "shelf:working > local:seen",
+        "local:seen > local:seen-child",
+      ]),
+    );
+    // Like the headings of groups, the section counts what is below a parent, too.
+    await expect
+      .element(sidebar.screen.getByRole("button", { name: /^Working\s*2$/ }))
+      .toBeVisible();
+  });
+
+  describe("a group with its first thread in Working", () => {
+    const created = (day: number) => ({ createdAt: `2026-01-0${day}T00:00:00.000Z` });
+    // Whoever drags a thread to the end of its group gives it a key that is behind all groups.
+    const threads = [
+      // So long after the others that the middle between it and "two" is above "release".
+      thread("one", "above", created(9)),
+      thread("oldest", "release", { ...created(2), ...works }),
+      thread("newest", "release", {
+        ...created(3),
+        activeOrderKey: "0zw",
+        activeOrderAt: "2026-01-05T00:00:00.000Z",
+      }),
+      thread("two", "below", created(1)),
+    ];
+    const above = ["top > group:active:above", "group:active:above > local:one"];
+    const release = ["top > group:active:release", "group:active:release > local:newest"];
+    const below = ["top > group:active:below", "group:active:below > local:two"];
+    const working = [
+      "shelf:working > group:working:release",
+      "group:working:release > local:oldest",
+    ];
+    // It works itself, but one that it started is done, so all of the family is in Active.
+    const family = [thread("lead", null, works), thread("answered", null, created(1))];
+    const familyRows = ["top > local:lead", "local:lead > local:answered"];
+
+    it("stays in its place, also when a family joins the list", async () => {
+      using stack = new DisposableStack();
+      startedBy({ "local:answered": "local:lead" });
+      await using sidebar = await open(stack, threads);
+      const groups = [...above, ...release, ...below];
+      await vi.waitFor(() => expect(sidebar.rows()).toEqual([...groups, ...working]));
+      await sidebar.update([...threads, ...family]);
+      expect(sidebar.rows()).toEqual([...groups, ...familyRows, ...working]);
+      // Each of its headings folds by itself.
+      const isOpen = (section: string) =>
+        sidebar.screen.container
+          .querySelector(`[data-sidebar-row="group:${section}:release"]`)!
+          .getAttribute("aria-expanded");
+      const last = sidebar.screen.getByRole("button", { name: /^release/ }).last();
+      await vi.waitFor(
+        async () => {
+          if (isOpen("working") === "true") await last.click();
+          expect(isOpen("working")).toBe("false");
+        },
+        { timeout: 4000, interval: 300 },
+      );
+      expect(isOpen("active")).toBe("true");
+    });
+
+    it("moves as a whole, and others land where they are dropped beside it", async () => {
+      using stack = new DisposableStack();
+      startedBy({ "local:answered": "local:lead" });
+      await using sidebar = await open(stack, [...threads, ...family], true);
+      await vi.waitFor(() =>
+        expect(sidebar.rows()).toEqual([...above, ...release, ...below, ...familyRows]),
+      );
+      const { boxOf, change, drag, land, sent } = dragIn(sidebar, [...threads, ...family]);
+
+      await drag("group:active:below", boxOf("group:active:release").top);
+      const besideIt = await sent(1);
+      expect(Object.keys(besideIt)).toEqual(["two"]);
+      // The same before and after the server has the key.
+      expect(sidebar.rows()).toEqual([...above, ...below, ...release, ...familyRows]);
+      await land(besideIt);
+      expect(sidebar.rows()).toEqual([...above, ...below, ...release, ...familyRows]);
+
+      await drag("group:active:release", boxOf("group:active:above").top);
+      const whole = await sent(2);
+      expect(whole.oldest! < whole.newest!).toBe(true);
+      await land(whole);
+      expect(sidebar.rows()).toEqual([...release, ...above, ...below, ...familyRows]);
+
+      await drag("group:active:release", boxOf("local:two").bottom);
+      const { newest } = await sent(2);
+      expect(sidebar.rows()).toEqual([...above, ...below, ...release, ...familyRows]);
+      // The user settles its thread in Working before the server has that thread's key.
+      change("oldest", { settledOverride: "settled", settledAt: "2026-01-06T00:00:00.000Z" });
+      await land({ newest: newest! });
+      expect(sidebar.rows()).toEqual([...above, ...below, ...release, ...familyRows]);
+      await drag("group:active:below", boxOf("group:active:above").top);
+      expect(Object.keys(await sent(1))).toEqual(["two"]);
+    });
+
+    it("takes the place over when the first thread of its group leaves that", async () => {
+      using stack = new DisposableStack();
+      const order = { activeOrderAt: "2026-01-05T00:00:00.000Z" };
+      const all = [
+        // The user once moved the group to the top, which only its first thread remembers.
+        thread("first", "release", { ...created(2), ...order, activeOrderKey: "0a" }),
+        thread("second", "release", { ...created(3), ...works }),
+        thread("one", "above", created(4)),
+        thread("loose", null, created(1)),
+      ];
+      await using sidebar = await open(stack, all, true);
+      await vi.waitFor(() =>
+        expect(sidebar.rows()).toEqual([
+          "top > group:active:release",
+          "group:active:release > local:first",
+          ...above,
+          "top > local:loose",
+        ]),
+      );
+      const { boxOf, change, drag, land, sent } = dragIn(sidebar, all);
+      // Dropped where it came from, it changes nothing.
+      await drag("local:first", boxOf("local:first").top + 40);
+      await land({});
+      await drag("local:first", boxOf("local:loose").bottom);
+      const keys = await sent(2);
+      expect(Object.keys(keys).toSorted()).toEqual(["first", "second"]);
+      change("first", { group: null });
+      change("second", { runtime: null });
+      await land(keys);
+      await vi.waitFor(
+        () =>
+          expect(sidebar.rows()).toEqual([
+            "top > group:active:release",
+            "group:active:release > local:second",
+            ...above,
+            "top > local:loose",
+            "top > local:first",
+          ]),
+        { timeout: 4000 },
+      );
+    });
+
+    it("keeps its place when its threads go one row down into the next group", async () => {
+      using stack = new DisposableStack();
+      await using sidebar = await open(stack, threads, true);
+      await vi.waitFor(() => expect(sidebar.rows()).toEqual([...above, ...release, ...below]));
+      const { change, drag, land, over, sent } = dragIn(sidebar, threads);
+      /** The rows keep their order, but the thread now has to be behind all that is in Working. */
+      const dropOnTop = async (id: string) => {
+        await drag(`local:${id}`, over(`local:${id}`, "group:active:below"));
+        const keys = await sent(1);
+        expect(Object.keys(keys)).toEqual([id]);
+        change(id, { group: { id: "below", name: "below" } });
+        await land(keys);
+      };
+      await dropOnTop("newest");
+      const joined = ["top > group:active:below", "group:active:below > local:newest", below[1]!];
+      await vi.waitFor(() => expect(sidebar.rows()).toEqual([...above, ...joined]));
+
+      await dropOnTop("one");
+      change("oldest", { runtime: null });
+      await land({});
+      await vi.waitFor(
+        () =>
+          expect(sidebar.rows()).toEqual([
+            "top > group:active:release",
+            "group:active:release > local:oldest",
+            "top > group:active:below",
+            "group:active:below > local:one",
+            ...joined.slice(1),
+          ]),
+        { timeout: 4000 },
+      );
+    });
+
+    it("has a thread that is dropped on top of it there, also when the first one is back", async () => {
+      using stack = new DisposableStack();
+      await using sidebar = await open(stack, threads, true);
+      await vi.waitFor(() => expect(sidebar.rows()).toEqual([...above, ...release, ...below]));
+      const { change, drag, land, over, sent } = dragIn(sidebar, threads);
+      await drag("local:one", over("local:one", "group:active:release"));
+      const keys = await sent(1);
+      expect(Object.keys(keys)).toEqual(["one"]);
+      change("one", { group: { id: "release", name: "release" } });
+      change("oldest", { runtime: null });
+      await land(keys);
+      await vi.waitFor(
+        () =>
+          expect(sidebar.rows()).toEqual([
+            release[0],
+            "group:active:release > local:one",
+            "group:active:release > local:oldest",
+            release[1],
+            ...below,
+          ]),
+        { timeout: 4000 },
+      );
+    });
+
+    it("stays above the group that its first thread goes to", async () => {
+      using stack = new DisposableStack();
+      const idle = threads.map((each) => ({ ...each, runtime: null }));
+      await using sidebar = await open(stack, idle, true);
+      await vi.waitFor(() =>
+        expect(sidebar.rows()).toEqual([
+          ...above,
+          release[0],
+          "group:active:release > local:oldest",
+          release[1],
+          ...below,
+        ]),
+      );
+      const { change, drag, land, over, sent } = dragIn(sidebar, idle);
+      await drag("local:oldest", over("local:oldest", "group:active:below"));
+      const keys = await sent(2);
+      expect(Object.keys(keys).toSorted()).toEqual(["newest", "oldest"]);
+      change("oldest", { group: { id: "below", name: "below" } });
+      await land(keys);
+      await vi.waitFor(() =>
+        expect(sidebar.rows()).toEqual([
+          ...above,
+          ...release,
+          below[0],
+          "group:active:below > local:oldest",
+          below[1],
+        ]),
+      );
+    });
+
+    it("stays above a group whose first thread is a new one", async () => {
+      using stack = new DisposableStack();
+      const all = [
+        thread("one", "above", created(4)),
+        // All of this group works, so Active doesn't show where it is.
+        thread("builds", "hidden", { ...created(3), ...works }),
+        thread("two", "below", created(2)),
+        thread("loose", null, created(1)),
+      ];
+      await using sidebar = await open(stack, all, true);
+      await vi.waitFor(() =>
+        expect(sidebar.rows()).toEqual([...above, ...below, "top > local:loose"]),
+      );
+      const { boxOf, change, drag, land, sent } = dragIn(sidebar, all);
+      await drag("local:loose", boxOf("group:active:below").bottom - 4);
+      const keys = await sent(1);
+      expect(Object.keys(keys)).toEqual(["loose"]);
+      change("loose", { group: { id: "below", name: "below" } });
+      change("builds", { runtime: null });
+      await land(keys);
+      await vi.waitFor(
+        () =>
+          expect(sidebar.rows()).toEqual([
+            ...above,
+            "top > group:active:hidden",
+            "group:active:hidden > local:builds",
+            "top > group:active:below",
+            "group:active:below > local:loose",
+            "group:active:below > local:two",
+          ]),
+        { timeout: 4000 },
+      );
+    });
   });
 });
 

@@ -282,8 +282,6 @@ export function nestThreadChildren<T extends TreeRow>(input: {
   /** Every listed thread that is neither snoozed nor settled. */
   readonly open: ReadonlyArray<T>;
   readonly settled: ReadonlyArray<T>;
-  /** Whether a row is on screen, or one click away under a heading. */
-  readonly isInReach: (thread: T) => boolean;
   readonly keepsSettled: (parent: T, child: T) => boolean;
   readonly groupsOfOneTree: ReadonlySet<string>;
   /** Folders list each project apart, so only a group brings two projects together. */
@@ -311,20 +309,19 @@ export function nestThreadChildren<T extends TreeRow>(input: {
   };
   for (const child of input.open) place(child, false);
   for (const child of input.settled) place(child, true);
-  const isBelowRow = (child: T): boolean => {
+  /** Whether nobody above it is outermost, so that none of them would have a row. */
+  const isInCircle = (child: T): boolean => {
     const visited = new Set<string>();
-    let at = child;
-    for (let up = parentOf.get(rowKey(at)); up; up = parentOf.get(rowKey(at))) {
-      if (visited.has(rowKey(at))) return false;
+    for (let at: T | undefined = child; at; at = parentOf.get(rowKey(at))) {
+      if (visited.has(rowKey(at))) return true;
       visited.add(rowKey(at));
-      at = up;
     }
-    return input.isInReach(at);
+    return false;
   };
   const children = new Map<string, T[]>();
   for (const child of [...input.open, ...input.settled]) {
     const parent = parentOf.get(rowKey(child));
-    if (parent === undefined || !isBelowRow(child)) continue;
+    if (parent === undefined || isInCircle(child)) continue;
     const siblings = children.get(rowKey(parent));
     if (siblings) siblings.push(child);
     else children.set(rowKey(parent), [child]);

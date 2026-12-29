@@ -302,6 +302,8 @@ function createApp(folder, isDesktop) {
         if (sessionStorage.checkedPart === part) return;
         sessionStorage.checkedPart = part;
         for (const key of keys) localStorage.removeItem(key);
+        // Folded, as it is at first, the section Working would hide the rows of threads that work.
+        localStorage.setItem("t3code:sidebar:working-expanded", "true");
       },
       [String(Date.now()), [STUCK_WAIT, ...SWITCHES]],
     );
@@ -353,6 +355,22 @@ function createApp(folder, isDesktop) {
   /** Loads a page of the app, such as "/settings/general". */
   app.visit = async (page) => {
     await app.page.goto(isDesktop ? `${address}#${page}` : new URL(page, address).href);
+  };
+  /** Switches thread groups on or off. They are off at first, but the user has them on. */
+  app.setGroups = async (isOn) => {
+    const file = path.join(data, "userdata/settings.json");
+    const isSet = () =>
+      (JSON.parse(fs.readFileSync(file, "utf8")).threadGroupsEnabled === true) === isOn;
+    if (isSet()) return;
+    await app.visit("/settings/labs");
+    const setting = app.page.getByRole("switch", { name: "Thread groups" });
+    // Until the window has the settings, it shows all of them as they come with the app.
+    await until("the setting", async () => {
+      return (await setting.getAttribute("aria-checked")) === String(!isOn);
+    });
+    await setting.click();
+    await until("the new setting", isSet);
+    await app.visit("/");
   };
 
   app.profiles = () => app.page.getByRole("group", { name: "Profiles" });

@@ -347,6 +347,7 @@ import {
   useProfileSettledPages,
   useSidebarProfile,
 } from "./sidebar/useSidebarProfile";
+import { dropBesideWorking, fitsDrop, rowsByPlace, useTreesByWork } from "./sidebar/workingTrees";
 import { threadWaitPresets } from "./threadWaitPresets";
 
 declare module "@tanstack/react-router" {
@@ -662,14 +663,17 @@ function useSidebarThreads(input: {
     workingShelfEnabled,
   });
   const tree = useSidebarThreadTree(listed, {
-    workingShelfExpanded,
     sleepers: input.sleepers,
     groupsOfOneTree: input.groupsOfOneTree,
     byProject: folderGroups !== null,
     routeKey: routeRowThreadKey,
   });
+  const placed = useTreesByWork(listed, tree, {
+    isOn: workingShelfEnabled,
+    dropOrder: optimisticDrop?.section === "active" ? optimisticDrop.order : null,
+  });
   // From here on the lists hold the threads with a row of their own. Children show in that row.
-  const partition = tree.rowsOf(listed);
+  const partition = tree.rowsOf(placed);
 
   const { pinnedThreads, activeThreads, workingThreads, snoozedThreads, settledThreads } =
     partition;
@@ -695,7 +699,7 @@ function useSidebarThreads(input: {
     workingShelfExpanded,
     snoozedShelfExpanded,
     settledShelfExpanded,
-    workingRouteThreadKey: routeRowThreadKey,
+    workingRouteThreadKey: tree.routeRootKey,
     parkedRouteThreadKey: shelfRouteThreadKey,
     settledLimit: settledVisibleCount,
     isListedSettled: olderSettledShelf.isListed,
@@ -756,6 +760,11 @@ function useSidebarThreads(input: {
     ...visibleSnoozedThreads,
     ...renderedSettledThreads,
   ];
+  const threadByKey = new Map(
+    orderedThreads
+      .flatMap((thread) => [thread, ...tree.descendantsOf(thread)])
+      .map((thread) => [threadShellKey(thread), thread] as const),
+  );
   const sectionByThreadKey = new Map<string, SidebarSection>();
   for (const [list, section] of [
     [pinnedThreads, "pinned"],
@@ -817,16 +826,20 @@ function useSidebarThreads(input: {
     visibleSnoozedThreads,
     visibleWorkingThreads,
     orderedThreadKeys: orderedThreads.flatMap(tree.withVisibleRows).map(threadShellKey),
-    threadByKey: new Map(
-      orderedThreads
-        .flatMap((thread) => [thread, ...tree.descendantsOf(thread)])
-        .map((thread) => [threadShellKey(thread), thread] as const),
-    ),
+    threadByKey,
+    /** With the rows that a fold hides in Working, which a group that moves takes along. */
+    movableByKey: new Map([
+      ...workingThreads.map((thread) => [threadShellKey(thread), thread] as const),
+      ...threadByKey,
+    ]),
     settledThreadKeys: new Set(listed.settledThreads.map(threadShellKey)),
     snoozedThreadKeys: new Set([...snoozedThreads.map(threadShellKey), ...input.sleepers.keys()]),
     sectionByThreadKey,
     pinnedKeys: pinnedThreads.map(threadShellKey),
     activeKeys: activeThreads.map(threadShellKey),
+    workingCount: tree.withDescendants(workingThreads).length,
+    /** The rows whose order keys place the groups in Active. */
+    orderedRows: [...activeThreads, ...workingThreads],
   };
 }
 
@@ -927,6 +940,7 @@ function partitionSidebarThreads(input: SidebarThreadPartitionInput) {
     visibleThreads: partition.visibleThreads,
     searchableThreads: partition.searchableThreads,
     snoozeNow: preciseNow,
+    isWorking: inboxObservation.isWorking,
     inboxReturnAt: inboxObservation.returnedAt,
   };
 }
@@ -936,9 +950,10 @@ function isOptimisticDropReleased(input: {
   readonly threads: readonly EnvironmentThreadShell[];
   readonly pinnedKeys: readonly string[];
   readonly activeKeys: readonly string[];
+  readonly workingKeys: readonly string[];
   readonly now: string;
 }): boolean {
-  const { optimisticDrop, threads, pinnedKeys, activeKeys, now } = input;
+  const { optimisticDrop, threads, pinnedKeys, activeKeys, workingKeys, now } = input;
   const canonicalByKey = new Map(
     threads.map((thread) => [
       scopedThreadKey(scopeThreadRef(thread.environmentId, thread.id)),
@@ -984,22 +999,21 @@ function isOptimisticDropReleased(input: {
   if (canonicalSection !== optimisticDrop.section) return false;
   if (optimisticDrop.clearsSnooze && thread.snoozedUntil != null) return false;
   const destinationKeys = optimisticDrop.section === "pinned" ? pinnedKeys : activeKeys;
-  const canonicalDestination = destinationKeys.flatMap((key) => {
-    const canonical = canonicalByKey.get(key);
-    return canonical === undefined ? [] : [canonical];
-  });
+  // Of every thread: a group's drop also writes the keys of its threads in Working.
   const keyByThread = new Map(
-    canonicalDestination.map((thread) => [
-      scopedThreadKey(scopeThreadRef(thread.environmentId, thread.id)),
+    [...canonicalByKey].map(([key, thread]) => [
+      key,
       (optimisticDrop.section === "pinned" ? thread.pinOrderKey : thread.activeOrderKey) ?? null,
     ]),
   );
   const heldOrder = optimisticDrop.order;
   const heldKeys = new Set(heldOrder);
+  const writtenKeys = [...optimisticDrop.assignedKeys.keys()];
   const membershipChanged =
     destinationKeys.length !== heldOrder.length ||
-    destinationKeys.some((key) => !heldKeys.has(key));
-  const foreignKeyLanded = destinationKeys.some((threadKey) => {
+    destinationKeys.some((key) => !heldKeys.has(key)) ||
+    writtenKeys.some((key) => !heldKeys.has(key) && !workingKeys.includes(key));
+  const foreignKeyLanded = [...destinationKeys, ...writtenKeys].some((threadKey) => {
     const currentKey = keyByThread.get(threadKey) ?? null;
     if (currentKey === (optimisticDrop.keysAtDrop.get(threadKey) ?? null)) return false;
     return currentKey !== optimisticDrop.assignedKeys.get(threadKey);
@@ -1604,11 +1618,14 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
     visibleWorkingThreads,
     orderedThreadKeys: allOrderedThreadKeys,
     threadByKey,
+    movableByKey,
     settledThreadKeys,
     snoozedThreadKeys,
     sectionByThreadKey,
     pinnedKeys,
     activeKeys,
+    workingCount,
+    orderedRows,
   } = useSidebarThreads({
     projectScopeKey,
     scopedProjectKeys,
@@ -2496,6 +2513,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
       threads: awakeThreads,
       pinnedKeys,
       activeKeys,
+      workingKeys: workingThreads.map(threadShellKey),
       now: snoozeNow,
     })
   ) {
@@ -2840,20 +2858,22 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
   const { pinnedKeysById, activeKeysById, reorderableKeys } = deriveSidebarReorderKeys({
     enabled: dragState !== null,
     threads: listedThreads,
-    activeThreads,
+    activeThreads: orderedRows,
     visibleThreads,
     workingShelfEnabled,
     inboxReturnAt,
     draggableThreadKeys,
-    threadByKey,
+    threadByKey: movableByKey,
     operableEnvironments,
   });
   const draggedKey = dragState?.activeKey;
   const dragActivationY = dragState?.activationY;
   // What dropping the dragged row on `overId` does. Null when the drop changes nothing.
   const planDrop = (activeKey: string, overId: string) => {
-    const target = resolveSidebarDropTarget(sidebarListItems, activeKey, overId);
-    if (target === null) return null;
+    const found = resolveSidebarDropTarget(sidebarListItems, activeKey, overId);
+    if (found === null) return null;
+    const rows = rowsByPlace(orderedRows, activeKeysById);
+    const target = found.section === "active" ? dropBesideWorking(found, activeKey, rows) : found;
     const outline = groupOutlines.get(activeKey);
     if (outline) {
       const pinned = target.section === "pinned";
@@ -2864,8 +2884,10 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
       const members = tree
         .roots(outline.members)
         .filter((member) => !pinned || member.pinnedAt != null);
+      // Those in Working move along. They would bring the group back to its old place.
+      const moved = pinned ? members : rows.filter((row) => row.group?.id === outline.group.id);
       const assignments = planSidebarGroupMove({
-        members: members.map(threadShellKey),
+        members: moved.map(threadShellKey),
         target,
         keysById: pinned ? pinnedKeysById : activeKeysById,
         reorderableKeys,
@@ -2904,7 +2926,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
       pinnedOrder: pinnedKeys,
       pinnedKeysById,
       reorderableKeys,
-      activeOrder: activeKeys,
+      activeOrder: fitsDrop(target, activeKey, rows) ? activeKeys : [],
       activeKeysById,
     });
     // A pin with no key goes to the top of Pinned, and the thread's group would go with it.
@@ -2970,7 +2992,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
     if (
       !checkThreadOperations(
         [activeKey, ...assignments.map(({ id }) => id)].flatMap((key) => {
-          const thread = threadByKey.get(key);
+          const thread = movableByKey.get(key);
           return thread ? [thread] : [];
         }),
         undefined,
@@ -2998,7 +3020,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
       // Stored keys, not sort keys: an unpinned row gaining its implied key is not a foreign write.
       keysAtDrop:
         target.section === "active"
-          ? new Map([...threadByKey].map(([key, thread]) => [key, thread.activeOrderKey ?? null]))
+          ? new Map([...movableByKey].map(([key, thread]) => [key, thread.activeOrderKey ?? null]))
           : pinnedKeysById,
       assignedKeys: new Map(assignments.map(({ id, orderKey }) => [id, orderKey])),
       ...(group ? { group } : {}),
@@ -3079,7 +3101,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
       const keyWrites =
         plan.kind === "pin" ? plan.extraAssignments : plan.kind === "none" ? [] : plan.assignments;
       for (const assignment of keyWrites) {
-        const thread = threadByKey.get(assignment.id);
+        const thread = movableByKey.get(assignment.id);
         if (thread === undefined) continue;
         const ref = scopeThreadRef(thread.environmentId, thread.id);
         if (
@@ -4618,7 +4640,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                               marker="working-header"
                               className="mt-auto"
                               label={gt({ context: "sidebar section" })`Working`}
-                              count={workingThreads.length}
+                              count={workingCount}
                               toggle={{
                                 expanded: workingShelfExpanded,
                                 onToggle: toggleWorkingShelf,

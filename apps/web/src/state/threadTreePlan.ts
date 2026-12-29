@@ -16,7 +16,9 @@ import type { ScopedThreadRef } from "@t3tools/contracts/environment";
 import type { ParentLookups } from "./threadParentLookups";
 import { type ChildHistories, childHistoryOf, type ThreadFamily } from "./threadTree";
 
-const SLEEP_DELAY_MS = 1_500;
+// The sidebar counts a thread as working for two more seconds. A parent that is not asleep by then
+// would show up in Active for a moment, with its children.
+const SLEEP_DELAY_MS = 1_000;
 // Undo is offered for 5 seconds, in any window or app.
 const WAKE_DELAY_MS = 6_000;
 

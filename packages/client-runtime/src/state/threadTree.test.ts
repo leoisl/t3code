@@ -181,7 +181,7 @@ describe("nestThreadChildren", () => {
   const nest = (
     open: TreeParent[],
     links: Record<string, string>,
-    options: { hidden?: string; byProject?: boolean } = {},
+    options: { byProject?: boolean } = {},
   ) =>
     Object.fromEntries(
       [
@@ -191,7 +191,6 @@ describe("nestThreadChildren", () => {
           ),
           open,
           settled: [],
-          isInReach: (thread) => thread.id !== options.hidden,
           keepsSettled: () => false,
           groupsOfOneTree: new Set(),
           byProject: options.byProject ?? false,
@@ -203,7 +202,6 @@ describe("nestThreadChildren", () => {
     const chain = { b: "a", c: "b" };
     expect(nest([a, b, c], chain)).toEqual({ "local:a": ["b"], "local:b": ["c"] });
     expect(nest([b, c], chain)).toEqual({ "local:b": ["c"] });
-    expect(nest([a, b, c], chain, { hidden: "a" })).toEqual({});
     expect(nest([a, b], { a: "b", b: "a" })).toEqual({});
     expect(nest([a, shell("b", { pinnedAt: at(1) })], chain)).toEqual({});
     const grouped = shell("b", { group: { id: "g", name: "G" } });

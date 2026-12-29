@@ -142,7 +142,6 @@ interface SidebarLists extends ThreadLists {
 export function useSidebarThreadTree(
   lists: ThreadLists,
   input: {
-    readonly workingShelfExpanded: boolean;
     readonly sleepers: ReadonlyMap<string, Thread>;
     readonly groupsOfOneTree: ReadonlySet<string>;
     readonly byProject: boolean;
@@ -153,12 +152,10 @@ export function useSidebarThreadTree(
   const history = useAtomValue(childHistoryAtom);
   const [storedFolds, setStoredFolds] = useLocalStorage(FOLDED_KEY, NOTHING_FOLDED, FoldedKeys);
   const folds = new Set(storedFolds);
-  const workingKeys = new Set(lists.workingThreads.map(keyOf));
   const childrenByKey = nestThreadChildren({
     parents,
     open: [...lists.pinnedThreads, ...lists.activeThreads, ...lists.workingThreads],
     settled: lists.settledThreads,
-    isInReach: (thread) => input.workingShelfExpanded || !workingKeys.has(keyOf(thread)),
     keepsSettled: (parent, child) =>
       input.sleepers.has(keyOf(parent)) &&
       isNewsToParent(

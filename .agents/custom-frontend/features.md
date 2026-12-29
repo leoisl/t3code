@@ -106,9 +106,33 @@ By hand:
 - Needs me: the kind `child`, the parents that sleep, **Started by**, and `isAutomaticMessageId`. In
   its browser test, the cases that call `startedBy` or `startedByManager`.
 - `openBeside.ts` no longer lists a thread's parent and children first.
+- `workingTrees.ts`: each thread stands for itself, and nobody sleeps for others.
 
 Stored: `t3code:thread-parents:v1`, `t3code:thread-tree-…:v1` (`since`, `sleeps`, `reported`,
 `removed-machines`), `t3code:sidebar:folded-threads:v1`, and what the other two store.
+
+## Working section for groups and families (`working`)
+
+- Files: `components/sidebar/workingTrees`
+- Names: `workingTrees`, `useTreesByWork`, `dropBesideWorking`, `fitsDrop`, `rowsByPlace`, `orderedRows`, `movableByKey`, `workingCount`, `workingKeys`, `writtenKeys`, `const found = resolveSidebarDropTarget`, `isWorking: inboxObservation`
+- Commits: `COMMIT`
+
+T3 Code keeps the threads of a group in Active on purpose. It let them leave
+[for ninety minutes](https://redirect.github.com/pingdotgg/t3code/pull/51374), took that
+[back](https://redirect.github.com/pingdotgg/t3code/pull/56067), and closed
+[an option for it](https://redirect.github.com/pingdotgg/t3code/pull/59958).
+
+By hand:
+
+- `threadTree.ts`: while the child threads stay, `nestThreadChildren` needs `isInReach` back, which the
+  commit above took out. Without it, a child that is done is hidden with its working parent as long as
+  Working is folded. `Sidebar.tsx` then asks for `routeRowThreadKey` in `workingRouteThreadKey` again.
+- `SidebarThreadGroup.tsx`: `collapseKey` as in upstream's version.
+- `Sidebar.browser.test.tsx`: the cases under "threads that work in a group, or below the thread that
+  started them".
+
+Stored: nothing of its own, but `t3code:sidebar:collapsed-groups` can have entries that start with
+`working:`.
 
 ## Needs me (`needs-me`)
 
@@ -134,6 +158,7 @@ that a thread asks something. Without them it would only be a label.
 By hand:
 
 - `useThreadRowStatus.ts`: `asks` and `asksYouStatus`. `SidebarThreadRow.tsx`: `input.asks`.
+- `workingTrees.ts`: `asksInText`.
 - What `needs-me`, `stuck-children` and `answers` leave to do by hand.
 
 Stored: `t3code:plain-questions:v1`, and what the others store.

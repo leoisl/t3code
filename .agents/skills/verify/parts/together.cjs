@@ -1,26 +1,8 @@
 // What is done to a thread is also done to the ones that its agent started, at any depth. With thread groups on,
 // because the server then also puts a thread to sleep that an agent starts in a sleeping group.
-const fs = require("node:fs");
-const path = require("node:path");
-
-const setGroups = async (app, isOn) => {
-  const file = path.join(app.data, "userdata/settings.json");
-  const isSet = () =>
-    (JSON.parse(fs.readFileSync(file, "utf8")).threadGroupsEnabled === true) === isOn;
-  if (isSet()) return;
-  await app.visit("/settings/labs");
-  const setting = app.page.getByRole("switch", { name: "Thread groups" });
-  // Until the window has the settings, it shows all of them as they come with the app.
-  await app.until("the setting", async () => {
-    return (await setting.getAttribute("aria-checked")) === String(!isOn);
-  });
-  await setting.click();
-  await app.until("the new setting", isSet);
-  await app.visit("/");
-};
 exports.run = async (app) => {
-  await setGroups(app, true);
-  await runWithGroups(app).finally(() => setGroups(app, false));
+  await app.setGroups(true);
+  await runWithGroups(app).finally(() => app.setGroups(false));
 };
 
 async function runWithGroups(app) {
