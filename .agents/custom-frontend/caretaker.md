@@ -10,7 +10,8 @@ keeps the custom frontend working, changes it when the user asks, and manages he
 - [daily.md](daily.md): the daily check, and how a build is tested, published and described.
 - [features.md](features.md): what belongs to each feature, and how to take it out.
 - `.claude/skills/verify/SKILL.md`: how to run the app and its tests.
-- The user pulls the finished build from their private repository `leoisl/t3code-custom-frontend`.
+- The finished build is in the user's private repository `leoisl/t3code-custom-frontend`. Their app shows a
+  clone of it, which you may pull after you published (step 8 of [daily.md](daily.md)).
 
 ## Rules
 

@@ -17,9 +17,9 @@ replace them, the known limits, the build the user has, and **who does this chec
 - Never put a build in a public place: T3 Code's trademark policy forbids it. Publish only with
   `publish.cjs`, which takes only a build that passed.
 - On the user's computer, `~/.t3/userdata` is their real data, and the app that runs is their real app.
-  Stop only what you started. Leave the folder alone that their app shows: it reloads by itself, and they
-  pull when they want to. Don't start a second copy of the desktop app without asking: it opens a window,
-  and only its own `HOME` keeps it away from their settings.
+  Stop only what you started. The folder that their app shows, `~/git/t3code-custom-frontend`, changes only
+  by the pull at the end of step 8. Don't start a second copy of the desktop app without asking: it opens a
+  window, and only its own `HOME` keeps it away from their settings.
 
 ## On the user's Mac
 
@@ -108,9 +108,18 @@ VITEST_MAX_WORKERS=2 nice vp run check:changed TAG --concurrency 1
    gh api -X PATCH repos/leoisl/t3code/pulls/28 -F body=@/tmp/pull-request-28.md --jq .html_url
    ```
 
-9. **Tell the user** in a few plain lines what changed for them and that `git pull` brings it, if a
-   feature was taken out or works differently, a fix matters to them, upstream added something they would
-   want, something is broken, or a step was blocked.
+   On the user's Mac, pull the build into the folder that their app shows. They allowed that for good on
+   2026-12-28, without asking each time. The window then reloads by itself:
+
+   ```bash
+   (cd ~/git/t3code-custom-frontend && git pull --ff-only)
+   ```
+
+   Don't pull a build for which they have to wake threads first (step 4). Wait for their answer then.
+
+9. **Tell the user** in a few plain lines what changed for them, and whether their app has it already or
+   `git pull` brings it, if a feature was taken out or works differently, a fix matters to them, upstream
+   added something they would want, something is broken, or a step was blocked.
 
    Otherwise nothing should alert them. In T3 Code, snooze your own thread as the last step
    (`t3_thread_organize`, `snooze`), until 23 hours and 50 minutes after you began, and finish with one short
