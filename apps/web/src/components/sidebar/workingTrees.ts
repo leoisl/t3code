@@ -14,6 +14,7 @@ import {
   orderItemsByPreferredIds,
   type resolveSidebarDropTarget,
   resolveThreadLastVisitedAt,
+  type SidebarSection,
 } from "../Sidebar.logic";
 import type { SidebarThreadTree } from "./SidebarThreadTree";
 
@@ -29,6 +30,13 @@ interface WorkLists {
 
 type Tree = Pick<SidebarThreadTree, "roots" | "descendantsOf" | "sleepers">;
 
+interface Holds {
+  /** The order of a drop in Active that has not landed yet. */
+  readonly dropOrder: ReadonlyArray<string> | null;
+  /** The row whose title the user edits, and where it was when that began. */
+  readonly renamingRow: { readonly key: string; readonly section: SidebarSection } | null;
+}
+
 /**
  * Lists each thread with all below it in either Active or Working, also in a group, which can then
  * have a heading in both. In Working are those in which something goes on and nothing waits for the
@@ -38,13 +46,17 @@ function placeByWork<Lists extends WorkLists>(
   lists: Lists,
   tree: Tree,
   onlyWaits: (thread: Thread) => boolean,
-  dropOrder: ReadonlyArray<string> | null,
+  { dropOrder, renamingRow }: Holds,
 ): Lists {
   const { activeThreads, workingThreads, isWorking } = lists;
+  // A done thread below another one is in Settled, which does not tell where its tree was.
+  const held =
+    renamingRow?.section === "active" || renamingRow?.section === "working" ? renamingRow : null;
   const isBusy = (root: Thread) => {
-    const open = [root, ...tree.descendantsOf(root)].filter(
-      (thread) => thread.settledOverride !== "settled",
-    );
+    const all = [root, ...tree.descendantsOf(root)];
+    if (held && all.some((thread) => threadKeyOf(thread) === held.key))
+      return held.section === "working";
+    const open = all.filter((thread) => thread.settledOverride !== "settled");
     return open.some(isWorking) && open.every((thread) => isWorking(thread) || onlyWaits(thread));
   };
   // Threads below another one show in its row, whichever list they are in.
@@ -80,11 +92,7 @@ function placeByWork<Lists extends WorkLists>(
 export function useTreesByWork<Lists extends WorkLists>(
   lists: Lists,
   tree: Tree,
-  input: {
-    readonly isOn: boolean;
-    /** The order of a drop in Active that has not landed yet. */
-    readonly dropOrder: ReadonlyArray<string> | null;
-  },
+  input: Holds & { readonly isOn: boolean },
 ): Lists {
   // As text, so that an answer or a visit renders the sidebar again only if it changes something here.
   const sleepersThat = (needTheUser: (key: string, thread: Thread) => boolean) =>
@@ -106,7 +114,7 @@ export function useTreesByWork<Lists extends WorkLists>(
   const needTheUser = new Set(`${asking}\n${blocked}`.split("\n"));
   const onlyWaits = (thread: Thread) =>
     tree.sleepers.has(threadKeyOf(thread)) && !needTheUser.has(threadKeyOf(thread));
-  return placeByWork(lists, tree, onlyWaits, input.dropOrder);
+  return placeByWork(lists, tree, onlyWaits, input);
 }
 
 type OrderKeys = ReadonlyMap<string, string | null>;

@@ -1650,6 +1650,75 @@ describe("threads that work in a group, or below the thread that started them", 
       .toBeVisible();
   });
 
+  // T3 Code itself holds a renamed row in its section. Its group or family must not take it along.
+  it("stays where it is while the user renames one of its rows", async () => {
+    using stack = new DisposableStack();
+    startedBy({
+      "local:child": "local:manager",
+      "local:sibling": "local:manager",
+      "local:done": "local:manager",
+    });
+    const atRest = [
+      thread("other", null),
+      thread("idle", "release"),
+      thread("member", "release"),
+      thread("manager", null, sleeps),
+      thread("child", null),
+      thread("sibling", null),
+      thread("done", null, {
+        settledOverride: "settled",
+        settledAt: "2026-01-01T00:00:00.000Z",
+      }),
+    ];
+    const whileWorking = (...ids: ReadonlyArray<string>) =>
+      atRest.map((each) => (ids.includes(each.id) ? { ...each, ...works } : each));
+    await using sidebar = await open(stack, atRest);
+    const title = sidebar.screen.getByRole("textbox", { name: "Thread title" });
+    const rename = async (id: string) => {
+      const row = () =>
+        sidebar.screen.container.querySelector<HTMLElement>(`[data-sidebar-row="local:${id}"]`);
+      await vi.waitFor(() => expect(row()).not.toBeNull());
+      await act(() => row()!.focus());
+      await userEvent.keyboard("{F2}");
+      await expect.element(title).toHaveFocus();
+      await userEvent.keyboard("New");
+    };
+    const finish = async (sections: ReadonlyArray<string>) => {
+      await userEvent.keyboard("er");
+      await expect.element(title).toHaveValue("Newer");
+      expect(sectionsOf(sidebar.rows())).toEqual(sections);
+      await userEvent.keyboard("{Escape}");
+    };
+    /** Where the group's member and the family are. */
+    const sectionsOf = (rows: ReadonlyArray<string>) =>
+      ["local:member", "local:manager"].map((key) =>
+        rows.find((row) => row.endsWith(`> ${key}`))!.includes("working") ? "working" : "active",
+      );
+    const expectSections = (...sections: ReadonlyArray<string>) =>
+      vi.waitFor(() => expect(sectionsOf(sidebar.rows())).toEqual(sections), { timeout: 4000 });
+
+    await rename("member");
+    await sidebar.update(whileWorking("member"));
+    await finish(["active", "active"]);
+    await expectSections("working", "active");
+
+    await rename("child");
+    await sidebar.update(whileWorking("member", "child", "sibling"));
+    await finish(["working", "active"]);
+    await expectSections("working", "working");
+
+    // One that is done says nothing about where its family was.
+    await rename("done");
+    await finish(["working", "working"]);
+
+    await rename("child");
+    await sidebar.update(atRest);
+    // A thread that stops counts as working for two more seconds. The group shows when they are over.
+    await expectSections("active", "working");
+    await finish(["active", "working"]);
+    await expectSections("active", "active");
+  });
+
   describe("a group with its first thread in Working", () => {
     const created = (day: number) => ({ createdAt: `2026-01-0${day}T00:00:00.000Z` });
     // Whoever drags a thread to the end of its group gives it a key that is behind all groups.
@@ -2116,6 +2185,78 @@ describe("sidebar thread groups", () => {
       input: { threadId: member.id, group: null, expectedGroup: release },
     });
     expect(setGroup).toHaveBeenCalledTimes(2);
+  });
+});
+
+describe("sidebar rename", () => {
+  it("keeps the row while it is renamed, and ends the rename when the row leaves", async () => {
+    using stack = new DisposableStack();
+    const previousSettings = getClientSettings();
+    stack.defer(() => __setClientSettingsForTests(previousSettings));
+    __setClientSettingsForTests(DEFAULT_CLIENT_SETTINGS);
+    const proj = project("t3code");
+    const idle = threadShell(proj.id, 0);
+    const other = threadShell(proj.id, 1);
+    const running: EnvironmentThreadShell = {
+      ...idle,
+      runtime: {
+        status: "running",
+        activeRunId: RunId.make("run-active"),
+        providerInstanceId: idle.providerInstanceId,
+        providerName: null,
+        lastError: null,
+        updatedAt: "2026-01-01T00:05:00.000Z",
+      },
+    };
+    for (const scope of [vi.mocked(readEnvironmentScope), vi.mocked(useEnvironmentScope)]) {
+      scope.mockReturnValue(true);
+      stack.defer(() => scope.mockRestore());
+    }
+    vi.mocked(useProjects).mockReturnValue([proj]);
+    vi.mocked(useServerConfigEnvironmentIds).mockReturnValue(new Set([proj.environmentId]));
+    vi.mocked(useThreadRouteTarget).mockReturnValue(null);
+    vi.mocked(useHandleNewThread).mockReturnValue({
+      activeDraftThread: null,
+      activeThread: null,
+      defaultProjectRef: { environmentId: proj.environmentId, projectId: proj.id },
+      defaultProjectFallbackReady: true,
+      handleNewThread: vi.fn().mockResolvedValue(null),
+      routeDraftId: null,
+      routeThreadRef: null,
+    });
+    const show = (...threads: EnvironmentThreadShell[]) => {
+      vi.mocked(useQuietThreadShells).mockReturnValue(threads);
+      return (
+        <SidebarProvider>
+          <Sidebar routeReveal={{ observedKey: null, pendingKey: null }} />
+        </SidebarProvider>
+      );
+    };
+    await using screen = await render(show(idle, other));
+    const row = (thread: EnvironmentThreadShell) =>
+      screen.container.querySelector<HTMLElement>(`[data-sidebar-row="local:${thread.id}"]`);
+    const title = screen.getByRole("textbox", { name: "Thread title" });
+    const rename = async (thread: EnvironmentThreadShell) => {
+      await vi.waitFor(() => expect(row(thread)).not.toBeNull());
+      await act(() => row(thread)!.focus());
+      await userEvent.keyboard("{F2}");
+      await expect.element(title).toHaveFocus();
+    };
+
+    await rename(idle);
+    await userEvent.keyboard("New");
+    await screen.rerender(show(running, other));
+    await userEvent.keyboard("er");
+    await expect.element(title).toHaveValue("Newer");
+    await userEvent.keyboard("{Escape}");
+    await vi.waitFor(() => expect(row(idle)).toBeNull());
+
+    await rename(other);
+    await screen.rerender(show(running, { ...other, archivedAt: "2026-01-02T00:00:00.000Z" }));
+    await vi.waitFor(() => expect(row(other)).toBeNull());
+    await screen.rerender(show(running, other));
+    await vi.waitFor(() => expect(row(other)).not.toBeNull());
+    expect(title.query()).toBeNull();
   });
 });
 
