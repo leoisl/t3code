@@ -16,8 +16,12 @@ async function runWithGroups(app) {
   const isIn = async (title, section) =>
     new RegExp(`^(group:|shelf:)?${section}\\b`).test(await placeOf(title));
   const goesTo = (title, section, ms = 5000) => becomes(() => isIn(title, section), ms);
+  /** Those of this group. Another part can leave groups that are still open. */
   const headings = (section) =>
-    app.list().locator(`button[data-sidebar-row^="group:${section}:"]`).filter({ hasText: run });
+    app
+      .list()
+      .locator(`button[data-sidebar-row^="group:${section}:"]`)
+      .filter({ hasText: `Chief${run}` });
   const fold = page.getByTestId("sidebar-working-shelf-toggle");
 
   const [chief, side, asker] = await Promise.all([
