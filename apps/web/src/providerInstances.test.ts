@@ -12,7 +12,7 @@ import {
   resolveProviderInstanceInitials,
   resolveSelectableProviderInstance,
 } from "./providerInstances";
-import { resolveProfileModelSelection } from "./lib/newThreadProfile";
+import { resolveNewThreadAccounts, resolveProfileModelSelection } from "./lib/newThreadProfile";
 import { resolveThreadSidebarProfile } from "./sidebarProfile";
 import { makeThreadFixture } from "./test-fixtures";
 
@@ -484,6 +484,170 @@ describe("resolveThreadSidebarProfile", () => {
   });
 });
 
+describe("resolveNewThreadAccounts", () => {
+  const account = (instanceId: string, displayName: string, enabled = true) =>
+    provider({
+      provider: ProviderDriverKind.make(instanceId.split("_")[0]!),
+      instanceId,
+      displayName,
+      enabled,
+      models: [],
+    });
+  const all = [
+    account("codex", "Codex"),
+    account("claudeAgent", "Claude"),
+    account("claudeAgent_me", "Personal Claude"),
+    account("claudeAgent_old", "Personal Claude 2", false),
+  ];
+  const work = all.slice(0, 2);
+  // Signed out, off, and one that works.
+  const broken = [
+    { ...all[0]!, status: "error" as const },
+    { ...all[1]!, enabled: false },
+    all[2]!,
+  ];
+  const ids = (entries: ReadonlyArray<{ readonly instanceId: string }>) =>
+    entries.map(({ instanceId }) => instanceId).join(" ");
+  const [everything, atWork, atHome] = [
+    "codex claudeAgent claudeAgent_me claudeAgent_old",
+    "codex claudeAgent",
+    "claudeAgent_me claudeAgent_old",
+  ];
+
+  it.each<
+    [string, "all" | "work" | "personal", string | null, typeof all, string, string, object?]
+  >([
+    ["every account in All projects", "all", null, all, everything, everything],
+    [
+      "every account there, and runs on one of the stored account's profile while that is off",
+      "all",
+      "claudeAgent_old",
+      all,
+      everything,
+      atHome,
+    ],
+    [
+      "the profile's, and runs on one of the stored account's profile when that is gone",
+      "personal",
+      "codex_gone",
+      all,
+      atHome,
+      atWork,
+    ],
+    [
+      "every account there, and waits when the only one of the profile is gone",
+      "all",
+      "claudeAgent_personal_gone",
+      work,
+      atWork,
+      atWork,
+      { awaitedProfile: "personal" },
+    ],
+    ["those of the profile", "work", null, all, atWork, atWork],
+    [
+      "the profile's, and runs on the other one's that it stores",
+      "personal",
+      "codex",
+      all,
+      atHome,
+      atWork,
+    ],
+    [
+      "the profile's, and runs on another one of the stored account's profile while that is off",
+      "work",
+      "claudeAgent_old",
+      all,
+      atWork,
+      atHome,
+    ],
+    [
+      "the profile's, and runs on the first of the other profile that came on",
+      "work",
+      "personal_undecided",
+      all,
+      atWork,
+      atHome,
+    ],
+    [
+      "the profile's, and waits for the other profile while that has none",
+      "work",
+      "personal_undecided",
+      work,
+      atWork,
+      atWork,
+      { awaitedProfile: "personal" },
+    ],
+    [
+      "every account there, and waits while the stored account's profile has none that works",
+      "all",
+      "claudeAgent",
+      broken,
+      "codex claudeAgent claudeAgent_me",
+      "codex claudeAgent claudeAgent_me",
+      { awaitedProfile: "work" },
+    ],
+    [
+      "the profile's, and waits then, too",
+      "personal",
+      "claudeAgent",
+      broken,
+      "claudeAgent_me",
+      "claudeAgent_me",
+      { awaitedProfile: "work" },
+    ],
+    [
+      "the profile's, and stays on a stored one that is on but signed out",
+      "personal",
+      "codex",
+      broken,
+      "claudeAgent_me",
+      atWork,
+    ],
+    [
+      "none when the profile has no account",
+      "personal",
+      null,
+      work,
+      "",
+      "",
+      { missingProfile: "personal" },
+    ],
+    [
+      "none also when it stores one of the other profile",
+      "personal",
+      "codex",
+      work,
+      "",
+      "",
+      { missingProfile: "personal" },
+    ],
+    [
+      "none that can run when the only one is off",
+      "personal",
+      null,
+      [...work, all[3]!],
+      "claudeAgent_old",
+      "",
+      { missingProfile: "personal" },
+    ],
+    ["nothing yet while the accounts load", "personal", null, [], "", ""],
+    ["nothing then in All projects, and waits for no profile", "all", "codex", [], "", ""],
+  ])("offers %s", (_, profile, stored, accounts, offered, runnable, waits) => {
+    const found = resolveNewThreadAccounts({
+      profile,
+      stored: stored === null ? null : ProviderInstanceId.make(stored),
+      entries: deriveProviderInstanceEntries(accounts),
+    });
+    expect({ ...found, offered: ids(found.offered), runnable: ids(found.runnable) }).toEqual({
+      offered,
+      runnable,
+      missingProfile: null,
+      awaitedProfile: null,
+      ...waits,
+    });
+  });
+});
+
 describe("resolveProfileModelSelection", () => {
   const account = (instanceId: string, displayName: string, enabled = true) =>
     provider({
@@ -507,12 +671,12 @@ describe("resolveProfileModelSelection", () => {
     });
   const resolve = (
     profile: "work" | "personal",
-    startsOn: ReadonlyArray<string>,
+    startsOn: string,
     overrides: Partial<Parameters<typeof resolveProfileModelSelection>[0]> = {},
   ) =>
     resolveProfileModelSelection({
       profile,
-      startsOn: startsOn.map((instanceId) => ProviderInstanceId.make(instanceId)),
+      startsOn: ProviderInstanceId.make(startsOn),
       entries,
       threads: [
         thread("codex", 1),
@@ -525,25 +689,31 @@ describe("resolveProfileModelSelection", () => {
     });
 
   it("keeps an account of the profile, and else takes the one the user last wrote with there", () => {
-    expect(resolve("work", ["codex"])).toBeNull();
-    expect(resolve("work", ["claudeAgent_me"])).toEqual({
+    expect(resolve("work", "codex")).toBeNull();
+    expect(resolve("work", "claudeAgent_me")).toEqual({
       instanceId: "claudeAgent",
       model: "last",
     });
-    // A default in the profile may send its usage fallback out of it.
-    expect(resolve("work", ["claudeAgent_me", "codex"])).toBeNull();
   });
 
   it("takes an account that is on when the user has not written with any", () => {
-    expect(resolve("personal", ["codex"], { threads: [] })).toEqual({
+    expect(resolve("personal", "codex", { threads: [] })).toEqual({
       instanceId: "claudeAgent_me",
       model: "claudeAgent_me-default",
     });
   });
 
+  it("stays undecided rather than leave a profile that has no account on", () => {
+    const off = entries.filter(({ instanceId }) => instanceId !== "claudeAgent_me");
+    const undecided = resolve("personal", "codex", { entries: off });
+    expect(undecided?.instanceId).toBe("personal_undecided");
+    for (const kept of [undecided!.instanceId, "antigravity"])
+      expect(resolve("personal", kept, { entries: off })).toBeNull();
+  });
+
   it("goes by the threads alone until the accounts load", () => {
     expect(
-      resolve("personal", ["codex"], {
+      resolve("personal", "codex", {
         entries: null,
         threads: [thread("claudeAgent_personal", 1)],
       }),

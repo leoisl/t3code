@@ -5419,6 +5419,8 @@
   "893bb44a7b9c9094": "Odśwież",
   "9c1ae7fa9c9b2d0d": "Wcześniejsze kroki nie są widoczne.",
   "19074843c7d134dc": "Brak transkrypcji.",
+  "50d212896d821272": ["Włącz w Ustawieniach konto dla \"", ["profile"], "\", aby wysłać wiadomość"],
+  "8a88f33cc001b348": ["Brak konta w \"", ["profile"], "\""],
   "fa0f26ad5ff3153c": "Otwórz",
   "e305f798ec528d2f": ["Brak trasy SSH do ", ["environment"]],
   "9ca43e8bca70373f": "Brak trasy SSH do tego komputera",

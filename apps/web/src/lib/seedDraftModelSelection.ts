@@ -22,7 +22,7 @@ export function seedDraftModelSelection(
   if (
     hasExplicitComposerModelSelection(composer) &&
     // On another machine the picked account's id can name an account of the other profile.
-    readProfileModelSelection(profile, projectRef, [composer?.activeProvider]) === null
+    readProfileModelSelection(profile, projectRef, composer?.activeProvider) === null
   ) {
     return;
   }
@@ -50,7 +50,6 @@ export function seedDraftModelSelection(
     profile,
     projectRef,
     resolution.fallback ? resolution.selection : defaultSelection,
-    resolution.fallback?.provider.instanceId,
   );
   if (selection) store.setModelSelection(draftId, selection, { replaceOptions: true });
 }

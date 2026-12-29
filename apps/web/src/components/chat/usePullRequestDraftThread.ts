@@ -19,7 +19,6 @@ import {
   useComposerDraftStore,
   DraftId,
 } from "../../composerDraftStore";
-import { moveUntouchedDraftToProfile } from "../../lib/draftFollowsProfile";
 import { openPullRequestThreadDialog } from "./ChatOverlayHosts";
 interface PullRequestDraftThreadInput {
   readonly routeKind: "server" | "draft";
@@ -93,7 +92,6 @@ export function usePullRequestDraftThread(input: PullRequestDraftThreadInput) {
           ...input,
         },
       );
-      moveUntouchedDraftToProfile(storedDraftSession.draftId);
       if (routeKind !== "draft" || draftId !== storedDraftSession.draftId) {
         await navigate({
           to: "/draft/$draftId",
@@ -113,7 +111,6 @@ export function usePullRequestDraftThread(input: PullRequestDraftThreadInput) {
         interactionMode: activeDraftSession.interactionMode,
         ...input,
       });
-      moveUntouchedDraftToProfile(draftId);
       return activeDraftSession.threadId;
     }
 
@@ -127,7 +124,6 @@ export function usePullRequestDraftThread(input: PullRequestDraftThreadInput) {
       interactionMode: DEFAULT_INTERACTION_MODE,
       ...input,
     });
-    moveUntouchedDraftToProfile(nextDraftId);
     await navigate({
       to: "/draft/$draftId",
       params: buildDraftThreadRouteParams(nextDraftId),

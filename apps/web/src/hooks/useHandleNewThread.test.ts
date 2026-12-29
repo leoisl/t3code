@@ -236,7 +236,6 @@ vi.mock("../lib/t3ProjectFileDefaults", () => ({
   readT3ProjectFile: () => testState.projectFileRead,
   peekT3ProjectFile: () => undefined,
 }));
-vi.mock("../lib/draftFollowsProfile", () => ({ moveUntouchedDraftToProfile: vi.fn() }));
 vi.mock("../lib/utils", () => ({
   newDraftId: () => "draft-delayed",
   newThreadId: () => "thread-delayed",

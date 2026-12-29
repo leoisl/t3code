@@ -441,7 +441,7 @@ export const ModelPickerContent = memo(function ModelPickerContent(props: {
       activeEntry,
       modelOptionsByInstance.get(props.activeInstanceId) ?? [],
     );
-  const [selectedInstanceId, setSelectedInstanceId] = useState<ProviderInstanceId | "favorites">(
+  const [openedInstanceId, setSelectedInstanceId] = useState<ProviderInstanceId | "favorites">(
     () => {
       if (
         props.lockedProvider !== null ||
@@ -469,6 +469,14 @@ export const ModelPickerContent = memo(function ModelPickerContent(props: {
       return hasPickableFavorite ? "favorites" : props.activeInstanceId;
     },
   );
+  // A new thread offers one profile's accounts. The active one can be of the other profile, and
+  // the profile can change while the picker is open.
+  const isOffered = instanceEntries.some((entry) => entry.instanceId === openedInstanceId);
+  const selectedInstanceId =
+    openedInstanceId === "favorites" || isOffered
+      ? openedInstanceId
+      : ((instanceEntries.find(isProviderInstancePickerReady) ?? instanceEntries[0])?.instanceId ??
+        openedInstanceId);
   const { scanning: workspaceModelsScanning } = useProviderWorkspaceSnapshotRefresh({
     environmentId: props.environmentId,
     gitCwd: props.workspaceCwd ?? null,

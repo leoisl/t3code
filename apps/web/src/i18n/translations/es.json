@@ -4899,6 +4899,8 @@
   "893bb44a7b9c9094": "Actualizar",
   "9c1ae7fa9c9b2d0d": "No se muestran los pasos anteriores.",
   "19074843c7d134dc": "Aún no hay transcripción.",
+  "50d212896d821272": ["Activa una cuenta para \"", ["profile"], "\" en Ajustes para enviar un mensaje"],
+  "8a88f33cc001b348": ["Ninguna cuenta en \"", ["profile"], "\""],
   "fa0f26ad5ff3153c": "Abrir",
   "e305f798ec528d2f": ["No hay ruta SSH a ", ["environment"]],
   "9ca43e8bca70373f": "No hay ruta SSH a esta máquina",

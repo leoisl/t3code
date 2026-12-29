@@ -5,12 +5,14 @@ import { type AppModelOption } from "../../modelSelection";
 import { useGT, useMessages } from "gt-react";
 import { CircleAlertIcon } from "lucide-react";
 import { CompactComposerControlsMenu } from "./CompactComposerControlsMenu";
+import { NoProfileAccount } from "./NoProfileAccount";
 import { ComposerControl } from "./ComposerControl";
 import {
   ComposerFooterModeControls,
   ComposerModelPicker,
   type RuntimeModeOption,
 } from "./ComposerFooterControls";
+import type { ProviderInstanceProfile } from "@t3tools/client-runtime/state/provider-instance-profile";
 import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import type { ModelSelection } from "@t3tools/contracts/modelSelection";
 import type { ProviderDriverKind, ProviderInstanceId } from "@t3tools/contracts/providerInstance";
@@ -78,6 +80,12 @@ export function ComposerControlsBar(props: {
   lockedProvider: ChatComposerProps["lockedProvider"];
   lockedContinuationGroupKey: string | null;
   providerInstanceEntries: ReadonlyArray<ProviderInstanceEntry>;
+  /** Those that a new thread offers in the sidebar's profile. */
+  offeredInstanceEntries: ReadonlyArray<ProviderInstanceEntry>;
+  /** The profile without an account that is on. It has nothing to pick from. */
+  missingProfile: ProviderInstanceProfile | null;
+  /** The profile that has to have an account on before the thread can be sent. */
+  waitsForProfile: ProviderInstanceProfile | null;
   keybindings: ChatComposerProps["keybindings"];
   modelOptionsByInstance: ReadonlyMap<ProviderInstanceId, ReadonlyArray<AppModelOption>>;
   terminalOpen: boolean;
@@ -123,6 +131,9 @@ export function ComposerControlsBar(props: {
     lockedProvider,
     lockedContinuationGroupKey,
     providerInstanceEntries,
+    offeredInstanceEntries,
+    missingProfile,
+    waitsForProfile,
     keybindings,
     modelOptionsByInstance,
     terminalOpen,
@@ -210,6 +221,7 @@ export function ComposerControlsBar(props: {
       lockedProvider={lockedProvider}
       lockedContinuationGroupKey={lockedContinuationGroupKey}
       instanceEntries={providerInstanceEntries}
+      offeredEntries={offeredInstanceEntries}
       keybindings={keybindings}
       modelOptionsByInstance={modelOptionsByInstance}
       size={controlSize}
@@ -248,7 +260,12 @@ export function ComposerControlsBar(props: {
       {...(onAddProvider ? { onAddProvider } : {})}
     />
   );
-  return showProviderUnavailable ? (
+  const noProfileAccount = waitsForProfile ? (
+    <NoProfileAccount environmentId={environmentId} profile={waitsForProfile} />
+  ) : null;
+  return missingProfile ? (
+    noProfileAccount
+  ) : showProviderUnavailable ? (
     <ComposerControl
       type="button"
       disabled={!providerSetupInstanceId}
@@ -265,6 +282,7 @@ export function ComposerControlsBar(props: {
     </ComposerControl>
   ) : (
     <>
+      {noProfileAccount}
       {composerModelPicker}
 
       <>

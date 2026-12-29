@@ -52,7 +52,6 @@ import { environmentServerConfigsAtom } from "../state/server";
 import { resolveThreadRouteTarget } from "../threadRoutes";
 import { legacyProjectCwdPreferenceKey, useUiStateStore } from "../uiStateStore";
 import { getClientSettings, useClientSettings } from "./useSettings";
-import { moveUntouchedDraftToProfile } from "../lib/draftFollowsProfile";
 import { keepModelInProfile } from "../lib/newThreadProfile";
 import { useSidebarProfileStore } from "../sidebarProfile";
 import { getLocalStorageItem, useLocalStorage } from "./useLocalStorage";
@@ -224,7 +223,6 @@ export function createNewThreadHandler(router: AnyRouter) {
         useSidebarProfileStore.getState().profile,
         projectRef,
         resolveModelSelectionOfAnyProfile(destinationDraftId),
-        fallbackResolution.fallback?.provider.instanceId,
       );
     const envModeFor = (projectFile: T3ProjectFile | null): DraftThreadEnvMode =>
       resolveNewThreadEnvMode({
@@ -421,7 +419,6 @@ export function createNewThreadHandler(router: AnyRouter) {
         ...environmentOverride,
         ...pickExplicitWorkspaceOptions(options),
       });
-      moveUntouchedDraftToProfile(currentRouteTarget.draftId);
       seedPrompt(currentRouteTarget.draftId);
       return Promise.resolve({
         draftId: currentRouteTarget.draftId,

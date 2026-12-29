@@ -4,6 +4,7 @@ import {
   useComposerDraftModelState,
 } from "../../composerDraftStore";
 import { draftModelSelectionApplies } from "../../lib/chatThreadActions";
+import { resolveNewThreadAccounts, useOfferedProfile } from "../../lib/newThreadProfile";
 import type { ProjectId } from "@t3tools/contracts/baseSchemas";
 import type { ScopedThreadRef } from "@t3tools/contracts/environment";
 import type { ModelSelection } from "@t3tools/contracts/modelSelection";
@@ -22,8 +23,8 @@ const NO_PROVIDER_MODELS: ServerProvider["models"] = [];
 
 /**
  * The provider instances the composer offers, which one is selected, and the model and options
- * the draft resolves to on it. The draft store is read first so every derivation follows the only
- * hook here; in the composer body they would straddle its later hooks and lose their cache.
+ * the draft resolves to on it. The stores are read first so every derivation follows the only
+ * hooks here; in the composer body they would straddle its later hooks and lose their cache.
  */
 export function useComposerProviderModel(
   input: Omit<Parameters<typeof resolveComposerProviderSelection>[0], "entries"> & {
@@ -35,6 +36,7 @@ export function useComposerProviderModel(
     readonly projectModelSelection: ModelSelection | null | undefined;
     readonly promptInjectionState: ReturnType<typeof getComposerPromptInjectionState>;
     readonly threadStarted: boolean;
+    readonly isNewThread: boolean;
   },
 ) {
   const {
@@ -49,15 +51,22 @@ export function useComposerProviderModel(
     lockedProvider,
     lockedInstanceId,
     threadStarted,
+    isNewThread,
   } = input;
   const draftModelState = useComposerDraftModelState(threadRef);
+  const profile = useOfferedProfile(isNewThread);
   const providerInstanceEntries: ReadonlyArray<ProviderInstanceEntry> = providerInstanceEntriesFor(
     providerStatuses,
     settings,
     activeProjectId,
   );
-  const selection = resolveComposerProviderSelection({
+  const { offered, runnable, missingProfile, awaitedProfile } = resolveNewThreadAccounts({
+    profile,
     entries: providerInstanceEntries,
+    stored: isNewThread ? draftModelState.activeProvider : null,
+  });
+  const selection = resolveComposerProviderSelection({
+    entries: runnable,
     candidateInstanceIds: [
       draftModelSelectionApplies(draftModelState, threadStarted)
         ? draftModelState.activeProvider
@@ -92,6 +101,9 @@ export function useComposerProviderModel(
   });
   return {
     providerInstanceEntries,
+    offeredInstanceEntries: offered,
+    missingProfile,
+    awaitedProfile,
     ...selection,
     selectedInstanceId,
     selectedProvider,

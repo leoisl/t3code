@@ -8,7 +8,7 @@ import { sortThreads } from "@t3tools/client-runtime/state/thread-sort";
 import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import type { ScopedProjectRef } from "@t3tools/contracts/environment";
 import type { ModelSelection } from "@t3tools/contracts/modelSelection";
-import type { ProviderInstanceId } from "@t3tools/contracts/providerInstance";
+import { ProviderInstanceId } from "@t3tools/contracts/providerInstance";
 import type { ServerProvider } from "@t3tools/contracts/server";
 import { resolveProjectSettings } from "@t3tools/shared/projectSettings";
 
@@ -35,31 +35,104 @@ import {
 import { readProject, readVisibleThreadShells } from "../state/entities";
 import { environmentServerConfigsAtom } from "../state/server";
 
+const isUsable = (entry: ProviderInstanceEntry) => entry.enabled && entry.isAvailable;
+const profileOf = (account: Pick<ServerProvider, "instanceId" | "displayName">) =>
+  resolveProviderInstanceProfile(account.instanceId, account.displayName);
+
+/** What a new thread stores while its profile has no account that is on. The ids tell the profile. */
+export const UNDECIDED_MODELS: Readonly<Record<ProviderInstanceProfile, ModelSelection>> = {
+  work: { instanceId: ProviderInstanceId.make("work_undecided"), model: "undecided" },
+  personal: { instanceId: ProviderInstanceId.make("personal_undecided"), model: "undecided" },
+};
+
+/** The account that a new thread stores. The id tells the profile of one that is gone, or undecided. */
+export function resolveStoredAccount(
+  entries: ReadonlyArray<ProviderInstanceEntry>,
+  instanceId: ProviderInstanceId | null | undefined,
+): {
+  readonly profile: ProviderInstanceProfile;
+  readonly canRun: boolean;
+  /** Whether the account is there, on or off. */
+  readonly isKnown: boolean;
+} | null {
+  if (instanceId == null) return null;
+  const entry = entries.find((candidate) => candidate.instanceId === instanceId);
+  return entry
+    ? { profile: profileOf(entry), canRun: isUsable(entry), isKnown: true }
+    : { profile: profileOf({ instanceId }), canRun: false, isKnown: false };
+}
+
+/** The profile that decides what a thread offers. One that has started offers every account. */
+export const useOfferedProfile = (isNewThread: boolean): SidebarProfile =>
+  useSidebarProfileStore((store) => (isNewThread ? store.profile : "all"));
+
+/**
+ * The accounts that a new thread offers, and those that can run it. The one it stores runs it, also
+ * while the sidebar is in the other profile. While that one is off, another of its profile stands in
+ * for it, but never one of the other profile: the thread has to wait then, or the user picks one.
+ */
+export function resolveNewThreadAccounts(input: {
+  readonly profile: SidebarProfile;
+  readonly entries: ReadonlyArray<ProviderInstanceEntry>;
+  readonly stored: ProviderInstanceId | null;
+}): {
+  readonly offered: ReadonlyArray<ProviderInstanceEntry>;
+  readonly runnable: ReadonlyArray<ProviderInstanceEntry>;
+  /** The profile, when it has no account here that is on. */
+  readonly missingProfile: ProviderInstanceProfile | null;
+  /** The profile of the stored account, when the thread waits for it and shows one it could change to. */
+  readonly awaitedProfile: ProviderInstanceProfile | null;
+} {
+  const { entries, profile, stored } = input;
+  const accountsOf = (owner: SidebarProfile) =>
+    owner === "all" ? entries : entries.filter((entry) => profileOf(entry) === owner);
+  const offered = accountsOf(profile);
+  // Without any account at all they may still load, and the message box says the rest.
+  const hasAccounts = entries.some(isUsable);
+  if (profile !== "all" && hasAccounts && !offered.some(isUsable))
+    return { offered, runnable: [], missingProfile: profile, awaitedProfile: null };
+  const account = resolveStoredAccount(entries, stored);
+  const own = accountsOf(account?.profile ?? profile);
+  if (account?.canRun || resolveSelectableProviderInstanceEntry(own, undefined))
+    return { offered, runnable: own, missingProfile: null, awaitedProfile: null };
+  const awaitedProfile =
+    hasAccounts && account && account.profile !== profile ? account.profile : null;
+  return { offered, runnable: offered, missingProfile: null, awaitedProfile };
+}
+
+/** The accounts that a new thread offers in the sidebar's profile, for handlers. */
+export function offeredInSidebarProfile(
+  providers: ReadonlyArray<ServerProvider>,
+): ReadonlyArray<ServerProvider> {
+  const { profile } = useSidebarProfileStore.getState();
+  return profile === "all"
+    ? providers
+    : providers.filter((provider) => profileOf(provider) === profile);
+}
+
 /**
  * The model that keeps a new thread in a profile: the one the user last wrote with there, else one
- * of the profile's first account. Null when an account the thread may start on is in the profile
- * already, or when none of the profile's accounts is on.
+ * of the profile's first account, and an undecided one while none of them is on. Null when the
+ * account it starts on is in the profile already.
  */
 export function resolveProfileModelSelection(input: {
   readonly profile: ProviderInstanceProfile;
-  readonly startsOn: ReadonlyArray<ProviderInstanceId>;
+  readonly startsOn: ProviderInstanceId | null | undefined;
   /** Null until the accounts load. Only their ids tell the profile then. */
   readonly entries: ReadonlyArray<ProviderInstanceEntry> | null;
   readonly threads: ReadonlyArray<EnvironmentThreadShell>;
   /** The model last picked by hand on each account. */
   readonly pickedModels: Readonly<Partial<Record<ProviderInstanceId, ModelSelection>>>;
 }): ModelSelection | null {
+  const { profile, startsOn } = input;
   const accounts = input.entries?.filter(
-    (entry) =>
-      entry.enabled &&
-      entry.isAvailable &&
-      resolveProviderInstanceProfile(entry.instanceId, entry.displayName) === input.profile,
+    (entry) => isUsable(entry) && profileOf(entry) === profile,
   );
   const isInProfile = (instanceId: ProviderInstanceId) =>
     accounts
       ? accounts.some((entry) => entry.instanceId === instanceId)
-      : resolveProviderInstanceProfile(instanceId, undefined) === input.profile;
-  if (input.startsOn.some(isInProfile)) return null;
+      : resolveProviderInstanceProfile(instanceId, undefined) === profile;
+  if (startsOn != null && isInProfile(startsOn)) return null;
 
   const [lastUsed] = sortThreads(
     input.threads.filter(
@@ -74,12 +147,14 @@ export function resolveProfileModelSelection(input: {
 
   const account =
     accounts && (resolveSelectableProviderInstanceEntry(accounts, undefined) ?? accounts[0]);
-  if (!account) return null;
-  const model = getDefaultProviderInstanceModel([account.snapshot], account.instanceId);
-  return (
-    input.pickedModels[account.instanceId] ??
-    (model ? { instanceId: account.instanceId, model } : null)
-  );
+  if (account) {
+    const picked = input.pickedModels[account.instanceId];
+    if (picked) return picked;
+    const model = getDefaultProviderInstanceModel([account.snapshot], account.instanceId);
+    if (model) return { instanceId: account.instanceId, model };
+  }
+  const isOwn = resolveStoredAccount(input.entries ?? [], startsOn)?.profile === profile;
+  return isOwn ? null : UNDECIDED_MODELS[profile];
 }
 
 function readProjectAccounts(projectRef: ScopedProjectRef) {
@@ -96,8 +171,6 @@ function readProjectAccounts(projectRef: ScopedProjectRef) {
       defaultModelSelection ??
       resolveProjectDefaultProviderModelSelection(providers, settings, projectId)
     )?.instanceId,
-    setsOwnModel:
-      project.sources.defaultModelSelection === "project" && defaultModelSelection !== null,
   };
 }
 
@@ -116,19 +189,17 @@ export function isInSidebarProfile(thread: EnvironmentThreadShell): boolean {
   );
 }
 
-/** `resolveProfileModelSelection` for a project. Null in "All projects" and for a project's own default. */
+/** `resolveProfileModelSelection` for a project. Null in "All projects". */
 export function readProfileModelSelection(
   profile: SidebarProfile,
   projectRef: ScopedProjectRef,
-  startsOn: ReadonlyArray<ProviderInstanceId | null | undefined>,
+  startsOn: ProviderInstanceId | null | undefined,
 ): ModelSelection | null {
   if (profile === "all") return null;
-  const accounts = readProjectAccounts(projectRef);
-  if (accounts?.setsOwnModel) return null;
   return resolveProfileModelSelection({
     profile,
-    startsOn: startsOn.filter((instanceId) => instanceId != null),
-    entries: accounts?.entries ?? null,
+    startsOn,
+    entries: readProjectAccounts(projectRef)?.entries ?? null,
     // Only read when the thread has to change its account, which is rare.
     get threads() {
       return readVisibleThreadShells().filter(
@@ -144,15 +215,9 @@ export function keepModelInProfile(
   profile: SidebarProfile,
   projectRef: ScopedProjectRef,
   selection: ModelSelection | null,
-  /** The account `selection` stands in for. A usage fallback may leave the profile on purpose. */
-  exhausted: ProviderInstanceId | undefined,
 ): ModelSelection | null {
-  return (
-    readProfileModelSelection(profile, projectRef, [
-      selection?.instanceId ?? useComposerDraftStore.getState().stickyActiveProvider,
-      exhausted,
-    ]) ?? selection
-  );
+  const startsOn = selection?.instanceId ?? useComposerDraftStore.getState().stickyActiveProvider;
+  return readProfileModelSelection(profile, projectRef, startsOn) ?? selection;
 }
 
 /**

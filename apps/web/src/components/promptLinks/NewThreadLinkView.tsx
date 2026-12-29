@@ -38,6 +38,7 @@ import { useComposerDraftStore } from "~/composerDraftStore";
 import { isElectron } from "~/env";
 import { useNewThreadHandler } from "~/hooks/useHandleNewThread";
 import { useScratchProject } from "~/hooks/useScratchProject";
+import { offeredInSidebarProfile } from "~/lib/newThreadProfile";
 import { readNewThreadProject } from "~/lib/newThreadProject";
 import { newProjectId } from "~/lib/utils";
 import { readThreadShells, useProjects, waitForProject } from "~/state/entities";
@@ -157,10 +158,11 @@ export function NewThreadLinkView({ link }: { readonly link: NewThreadLink }) {
     setState({ status: "opened" });
     const notes: Array<string> = [];
     if (link.kind === "new" && link.provider !== null) {
-      const providers =
+      const providers = offeredInSidebarProfile(
         appAtomRegistry
           .get(environmentPresentations.providersByEnvironmentAtom)
-          .get(project.environmentId) ?? [];
+          .get(project.environmentId) ?? [],
+      );
       const resolved = resolvePromptLinkModelSelection(providers, {
         provider: link.provider,
         model: link.model,

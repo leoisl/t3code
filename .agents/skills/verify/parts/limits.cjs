@@ -22,6 +22,8 @@ exports.run = async (app) => {
     isLowAtWork && isFineAtHome,
     `work ${isLowAtWork}, personal ${isFineAtHome}`,
   );
+  // A profile's new thread offers only its own accounts.
+  await app.profile("All projects");
   await picker.click();
   const accounts = page.getByRole("toolbar", { name: "Providers" });
   const tells = (account, session, week) =>

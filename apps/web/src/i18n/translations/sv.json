@@ -4657,6 +4657,8 @@
   "893bb44a7b9c9094": "Uppdatera",
   "9c1ae7fa9c9b2d0d": "Tidigare steg visas inte.",
   "19074843c7d134dc": "Ingen transkription än.",
+  "50d212896d821272": ["Aktivera ett konto för ”", ["profile"], "” i Inställningar för att skicka ett meddelande"],
+  "8a88f33cc001b348": ["Inget konto i ”", ["profile"], "”"],
   "fa0f26ad5ff3153c": "Öppna",
   "e305f798ec528d2f": ["Ingen SSH-rutt till ", ["environment"]],
   "9ca43e8bca70373f": "Ingen SSH-rutt till den här datorn",

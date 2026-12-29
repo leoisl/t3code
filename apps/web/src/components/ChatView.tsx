@@ -304,6 +304,7 @@ import { useActiveCopyReferenceReader } from "../hooks/useActiveCopyReferenceTar
 import { isPreviewFocused } from "../lib/previewFocus";
 import { getTerminalFocusOwner } from "../lib/terminalFocus";
 import { draftModelSelectionApplies, threadHasStarted } from "../lib/chatThreadActions";
+import { resolveNewThreadAccounts, useOfferedProfile } from "../lib/newThreadProfile";
 import { readNewThreadProjectRef } from "../lib/newThreadProject";
 import {
   deriveLogicalProjectKeyFromSettings,
@@ -887,6 +888,7 @@ export default function ChatView(props: ChatViewProps) {
   const composerActiveProvider = useComposerDraftStore(
     (store) => store.getComposerDraft(composerDraftTarget)?.activeProvider ?? null,
   );
+  const offeredProfile = useOfferedProfile(routeKind === "draft");
   const composerModelSelectionExplicit = useComposerDraftStore(
     (store) => store.getComposerDraft(composerDraftTarget)?.modelSelectionExplicit === true,
   );
@@ -1668,8 +1670,13 @@ export default function ChatView(props: ChatViewProps) {
     activeProject?.id ?? null,
   );
   const activeThreadModelInstanceId = activeThread?.modelSelection.instanceId;
-  const { selectedProviderEntry, requestedDriverKind } = resolveComposerProviderSelection({
+  const { runnable } = resolveNewThreadAccounts({
+    profile: offeredProfile,
     entries: providerInstanceEntries,
+    stored: routeKind === "draft" ? composerActiveProvider : null,
+  });
+  const { selectedProviderEntry, requestedDriverKind } = resolveComposerProviderSelection({
+    entries: runnable,
     candidateInstanceIds: [
       selectedProviderByThreadId,
       activeRuntime?.providerInstanceId,

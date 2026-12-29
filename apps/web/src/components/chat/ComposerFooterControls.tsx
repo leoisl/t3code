@@ -301,9 +301,13 @@ export function ComposerModelPicker({
     options?: { focusComposer?: boolean },
   ) => void;
 }) {
-  const { instanceEntries, modelOptionsByInstance } = pickerProps;
+  const { instanceEntries, modelOptionsByInstance, offeredEntries } = pickerProps;
   const toggleModel = (instanceId: ProviderInstanceId, model: string) => {
-    const current = multipleModelSelections ?? [selectedModelSelection];
+    // A text can have been begun on accounts of the other profile. A pick leaves them behind.
+    const current = (multipleModelSelections ?? [selectedModelSelection]).filter(
+      (selection) =>
+        offeredEntries?.some((entry) => entry.instanceId === selection.instanceId) !== false,
+    );
     const entry = instanceEntries.find((entry) => entry.instanceId === instanceId);
     const matchesModel = (selection: ModelSelection) => {
       if (selection.instanceId !== instanceId) return false;

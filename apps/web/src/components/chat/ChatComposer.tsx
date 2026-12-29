@@ -415,6 +415,8 @@ import {
 } from "./preparingComposerImages";
 import { HELD_COMPOSER_SEND_BANNER_ID } from "./ComposerHeldSendBanner";
 import { ComposerControlsBar } from "./ComposerControlsBar";
+import { noProfileAccountHint } from "./NoProfileAccount";
+import { DraftFollowsProfile } from "../../lib/draftFollowsProfile";
 import { composerCommandKeyHandler } from "./composerCommandKey";
 import { promptSuggestionToAccept, usePromptSuggestion } from "./usePromptSuggestion";
 import { useFreshSessionArmed } from "./freshSessionArms";
@@ -1295,6 +1297,9 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
 
   const {
     providerInstanceEntries,
+    offeredInstanceEntries,
+    missingProfile,
+    awaitedProfile,
     selectedProviderEntry,
     lockedContinuationGroupKey,
     unavailableProviderInstanceId,
@@ -1313,6 +1318,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
     projectModelSelection: activeProjectDefaultModelSelection,
     promptInjectionState: getComposerPromptInjectionState(prompt),
     threadStarted: threadHasStarted(activeThread),
+    isNewThread: routeKind === "draft",
     candidateInstanceIds: [
       activeThreadModelSelection?.instanceId,
       activeThread?.runtime?.providerInstanceId,
@@ -1323,7 +1329,8 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
       activeThreadModelSelection?.instanceId ?? activeThread?.runtime?.providerInstanceId,
   });
   const noProviderAvailable =
-    selectedProviderEntry === undefined && multipleModelSelections === null;
+    missingProfile !== null ||
+    (selectedProviderEntry === undefined && multipleModelSelections === null);
   const providerCatalogPending = noProviderAvailable && !providerCatalogKnown;
   const showProviderUnavailable = noProviderAvailable && !providerCatalogPending;
   const providerSetupInstanceId = noProviderAvailable
@@ -1379,8 +1386,12 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
     selectedModel,
     m,
   );
+  // Several models are picked by hand, whatever their profile.
+  const waitsForProfile =
+    missingProfile ?? (multipleModelSelections === null ? awaitedProfile : null);
   const sendDisabledReason =
     externalSendDisabledReason ??
+    (waitsForProfile ? noProfileAccountHint(waitsForProfile, m) : null) ??
     (multipleModelSelections?.length === 0 ? gt`Select at least one model.` : null) ??
     (activePendingProgress
       ? attachmentBlockReason
@@ -1615,7 +1626,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
     showSkillsInSlashMenu: settings.showSkillsInSlashMenu,
     workspaceSkillsScanning,
     questionAttachmentTarget,
-    modelMentions: { instanceEntries: providerInstanceEntries, modelOptionsByInstance },
+    modelMentions: { instanceEntries: offeredInstanceEntries, modelOptionsByInstance },
   });
 
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- search results from the server decide whether text typed past a space is still a name
@@ -2544,7 +2555,8 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
     (speechInput.preparing ? gt`Preparing voice input` : null);
   const primaryActionEnvironmentUnavailable =
     environmentUnavailable !== null ||
-    (!activePendingProgress && (noProviderAvailable || projectSelectionRequired));
+    (!activePendingProgress &&
+      ((noProviderAvailable && !missingProfile) || projectSelectionRequired));
   const composerSuggestionsVisible =
     composerMenuOpen && !hiddenThread && !speechInput.freezesEditor;
   const composerSuggestionListVisible = composerSuggestionsVisible && composerMenuItems.length > 0;
@@ -3543,6 +3555,9 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
         lockedProvider={lockedProvider}
         lockedContinuationGroupKey={lockedContinuationGroupKey}
         providerInstanceEntries={providerInstanceEntries}
+        offeredInstanceEntries={offeredInstanceEntries}
+        missingProfile={missingProfile}
+        waitsForProfile={waitsForProfile}
         keybindings={keybindings}
         modelOptionsByInstance={modelOptionsByInstance}
         terminalOpen={terminalOpen}
@@ -4907,8 +4922,9 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
               )
             : null,
         providerAvailable:
-          multipleModelSelections !== null ||
-          (!noProviderAvailable && providerSendBlockReason === null),
+          waitsForProfile === null &&
+          (multipleModelSelections !== null ||
+            (!noProviderAvailable && providerSendBlockReason === null)),
         selectedProvider,
         selectedModel,
         selectedProviderModels,
@@ -4997,6 +5013,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
       routeKind,
       noProviderAvailable,
       providerSendBlockReason,
+      waitsForProfile,
       selectedPromptEffort,
       selectedProvider,
       selectedProviderModels,
@@ -5234,6 +5251,8 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
                       contextRecords={composerContextRecords}
                       theme={resolvedTheme}
                     />
+                  ) : missingProfile ? (
+                    noProfileAccountHint(missingProfile, m)
                   ) : showProviderUnavailable ? (
                     gt`Enable a provider in Settings`
                   ) : prompt.length === 0 && offeredPromptSuggestion !== null ? (
@@ -5443,9 +5462,11 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
                               : gt`Type your own answer, or leave this blank to use the selected option`
                           : projectSelectionRequired
                             ? gt`Choose a project above to start a thread`
-                            : showProviderUnavailable
-                              ? gt`Enable a provider in Settings to send a message`
-                              : (offeredPromptSuggestion ?? m(DEFAULT_COMPOSER_PLACEHOLDER))
+                            : missingProfile
+                              ? noProfileAccountHint(missingProfile, m)
+                              : showProviderUnavailable
+                                ? gt`Enable a provider in Settings to send a message`
+                                : (offeredPromptSuggestion ?? m(DEFAULT_COMPOSER_PLACEHOLDER))
                     }
                     placeholderSuffix={
                       offeredPromptSuggestion !== null ? (
@@ -5655,6 +5676,14 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
   );
   return (
     <>
+      {routeKind === "draft" && draftId ? (
+        <DraftFollowsProfile
+          draftId={draftId}
+          entries={providerInstanceEntries}
+          shown={selectedInstanceId}
+          holdsMore={voiceInputActive || keys.length > 0 || allPreparingComposerImages.length > 0}
+        />
+      ) : null}
       {composerForm}
       {addingSecret ? (
         <AddSecretDialog

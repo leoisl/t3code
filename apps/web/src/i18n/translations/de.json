@@ -5069,6 +5069,8 @@
   "893bb44a7b9c9094": "Aktualisieren",
   "9c1ae7fa9c9b2d0d": "Frühere Schritte werden nicht angezeigt.",
   "19074843c7d134dc": "Noch kein Transkript.",
+  "50d212896d821272": ["Schalte in den Einstellungen ein Konto für „", ["profile"], "“ ein, um eine Nachricht zu senden"],
+  "8a88f33cc001b348": ["Kein Konto in „", ["profile"], "“"],
   "fa0f26ad5ff3153c": "Öffnen",
   "e305f798ec528d2f": ["Keine SSH-Route zu ", ["environment"]],
   "9ca43e8bca70373f": "Keine SSH-Route zu diesem Rechner",

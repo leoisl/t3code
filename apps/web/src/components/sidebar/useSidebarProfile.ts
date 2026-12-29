@@ -10,11 +10,9 @@ import {
   sortPinnedThreadsByOrderKey,
 } from "@t3tools/client-runtime/state/thread-sort";
 import { useMatches } from "@tanstack/react-router";
-import { useEffect, useLayoutEffect, useState } from "react";
+import { useEffect, useState } from "react";
 
-import type { DraftId } from "../../composerDraftStore";
 import { useStableCallback } from "../../hooks/useStableCallback";
-import { showDraftInProfile } from "../../lib/draftFollowsProfile";
 import { threadKeyOf } from "../../lib/threadKey";
 import {
   resolveSidebarProfile,
@@ -78,7 +76,6 @@ export function releaseSidebarRouteProfile(reveal: SidebarRouteReveal & ProfileR
 export function useSidebarProfile(input: {
   readonly reveal: SidebarRouteReveal;
   readonly routeKey: string | null;
-  readonly routeDraftId: DraftId | null;
   /** The row of the open thread. Null while search results replace the list. */
   readonly routeRowKey: string | null;
   readonly threads: ReadonlyArray<Thread>;
@@ -86,7 +83,7 @@ export function useSidebarProfile(input: {
   readonly delegatedUnderParent: ReadonlySet<string>;
   readonly showAllProjects: () => void;
 }) {
-  const { providers, reveal, routeDraftId, routeRowKey } = input;
+  const { providers, reveal, routeRowKey } = input;
   const isIndexPage = useMatches({
     select: (matches) => matches.some((match) => match.routeId === "/_chat/"),
   });
@@ -126,10 +123,6 @@ export function useSidebarProfile(input: {
     clearSelection();
     setProfile(profile);
   }, [chosenProfile, clearSelection, profile, setProfile]);
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- an empty new thread goes along with the profile, also when it comes back on screen
-  useLayoutEffect(() => {
-    if (routeDraftId !== null) showDraftInProfile(routeDraftId, chosenProfile);
-  }, [chosenProfile, routeDraftId]);
   return {
     profile,
     profileOf,

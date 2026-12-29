@@ -4930,6 +4930,8 @@
   "893bb44a7b9c9094": "Actualiser",
   "9c1ae7fa9c9b2d0d": "Les étapes précédentes ne sont pas affichées.",
   "19074843c7d134dc": "Pas encore de transcription.",
+  "50d212896d821272": ["Activez un compte pour « ", ["profile"], " » dans les Paramètres pour envoyer un message"],
+  "8a88f33cc001b348": ["Aucun compte dans « ", ["profile"], " »"],
   "fa0f26ad5ff3153c": "Ouvrir",
   "e305f798ec528d2f": ["Aucune route SSH vers ", ["environment"]],
   "9ca43e8bca70373f": "Aucune route SSH vers cette machine",

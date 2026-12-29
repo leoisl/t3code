@@ -1355,7 +1355,6 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
     useSidebarProfile({
       reveal: routeReveal,
       routeKey: routeThreadKey ?? routeRevealKey,
-      routeDraftId: routeTarget?.kind === "draft" ? routeTarget.draftId : null,
       routeRowKey: showThreadList ? routeRowThreadKey : null,
       threads,
       providers: providerEntriesByEnvironment,

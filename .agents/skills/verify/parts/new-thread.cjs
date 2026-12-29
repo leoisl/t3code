@@ -35,14 +35,16 @@ exports.run = async (app) => {
   const isRight = (found, project = "storefront") =>
     found !== "" &&
     found.split(",").every((run) => run.startsWith(`${project} on `) && run.endsWith("_personal"));
-  const pick = async (index, options) => {
+  /** Picks another model of Claude than the one on the button. */
+  const pick = async (options) => {
     const before = await name();
     await picker.click();
     const accounts = page.getByRole("toolbar", { name: "Providers" });
     await accounts.getByRole("button", { name: /^Claude/ }).click();
     await page
       .getByRole("option", { name: /, Claude/ })
-      .nth(index)
+      .filter({ hasNotText: before.replace(/^\S+ /, "") })
+      .first()
       .click(options);
     if (options) await page.keyboard.press("Escape");
     await app.until("the picked model", async () => (await name()) !== before, 4000);
@@ -60,7 +62,7 @@ exports.run = async (app) => {
 
   await app.profile("Work");
   await newThread();
-  await pick(2);
+  await pick();
   await app.profile("Personal");
   await newThread();
   await isPersonal();
@@ -69,7 +71,7 @@ exports.run = async (app) => {
 
   await app.profile("Work");
   await newThread();
-  await pick(1, { modifiers: ["Shift"] });
+  await pick({ modifiers: ["Shift"] });
   await app.profile("Personal");
   await newThread();
   await isPersonal();
@@ -97,4 +99,56 @@ exports.run = async (app) => {
     isRight(moved, "recipes"),
     moved || "nothing was sent",
   );
+
+  /** The accounts that the picker offers, which stays open. */
+  const offered = async () => {
+    await picker.click();
+    const tabs = page.getByRole("toolbar", { name: "Providers" }).getByRole("button");
+    await tabs.first().waitFor();
+    const names = await tabs.evaluateAll((all) => all.map((tab) => tab.getAttribute("aria-label")));
+    return names.filter((label) => !/^(Favorites|Add provider)/.test(label));
+  };
+  const lists = [];
+  for (const profile of ["Work", "Personal", "All projects"]) {
+    await app.profile(profile);
+    await newThread();
+    if (profile === "Personal") await isPersonal();
+    lists.push((await offered()).map((label) => label.replace(/,.*/, "")));
+    await page.keyboard.press("Escape");
+  }
+  const [work, personal, all] = lists;
+  const isPersonalName = (label) => /^Personal/.test(label);
+  report(
+    "a new thread offers the accounts of the profile, and in All projects every one",
+    work.length > 0 &&
+      !work.some(isPersonalName) &&
+      personal.length > 0 &&
+      personal.every(isPersonalName) &&
+      all.length === work.length + personal.length,
+    lists.map((names) => names.join(", ")).join(" | "),
+  );
+
+  const begin = async (words) => {
+    await app.profile("Work");
+    await newThread();
+    await text.click();
+    await page.keyboard.type(words);
+    await app.profile("Personal");
+  };
+  await begin("begun in Work, ");
+  const stayed = await send("sent from Personal", "begun in Work, ");
+  report("a text begun in Work runs there, also from Personal", /_work$/.test(stayed), stayed);
+  await begin("begun again, ");
+  await offered();
+  // With Shift, which adds a model to those that are picked. The one of Work must not stay.
+  await page
+    .getByRole("option", { name: /, Personal/ })
+    .first()
+    .click({ modifiers: ["Shift"] });
+  await page.keyboard.press("Escape");
+  await isPersonal();
+  await send("then picked", "begun again, ");
+  await app.sleep(1000);
+  const changed = runs("begun again, then picked");
+  report("and changes over once a model is picked there", isRight(changed), changed);
 };

@@ -20,12 +20,15 @@ import { draftFanoutSelectionsAtom } from "../components/chat/chatViewSend";
 import {
   addPreparingComposerImages,
   cancelPreparingComposerImages,
+  holdComposerSend,
+  removePreparingComposerImages,
 } from "../components/chat/preparingComposerImages";
 import { composerTargetKey, DraftId, useComposerDraftStore } from "../composerDraftStore";
 import { getClientSettings } from "../hooks/useSettings";
+import { providerInstanceEntriesFor } from "../providerInstances";
 import { appAtomRegistry } from "../rpc/atomRegistry";
 import { useSidebarProfileStore } from "../sidebarProfile";
-import { moveUntouchedDraftToProfile, showDraftInProfile } from "./draftFollowsProfile";
+import { keepDraftInProfile } from "./draftFollowsProfile";
 import { readPendingWorkspaceDefault } from "./draftWorkspaceDefaults";
 import { startFollowingWorkspaceDefaults } from "./followWorkspaceDefaults";
 import { moveDraftToProject } from "./moveDraftToProject";
@@ -98,7 +101,7 @@ function makeAccount(instanceId: string, displayName: string, usedPercent = 0): 
 
 function makeMachine(providers: ServerProvider[], settings: Partial<ServerSettings> = {}) {
   const providerInstances = Object.fromEntries(
-    providers.map(({ instanceId, driver }) => [instanceId, { driver }]),
+    providers.map(({ instanceId, driver, enabled }) => [instanceId, { driver, enabled }]),
   );
   return { providers, settings: { ...DEFAULT_SERVER_SETTINGS, providerInstances, ...settings } };
 }
@@ -267,66 +270,168 @@ describe("moveDraftToProject", () => {
   });
 });
 
-describe("moveUntouchedDraftToProfile", () => {
-  it.each([
-    { account: "a shared default of the profile", usedPercent: 40, expected: "claudeAgent_me" },
-    { account: "the fallback of an exhausted one", usedPercent: 100, expected: "codex" },
-  ])("moves it to $account", ({ usedPercent, expected }) => {
-    const [codex, claude] = ["codex", "claudeAgent_me"].map((instanceId) =>
-      createModelSelection(ProviderInstanceId.make(instanceId), "model"),
-    );
-    machines.set(
-      environmentId,
-      makeMachine(
-        [
-          makeAccount("codex", "Codex"),
-          makeAccount("claudeAgent", "Personal Claude"),
-          makeAccount("claudeAgent_me", "Personal Claude 2", usedPercent),
-        ],
-        { defaultModelSelection: claude!, fallbackModelSelection: codex! },
-      ),
-    );
-    const store = useComposerDraftStore.getState();
-    store.setModelSelection(draftId, codex!);
-    useSidebarProfileStore.setState({ profile: "personal" });
-
-    moveUntouchedDraftToProfile(draftId);
-
-    expect(store.getComposerDraft(draftId)?.activeProvider).toBe(expected);
-  });
-});
-
-describe("showDraftInProfile", () => {
-  const [work, home] = ["codex", "claudeAgent"].map((instanceId) =>
+describe("keepDraftInProfile", () => {
+  const [work, home, home2] = ["codex", "claudeAgent", "claudeAgent_me"].map((instanceId) =>
     createModelSelection(ProviderInstanceId.make(instanceId), "model"),
   );
-  const show = (profile: "work" | "personal") => {
+  const codex = makeAccount("codex", "Codex");
+  const codexOff = { ...makeAccount("codex_off", "Codex 2"), enabled: false };
+  const accounts = (usedPercent = 0) => [
+    codex,
+    makeAccount("claudeAgent", "Personal Claude"),
+    makeAccount("claudeAgent_me", "Personal Claude 2", usedPercent),
+  ];
+  const account = () => useComposerDraftStore.getState().getComposerDraft(draftId)?.activeProvider;
+  /** Shows the thread with what is on the button. Without that it is empty. */
+  const show = (
+    profile: "all" | "work" | "personal",
+    shown?: string,
+    isBegun = shown !== undefined,
+  ) => {
     useSidebarProfileStore.setState({ profile });
-    showDraftInProfile(draftId, profile);
+    const { providers, settings } = machines.get(environmentId)!;
+    keepDraftInProfile({
+      draftId,
+      profile,
+      entries: providerInstanceEntriesFor(providers, settings, current.id),
+      stored: account() ?? null,
+      shown: ProviderInstanceId.make(shown ?? "nothing"),
+      isBegun,
+    });
   };
 
+  it.each<[string, string, Partial<ServerSettings>, number?]>([
+    ["a shared default of the profile", "claudeAgent_me", { defaultModelSelection: home2! }],
+    [
+      "another account of the profile when the default is used up and its fallback is elsewhere",
+      "claudeAgent",
+      { defaultModelSelection: home2!, fallbackModelSelection: work! },
+      100,
+    ],
+    [
+      "an account of the profile, not to the project's own default",
+      "claudeAgent",
+      { projectSettingsOverrides: { [current.id]: { defaultModelSelection: work! } } },
+    ],
+  ])("moves an empty thread to %s", (_, expected, settings, usedPercent) => {
+    machines.set(environmentId, makeMachine(accounts(usedPercent), settings));
+    useComposerDraftStore.getState().setModelSelection(draftId, work!);
+    show("personal");
+    expect(account()).toBe(expected);
+  });
+
   it.each([
-    { what: "goes along without text", picked: work!, text: "", next: "personal", ends: home! },
-    { what: "stays with text", picked: work!, text: "Hi", next: "personal", ends: work! },
-    { what: "stays in the same profile", picked: home!, text: "", next: "work", ends: home! },
-  ] as const)("a model picked by hand in Work $what", ({ picked, text, next, ends }) => {
-    machines.set(
-      environmentId,
-      makeMachine([makeAccount("codex", "Codex"), makeAccount("claudeAgent", "Personal Claude")]),
-    );
+    { what: "goes along while the thread is empty", picked: work!, shown: undefined, ends: home! },
+    { what: "stays with a text", picked: work!, shown: "codex", ends: work! },
+    { what: "stays in its own profile", picked: home!, shown: undefined, ends: home! },
+  ])("a model picked by hand $what", ({ picked, shown, ends }) => {
+    machines.set(environmentId, makeMachine(accounts()));
     const store = useComposerDraftStore.getState();
     const several = draftFanoutSelectionsAtom(
       scopedThreadKey(scopeThreadRef(environmentId, store.getDraftSession(draftId)!.threadId)),
     );
-    show("work");
     store.setModelSelection(draftId, picked, { explicit: true });
     appAtomRegistry.set(several, [picked, picked]);
-    store.setPrompt(draftId, text);
 
-    show(next);
+    show("personal", shown);
 
-    expect(store.getComposerDraft(draftId)?.activeProvider).toBe(ends.instanceId);
+    expect(account()).toBe(ends.instanceId);
     expect(appAtomRegistry.get(several)).toEqual(ends === picked ? [picked, picked] : null);
+  });
+
+  it.each([
+    ["the account that All projects shows", null, "all", "codex", "codex"],
+    ["its own while that is off", "codex_off", "all", "codex", "codex_off"],
+    ["the one that it shows when its own is gone", "codex_gone", "all", "codex", "codex"],
+    [
+      "its own that is gone, not one of the other profile",
+      "claudeAgent_personal",
+      "all",
+      "codex",
+      "claudeAgent_personal",
+    ],
+    ["the profile while that has no account", null, "personal", "nothing", "personal_undecided"],
+    [
+      "the profile, also while the other one is shown",
+      "personal_undecided",
+      "work",
+      "codex",
+      "personal_undecided",
+    ],
+    [
+      "the first account of the profile that comes on",
+      "personal_undecided",
+      "work",
+      "claudeAgent",
+      "claudeAgent",
+    ],
+  ] as const)("a text keeps %s", (_, stored, profile, shown, ends) => {
+    machines.set(environmentId, makeMachine([...accounts(), codexOff]));
+    const store = useComposerDraftStore.getState();
+    store.setPrompt(draftId, "Hi");
+    if (stored)
+      store.setModelSelection(draftId, { ...work!, instanceId: ProviderInstanceId.make(stored) });
+    show(profile, shown);
+    expect(account()).toBe(ends);
+  });
+
+  it("an empty thread keeps an account of its profile that is off for a while", () => {
+    machines.set(environmentId, makeMachine([...accounts(), codexOff]));
+    const store = useComposerDraftStore.getState();
+    store.setModelSelection(draftId, { ...work!, instanceId: codexOff.instanceId });
+    show("work");
+    expect(account()).toBe("codex_off");
+  });
+
+  it.each([
+    ["does not wait for an account that is off", "codex_off", "claudeAgent", "claudeAgent"],
+    ["does not wait for an account that is gone", "claudeAgent_personal", "codex", "codex"],
+    ["stays while another of its profile stands in", "codex_off", "codex", "codex_off"],
+  ])("an empty thread in All projects %s", (_, stored, shown, ends) => {
+    machines.set(environmentId, makeMachine([...accounts(), codexOff]));
+    const instanceId = ProviderInstanceId.make(stored);
+    useComposerDraftStore.getState().setModelSelection(draftId, { ...work!, instanceId });
+    show("all", shown, false);
+    expect(account()).toBe(ends);
+  });
+
+  it("lets go of an account when the profile has none, until one is on", () => {
+    const codex2 = makeAccount("codex_2", "Codex 2");
+    const defaultModelSelection = { ...work!, instanceId: codex2.instanceId };
+    machines.set(environmentId, makeMachine([codex, codex2], { defaultModelSelection }));
+    const store = useComposerDraftStore.getState();
+    store.setStickyModelSelection(work!);
+    store.applyStickyState(draftId);
+    show("personal");
+    expect(account()).toBe("personal_undecided");
+    show("all");
+    expect(account()).toBe("codex_2");
+    show("personal");
+    machines.set(environmentId, makeMachine(accounts()));
+    show("personal");
+    expect(account()).toBe("claudeAgent");
+  });
+
+  it("does not let a text that waits for an account take one of Work in another project", () => {
+    machines.set(environmentId, makeMachine([codex]));
+    const store = useComposerDraftStore.getState();
+    store.setStickyModelSelection(work!);
+    show("personal");
+    store.setPrompt(draftId, "Something private");
+    moveDraftToProject(draftId, added);
+    expect(account()).toBe("personal_undecided");
+  });
+
+  it("does not stop a send that waits for an image", async () => {
+    machines.set(environmentId, makeMachine(accounts()));
+    const image = { id: "image", name: "shot.png", file: new File([], "shot.png"), hidden: false };
+    useComposerDraftStore.getState().setPrompt(draftId, "Look at this");
+    addPreparingComposerImages(draftId, [image]);
+    const held = holdComposerSend(draftId);
+    show("all", "codex");
+    expect(account()).toBe("codex");
+    removePreparingComposerImages(draftId, new Set([image.id]));
+    expect(await held).toEqual({ status: "ready" });
   });
 });
 
