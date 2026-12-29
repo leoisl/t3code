@@ -117,6 +117,7 @@ export function useSleepersAway<Lists extends SidebarLists>(
   const stays = (thread: Thread) => !awayKeys.has(keyOf(thread));
   return {
     ...lists,
+    pinnedThreads: lists.pinnedThreads.filter(stays),
     activeThreads: lists.activeThreads.filter(stays),
     workingThreads: lists.workingThreads.filter(stays),
     snoozedThreads: adjacentGroupMembers(

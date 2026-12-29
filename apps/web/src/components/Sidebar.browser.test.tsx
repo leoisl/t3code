@@ -1185,10 +1185,14 @@ describe("settling a thread and those that its agent started", () => {
 });
 
 describe("a thread group in which one waits for its own children", () => {
-  /** The agent of "manager" started "middle", whose agent started "worker". "other" is not in the group. */
+  /**
+   * The agent of "manager" started "middle", whose agent started "worker". "other" is not in the group,
+   * and "kept" is only there to pin it.
+   */
   const openGroup = async (
     stack: DisposableStack,
     snoozes: { readonly manager: string; readonly worker: string | null },
+    isPinned = false,
   ) => {
     const workspace = project("release");
     const group = { id: "release", name: "Release" };
@@ -1208,6 +1212,7 @@ describe("a thread group in which one waits for its own children", () => {
       thread("middle", CHILDREN_SNOOZE_UNTIL),
       thread("worker", snoozes.worker),
       thread("other", "2100-01-02T00:00:00.000Z", false),
+      ...(isPinned ? [{ ...thread("kept", null), pinnedAt: "2026-01-02T00:00:00.000Z" }] : []),
     ];
     const stored = {
       "t3code:sidebar:snoozed-expanded": true,
@@ -1248,25 +1253,38 @@ describe("a thread group in which one waits for its own children", () => {
     return {
       screen,
       [Symbol.asyncDispose]: () => screen[Symbol.asyncDispose](),
+      rows: () =>
+        Array.from(
+          screen.container.querySelectorAll<HTMLElement>("[data-sidebar-row]"),
+          (row) => row.dataset.sidebarRow,
+        ),
       acted: () => [...new Set(command.mock.calls.map(([{ input }]) => input.threadId))].toSorted(),
     };
   };
+
+  const snoozedRows = [
+    "shelf:snoozed",
+    "group:snoozed:release",
+    "local:manager",
+    "local:worker",
+    "local:middle",
+    "local:other",
+  ];
 
   it("keeps that wait when the group wakes, and lists it with the group", async () => {
     using stack = new DisposableStack();
     const later = "2100-01-01T00:00:00.000Z";
     await using group = await openGroup(stack, { manager: later, worker: later });
-    const rows = [...group.screen.container.querySelectorAll<HTMLElement>("[data-sidebar-row]")];
-    expect(rows.map((row) => row.dataset.sidebarRow)).toEqual([
-      "shelf:snoozed",
-      "group:snoozed:release",
-      "local:manager",
-      "local:worker",
-      "local:middle",
-      "local:other",
-    ]);
+    expect(group.rows()).toEqual(snoozedRows);
     await page.getByRole("menuitem", { name: "Wake group" }).click();
     expect(group.acted()).toEqual(["manager", "worker"]);
+  });
+
+  it("lists it only there, too, when a pin keeps the rest of the group on top", async () => {
+    using stack = new DisposableStack();
+    const later = "2100-01-01T00:00:00.000Z";
+    await using group = await openGroup(stack, { manager: later, worker: later }, true);
+    expect(group.rows()).toEqual(["group:pinned:release", "local:kept", ...snoozedRows]);
   });
 
   it("says on its heading what the manager waits for, because the others wake with it", async () => {
