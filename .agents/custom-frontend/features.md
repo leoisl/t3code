@@ -51,8 +51,9 @@ means that the script was enough.
 
 ## Sidebar profiles (`profiles`)
 
-- Files: `sidebarProfile`, `components/sidebar/SidebarProfiles`, `components/sidebar/useSidebarProfile`, `lib/newThreadProfile`, `lib/draftFollowsProfile`, `state/providerInstanceProfile`
-- Commits: `bdc82288b4`, `9c67bda4b1`, `a0d02d7b9b`, `392339c807`, `60093494a1`, `bf46956508`, `95a3ed7442`, `cc262f192d`, `9a8bb09779`, `e40d1410cf`, `c82b0d3c82`, `0b44461453`, `cc967b603c`, `27a803e012`, `85c6bfb04f`, `408483b5ad`, `329ddcf7d4`, `1af8706353`, `2d5c734e70`, `3c212d3200`, `8ae7e7d920`, `6b626433c6`
+- Files: `sidebarProfile`, `components/sidebar/SidebarProfiles`, `components/sidebar/useSidebarProfile`, `lib/newThreadProfile`, `lib/draftFollowsProfile`, `components/chat/NoProfileAccount`, `state/providerInstanceProfile`
+- Names: `newThreadProfile`, `offeredInstanceEntries`, `offeredEntries`, `missingProfile`, `awaitedProfile`, `waitsForProfile`, `noProfileAccount`, `offeredProfile`, `resolveNewThreadAccounts`, `offeredInSidebarProfile`, `openedInstanceId`, `isOffered`, `isNewThread`, `DraftFollowsProfile`
+- Commits: `bdc82288b4`, `9c67bda4b1`, `a0d02d7b9b`, `392339c807`, `60093494a1`, `bf46956508`, `95a3ed7442`, `cc262f192d`, `9a8bb09779`, `e40d1410cf`, `c82b0d3c82`, `0b44461453`, `cc967b603c`, `27a803e012`, `85c6bfb04f`, `408483b5ad`, `329ddcf7d4`, `1af8706353`, `2d5c734e70`, `3c212d3200`, `8ae7e7d920`, `6b626433c6`, `475b643348`
 
 Take out `profile-keys profiles` together.
 
