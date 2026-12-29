@@ -38,6 +38,10 @@ as `--jq '.body | length'` says.
 `vp` is in `~/.vite-plus`, with a link in `~/.local/bin`. It brings the Node and pnpm of this project, and
 leaves the user's own alone.
 
+Commit only what passes `vp run check FILES`. When the commit hook finds an error, it puts the folder back
+as it was, but the sandbox keeps it from writing to `.agents/skills`. Then uncommitted changes are gone.
+`git stash list` has them, but no new file that wasn't added yet.
+
 Big test runs have frozen this Mac. Like this, the full check of step 6 takes two minutes and leaves a third
 of the memory free. Without the limits, it starts three heavy steps at once:
 

@@ -122,7 +122,7 @@ T3 Code keeps the threads of a group in Active on purpose. It let them leave
 [back](https://redirect.github.com/pingdotgg/t3code/pull/56067), and closed
 [an option for it](https://redirect.github.com/pingdotgg/t3code/pull/59958).
 
-By hand:
+By hand, not tried out yet:
 
 - `threadTree.ts`: while the child threads stay, `nestThreadChildren` needs `isInReach` back, which the
   commit above took out. Without it, a child that is done is hidden with its working parent as long as
