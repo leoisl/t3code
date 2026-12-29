@@ -83,7 +83,7 @@ Stored: `t3code:sidebar-profile-colors:v1`.
 
 - Files: `state/threadTree*`, `state/startThreadTree`, `state/threadParentLookups`, `state/childHandoff`, `state/automaticMessage`, `components/sidebar/SidebarThreadTree`, `components/sidebar/threadTreeRow`, `components/chat/useChildrenSnoozeLabel`, `hooks/threadFollowers`
 - Names: `childrenWait`, `childrenWaitText`, `needsUser`, `countYields`, `isDoneChild`, `parkedKeys`, `leftKey`, `withoutWaiting`, `showUndo`, `onlyAtRest`, `keepsRequests`, `ThreadSettleBlockedError`, `acceptPendingCommand`, `openFamily`, `openGroup`, `startedBy`
-- Commits: `e2678e1517`, `b772d9c133`, `7a389aadab`, `3a813cbbbe`, `798208dc5b`, `7dbd815ca2`, `ba68c58061`, `3cc0b7f973`, `830a05dc50`, `81514f78eb`
+- Commits: `e2678e1517`, `b772d9c133`, `7a389aadab`, `3a813cbbbe`, `798208dc5b`, `7dbd815ca2`, `ba68c58061`, `3cc0b7f973`, `830a05dc50`, `81514f78eb`, `fbf05d1e67`
 
 Take out `stuck-children quiet-children child-threads` together. Muting and the profile rule for alerts
 stay.
@@ -115,7 +115,7 @@ Stored: `t3code:thread-parents:v1`, `t3code:thread-tree-…:v1` (`since`, `sleep
 
 - Files: `components/sidebar/workingTrees`
 - Names: `workingTrees`, `useTreesByWork`, `dropBesideWorking`, `fitsDrop`, `rowsByPlace`, `orderedRows`, `movableByKey`, `workingCount`, `workingKeys`, `writtenKeys`, `const found = resolveSidebarDropTarget`, `isWorking: inboxObservation`
-- Commits: `COMMIT`
+- Commits: `85fdc511cd`
 
 T3 Code keeps the threads of a group in Active on purpose. It let them leave
 [for ninety minutes](https://redirect.github.com/pingdotgg/t3code/pull/51374), took that
