@@ -347,21 +347,28 @@ const isOnItsOwn = (child: Shell, parent: Shell): boolean =>
     !isNamedAfter(child.group, child.title));
 
 /**
- * The keys of the threads above one in its tree, nearest first. The list can lack some of them, which
- * are archived, deleted or were settled long ago.
+ * The keys of all threads above one, nearest first. The list can lack some of them, which are archived,
+ * deleted or were settled long ago.
  */
+export function* keysAbove(key: string, parents: ThreadParents): Generator<string> {
+  const visited = new Set([key]);
+  for (let at = parents[key]; at && !visited.has(at); at = parents[at]) {
+    yield at;
+    visited.add(at);
+  }
+}
+
+/** Those of them whose tree the thread is still in. */
 function* treeAbove(
   thread: Shell,
   parents: ThreadParents,
   byKey: ReadonlyMap<string, Shell>,
 ): Generator<string> {
-  const visited = new Set([rowKey(thread)]);
   let child = thread;
-  for (let key = parents[rowKey(thread)]; key && !visited.has(key); key = parents[key]) {
+  for (const key of keysAbove(rowKey(thread), parents)) {
     const parent = byKey.get(key);
     if (parent && isOnItsOwn(child, parent)) return;
     yield key;
-    visited.add(key);
     child = parent ?? child;
   }
 }
@@ -459,14 +466,8 @@ export function sleepersAwayWithParent(input: {
 }): ReadonlySet<string> {
   const { parents, snoozed } = input;
   /** Whether the user put one above it to sleep. Most sleepers have none, which their keys tell. */
-  const hasSnoozedAbove = (sleeper: string): boolean => {
-    const visited = new Set<string>();
-    for (let at = parents[sleeper]; at && !visited.has(at); at = parents[at]) {
-      if (snoozed.has(at)) return true;
-      visited.add(at);
-    }
-    return false;
-  };
+  const hasSnoozedAbove = (sleeper: string) =>
+    [...keysAbove(sleeper, parents)].some((key) => snoozed.has(key));
   const candidates = [...input.sleepers].filter(hasSnoozedAbove);
   if (candidates.length === 0) return new Set();
   const byKey = new Map(input.threads.map((thread) => [rowKey(thread), thread]));

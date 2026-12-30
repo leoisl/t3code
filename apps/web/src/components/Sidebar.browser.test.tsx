@@ -1353,6 +1353,12 @@ describe("threads that work in a group, or below the thread that started them", 
     },
   };
   const sleeps = { snoozedUntil: CHILDREN_SNOOZE_UNTIL, snoozedAt: "2026-01-01T00:00:00.000Z" };
+  const personal = {
+    modelSelection: {
+      instanceId: ProviderInstanceId.make("claudeAgent_personal_claude"),
+      model: "model",
+    },
+  };
   const thread = (
     id: string,
     group: string | null,
@@ -1373,6 +1379,7 @@ describe("threads that work in a group, or below the thread that started them", 
     useSidebarProfileStore.getState().setProfile("all");
     const isExpanded = "t3code:sidebar:working-expanded";
     localStorage.setItem(isExpanded, String(!isFolded));
+    localStorage.setItem("t3code:sidebar:snoozed-expanded", "true");
     localStorage.removeItem("t3code:sidebar:collapsed-groups");
     const command = vi.fn().mockResolvedValue(AsyncResult.success({ sequence: 1 }));
     const mocks = [
@@ -1392,6 +1399,7 @@ describe("threads that work in a group, or below the thread that started them", 
       __setClientSettingsForTests(previousSettings);
       useSidebarProfileStore.getState().setProfile(previousProfile);
       localStorage.removeItem(isExpanded);
+      localStorage.removeItem("t3code:sidebar:snoozed-expanded");
       localStorage.removeItem("t3code:sidebar:collapsed-groups");
       localStorage.removeItem("t3code:thread-parents:v1");
       for (const [mocked] of mocks) vi.mocked(mocked as () => unknown).mockReset();
@@ -1487,12 +1495,6 @@ describe("threads that work in a group, or below the thread that started them", 
       "local:busy": "local:boss",
       "local:answered": "local:lead",
     });
-    const personal = {
-      modelSelection: {
-        instanceId: ProviderInstanceId.make("claudeAgent_personal_claude"),
-        model: "model",
-      },
-    };
     const before = [
       thread("idle", "release", personal),
       thread("builds", "release", works),
@@ -1597,30 +1599,38 @@ describe("threads that work in a group, or below the thread that started them", 
     expect(sidebar.rows().join()).not.toContain("working");
   });
 
+  const isDone = (id: string) => ({
+    latestRun: {
+      runId: RunId.make(id),
+      status: "completed" as const,
+      requestedAt: "2026-01-01T00:00:00.000Z",
+      startedAt: "2026-01-01T00:00:00.000Z",
+      completedAt: "2026-01-01T00:00:00.000Z",
+      assistantMessageId: null,
+    },
+  });
+  /** Notes that the last turn of this thread ended with a question. */
+  const endsWithQuestion = (stack: DisposableStack, id: string) => {
+    const key = "t3code:plain-questions:v1";
+    const store = (answers: Record<string, { readonly runId: string; readonly asks: boolean }>) => {
+      localStorage.setItem(key, JSON.stringify(answers));
+      window.dispatchEvent(Object.assign(new Event("storage"), { key }));
+    };
+    store({ [`local:${id}`]: { runId: id, asks: true } });
+    stack.defer(() => store({}));
+  };
+
   it("keeps a sleeping parent in Active that needs the user, or for which nothing works", async () => {
     using stack = new DisposableStack();
     const names = ["asks", "blocked", "seen"] as const;
     startedBy(Object.fromEntries(names.map((name) => [`local:${name}-child`, `local:${name}`])));
-    const answers = "t3code:plain-questions:v1";
-    const store = (value: Record<string, { readonly runId: string; readonly asks: boolean }>) => {
-      localStorage.setItem(answers, JSON.stringify(value));
-      window.dispatchEvent(Object.assign(new Event("storage"), { key: answers }));
-    };
-    store({ "local:asks": { runId: "asks", asks: true } });
-    stack.defer(() => store({}));
+    endsWithQuestion(stack, "asks");
     const parent = (id: (typeof names)[number], lastVisitedAt: string | null) => {
       const each = thread(id, null, sleeps);
       return {
         ...each,
+        ...isDone(id),
         lastVisitedAt,
-        latestRun: {
-          runId: RunId.make(id),
-          status: "completed" as const,
-          requestedAt: "2026-01-01T00:00:00.000Z",
-          startedAt: "2026-01-01T00:00:00.000Z",
-          completedAt: "2026-01-01T00:00:00.000Z",
-          assistantMessageId: null,
-        },
         source: { ...each.source, latestRunPermissionDenied: id !== "asks" },
       };
     };
@@ -1717,6 +1727,158 @@ describe("threads that work in a group, or below the thread that started them", 
     await expectSections("active", "working");
     await finish(["active", "working"]);
     await expectSections("active", "active");
+  });
+
+  describe("a parent that sleeps for a thread that the list does not show", () => {
+    const manager = thread("manager", "manager", { ...sleeps, ...personal });
+    const family = [manager, thread("worker", "manager"), thread("other", null, personal)];
+    const apart = ["top > local:other", "shelf:snoozed > local:manager"];
+    const together = ["top > local:manager", "local:manager > local:worker", "top > local:other"];
+    const pick = (profile: "all" | "work" | "personal") =>
+      act(() => useSidebarProfileStore.getState().setProfile(profile));
+    const settled = { settledOverride: "settled" as const, settledAt: "2026-01-02T00:00:00.000Z" };
+    const asleep = {
+      snoozedUntil: "2100-01-01T00:00:00.000Z",
+      snoozedAt: "2026-01-02T00:00:00.000Z",
+    };
+
+    it("is in Snoozed, and above that thread in a profile that shows it", async () => {
+      using stack = new DisposableStack();
+      startedBy({ "local:worker": "local:manager" });
+      await using sidebar = await open(stack, family);
+      await vi.waitFor(() => expect(sidebar.rows()).toEqual(together));
+      await pick("personal");
+      await vi.waitFor(() => expect(sidebar.rows()).toEqual(apart));
+      await pick("work");
+      await vi.waitFor(() => expect(sidebar.rows()).toEqual(["top > local:worker"]));
+      await pick("personal");
+      await vi.waitFor(() => expect(sidebar.rows()).toEqual(apart));
+
+      // Once that thread is settled, the parent continues in a moment.
+      const [, worker, other] = family;
+      await sidebar.update([manager, { ...worker!, ...settled }, other!]);
+      await vi.waitFor(() =>
+        expect(sidebar.rows()).toEqual(["top > local:manager", "top > local:other"]),
+      );
+    });
+
+    it("is in Snoozed when that thread is on a machine that the user hides", async () => {
+      using stack = new DisposableStack();
+      const remote = EnvironmentId.make("remote");
+      startedBy({ "remote:worker": "local:manager" });
+      const ui = useUiStateStore.getState();
+      stack.defer(() => useUiStateStore.setState(ui, true));
+      await using sidebar = await open(stack, [
+        { ...manager, group: null },
+        { ...thread("worker", null), environmentId: remote },
+        thread("other", null, personal),
+      ]);
+      await vi.waitFor(() => expect(sidebar.rows()).toContain("local:manager > remote:worker"));
+      await act(() => useUiStateStore.setState({ sidebarExcludedEnvironmentIds: [remote] }));
+      await vi.waitFor(() => expect(sidebar.rows()).toEqual(apart));
+    });
+
+    it("goes to Snoozed with that thread, also when it waits for another parent", async () => {
+      using stack = new DisposableStack();
+      startedBy({ "local:middle": "local:manager", "local:deep": "local:middle" });
+      const middle = thread("middle", "manager", sleeps);
+      const deep = thread("deep", "manager");
+      await using sidebar = await open(stack, [manager, middle, deep]);
+      await vi.waitFor(() =>
+        expect(sidebar.rows()).toEqual([
+          "top > local:manager",
+          "local:manager > local:middle",
+          "local:middle > local:deep",
+        ]),
+      );
+      await sidebar.update([manager, middle, { ...deep, ...asleep }]);
+      await vi.waitFor(() =>
+        expect(sidebar.rows().toSorted()).toEqual([
+          "shelf:snoozed > local:deep",
+          "shelf:snoozed > local:manager",
+          "shelf:snoozed > local:middle",
+        ]),
+      );
+    });
+
+    it("stays when it needs the user itself, still works or is pinned", async () => {
+      using stack = new DisposableStack();
+      startedBy({
+        "local:worker": "local:manager",
+        "local:asks-worker": "local:asks",
+        "local:busy-worker": "local:busy",
+        "local:pinned-worker": "local:pinned",
+        "local:pinned": "local:chief",
+      });
+      endsWithQuestion(stack, "asks");
+      await using sidebar = await open(stack, [
+        ...family,
+        thread("asks", null, { ...sleeps, ...personal, ...isDone("asks") }),
+        thread("asks-worker", null),
+        thread("busy", "release", {
+          ...sleeps,
+          ...personal,
+          runtime: { ...works.runtime, providerInstanceId: personal.modelSelection.instanceId },
+        }),
+        thread("busy-worker", null),
+        thread("pinned", null, {
+          ...sleeps,
+          ...personal,
+          pinnedAt: "2026-01-02T00:00:00.000Z",
+        }),
+        thread("pinned-worker", null),
+        thread("chief", null, { ...sleeps, ...personal }),
+      ]);
+      await pick("personal");
+      await vi.waitFor(() =>
+        expect(sidebar.rows()).toEqual([
+          "top > local:pinned",
+          "top > local:asks",
+          // What it waits for is the pinned one.
+          "top > local:chief",
+          apart[0],
+          "shelf:working > group:working:release",
+          "group:working:release > local:busy",
+          apart[1],
+        ]),
+      );
+    });
+
+    it("stays where the user renames or drops it", async () => {
+      using stack = new DisposableStack();
+      startedBy({ "local:worker": "local:manager" });
+      await using sidebar = await open(stack, family);
+      await vi.waitFor(() => expect(sidebar.rows()).toEqual(together));
+      const title = sidebar.screen.getByRole("textbox", { name: "Thread title" });
+      const rename = async () => {
+        const row = sidebar.screen.container.querySelector<HTMLElement>(
+          '[data-sidebar-row="local:manager"]',
+        )!;
+        await act(() => row.focus());
+        await userEvent.keyboard("{F2}");
+        await expect.element(title).toHaveFocus();
+      };
+      await rename();
+      await pick("personal");
+      await vi.waitFor(() =>
+        expect(sidebar.rows()).toEqual(["top > local:manager", "top > local:other"]),
+      );
+      await userEvent.keyboard("{Escape}");
+      await vi.waitFor(() => expect(sidebar.rows()).toEqual(apart));
+      await rename();
+      expect(sidebar.rows()).toEqual(apart);
+      await userEvent.keyboard("{Escape}");
+
+      // Dragging it out of Snoozed wakes it, which the server confirms a moment later.
+      const { change, drag, land, over, sent } = dragIn(sidebar, family);
+      await drag("local:manager", over("local:manager", "local:other"));
+      const keys = await sent(1);
+      const awake = ["top > local:manager", "top > local:other"];
+      expect(sidebar.rows()).toEqual(awake);
+      change("manager", { snoozedUntil: null, snoozedAt: null });
+      await land(keys);
+      await vi.waitFor(() => expect(sidebar.rows()).toEqual(awake));
+    });
   });
 
   describe("a group with its first thread in Working", () => {

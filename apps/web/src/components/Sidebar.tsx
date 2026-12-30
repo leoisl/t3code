@@ -347,7 +347,8 @@ import {
   useProfileSettledPages,
   useSidebarProfile,
 } from "./sidebar/useSidebarProfile";
-import { dropBesideWorking, fitsDrop, rowsByPlace, useTreesByWork } from "./sidebar/workingTrees";
+import { useLoneSleepersAway, useSleepersInNeed } from "./sidebar/sleepingParents";
+import { dropBesideWorking, fitsDrop, placeByWork, rowsByPlace } from "./sidebar/workingTrees";
 import { threadWaitPresets } from "./threadWaitPresets";
 
 declare module "@tanstack/react-router" {
@@ -597,6 +598,8 @@ function useSidebarThreads(input: {
   readonly isInProfile: ((thread: EnvironmentThreadShell) => boolean) | null;
   /** Threads that sleep until their children settle. `threads` has them awake. */
   readonly sleepers: ReadonlyMap<string, EnvironmentThreadShell>;
+  /** Also those on machines that the user hides, which `threads` lacks. */
+  readonly knownThreads: readonly EnvironmentThreadShell[];
   readonly groupsOfOneTree: ReadonlySet<string>;
 }) {
   const {
@@ -667,10 +670,17 @@ function useSidebarThreads(input: {
     clockKey: `${snoozeWakeClock}:${inboxReturnsVersion}`,
   });
   const everyThread = useSleepersAway(partitioned, input.sleepers);
-  const listed = narrowListsToProfile(everyThread, input.isInProfile, {
+  const inProfile = narrowListsToProfile(everyThread, input.isInProfile, {
     optimisticDrop,
     sortActiveBySend: folderGroups !== null,
     workingShelfEnabled,
+  });
+  const sleepersInNeed = useSleepersInNeed(input.sleepers);
+  const listed = useLoneSleepersAway(inProfile, {
+    sleepers: input.sleepers,
+    inNeed: sleepersInNeed,
+    knownThreads: input.knownThreads,
+    heldKeys: [optimisticDrop?.key, renamingRow?.key],
   });
   const tree = useSidebarThreadTree(listed, {
     sleepers: input.sleepers,
@@ -678,11 +688,13 @@ function useSidebarThreads(input: {
     byProject: folderGroups !== null,
     routeKey: routeRowThreadKey,
   });
-  const placed = useTreesByWork(listed, tree, {
-    isOn: workingShelfEnabled,
-    dropOrder: optimisticDrop?.section === "active" ? optimisticDrop.order : null,
-    renamingRow,
-  });
+  const placed = workingShelfEnabled
+    ? placeByWork(listed, tree, {
+        dropOrder: optimisticDrop?.section === "active" ? optimisticDrop.order : null,
+        renamingRow,
+        sleepersInNeed,
+      })
+    : listed;
   // From here on the lists hold the threads with a row of their own. Children show in that row.
   const partition = tree.rowsOf(placed);
 
@@ -1649,6 +1661,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
     renamingRow:
       renamingThreadKey === null ? null : { key: renamingThreadKey, section: renamingSection },
     threads: awakeThreads,
+    knownThreads: allThreads,
     sleepers,
     groupsOfOneTree: treesWithoutHeading.groupIds,
     delegatedUnderParent,

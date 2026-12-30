@@ -81,9 +81,9 @@ Stored: `t3code:sidebar-profile-colors:v1`.
 
 ## Child threads (`child-threads`)
 
-- Files: `state/threadTree*`, `state/startThreadTree`, `state/threadParentLookups`, `state/childHandoff`, `state/automaticMessage`, `components/sidebar/SidebarThreadTree`, `components/sidebar/threadTreeRow`, `components/chat/useChildrenSnoozeLabel`, `hooks/threadFollowers`
-- Names: `childrenWait`, `childrenWaitText`, `needsUser`, `countYields`, `isDoneChild`, `parkedKeys`, `leftKey`, `withoutWaiting`, `showUndo`, `onlyAtRest`, `keepsRequests`, `ThreadSettleBlockedError`, `acceptPendingCommand`, `openFamily`, `openGroup`, `startedBy`
-- Commits: `e2678e1517`, `b772d9c133`, `7a389aadab`, `3a813cbbbe`, `798208dc5b`, `7dbd815ca2`, `ba68c58061`, `3cc0b7f973`, `830a05dc50`, `81514f78eb`, `fbf05d1e67`
+- Files: `state/threadTree*`, `state/startThreadTree`, `state/threadParentLookups`, `state/childHandoff`, `state/automaticMessage`, `components/sidebar/SidebarThreadTree`, `components/sidebar/sleepingParents`, `components/sidebar/threadTreeRow`, `components/chat/useChildrenSnoozeLabel`, `hooks/threadFollowers`
+- Names: `childrenWait`, `childrenWaitText`, `needsUser`, `countYields`, `isDoneChild`, `parkedKeys`, `leftKey`, `withoutWaiting`, `showUndo`, `onlyAtRest`, `keepsRequests`, `ThreadSettleBlockedError`, `acceptPendingCommand`, `openFamily`, `openGroup`, `startedBy`, `inProfile`, `knownThreads`
+- Commits: `e2678e1517`, `b772d9c133`, `7a389aadab`, `3a813cbbbe`, `798208dc5b`, `7dbd815ca2`, `ba68c58061`, `3cc0b7f973`, `830a05dc50`, `81514f78eb`, `fbf05d1e67`, `COMMIT`
 
 Take out `stuck-children quiet-children child-threads` together. Muting and the profile rule for alerts
 stay.
@@ -107,6 +107,8 @@ By hand:
   its browser test, the cases that call `startedBy` or `startedByManager`.
 - `openBeside.ts` no longer lists a thread's parent and children first.
 - `workingTrees.ts`: each thread stands for itself, and nobody sleeps for others.
+- `Sidebar.browser.test.tsx`: the cases under "a parent that sleeps for a thread that the list does not
+  show".
 
 Stored: `t3code:thread-parents:v1`, `t3code:thread-tree-…:v1` (`since`, `sleeps`, `reported`,
 `removed-machines`), `t3code:sidebar:folded-threads:v1`, and what the other two store.
@@ -114,7 +116,7 @@ Stored: `t3code:thread-parents:v1`, `t3code:thread-tree-…:v1` (`since`, `sleep
 ## Working section for groups and families (`working`)
 
 - Files: `components/sidebar/workingTrees`
-- Names: `workingTrees`, `useTreesByWork`, `dropBesideWorking`, `fitsDrop`, `rowsByPlace`, `orderedRows`, `movableByKey`, `workingCount`, `workingKeys`, `writtenKeys`, `const found = resolveSidebarDropTarget`, `isWorking: inboxObservation`
+- Names: `workingTrees`, `placeByWork`, `dropBesideWorking`, `fitsDrop`, `rowsByPlace`, `orderedRows`, `movableByKey`, `workingCount`, `workingKeys`, `writtenKeys`, `const found = resolveSidebarDropTarget`, `isWorking: inboxObservation`
 - Commits: `85fdc511cd`
 
 T3 Code keeps the threads of a group in Active on purpose. It let them leave
@@ -129,7 +131,8 @@ By hand, not tried out yet:
   Working is folded. `Sidebar.tsx` then asks for `routeRowThreadKey` in `workingRouteThreadKey` again.
 - `SidebarThreadGroup.tsx`: `collapseKey` as in upstream's version.
 - `Sidebar.browser.test.tsx`: the cases under "threads that work in a group, or below the thread that
-  started them".
+  started them", without those about a parent that sleeps for a thread that the list does not show. These
+  need `open` and the other helpers there.
 
 Stored: nothing of its own, but `t3code:sidebar:collapsed-groups` can have entries that start with
 `working:`.
@@ -158,7 +161,7 @@ that a thread asks something. Without them it would only be a label.
 By hand:
 
 - `useThreadRowStatus.ts`: `asks` and `asksYouStatus`. `SidebarThreadRow.tsx`: `input.asks`.
-- `workingTrees.ts`: `asksInText`.
+- `sleepingParents.ts`: `asksInText`.
 - What `needs-me`, `stuck-children` and `answers` leave to do by hand.
 
 Stored: `t3code:plain-questions:v1`, and what the others store.

@@ -172,7 +172,7 @@ export const threadKeyOf = (
   thread: Pick<OrchestrationV2ThreadShell, "id">,
 ) => scopedThreadKey(scopeThreadRef(environmentId, thread.id));
 
-const isOpen = (thread: EnvironmentThreadShell) =>
+export const isOpen = (thread: EnvironmentThreadShell) =>
   thread.archivedAt === null &&
   thread.settledOverride !== "settled" &&
   thread.handoff?.state !== "departed";

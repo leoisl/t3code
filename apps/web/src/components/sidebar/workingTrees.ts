@@ -1,19 +1,14 @@
-import { useAtomValue } from "@effect/atom-react";
 import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/models";
 import { adjacentGroupMembers } from "@t3tools/client-runtime/state/thread-groups";
 import {
   sortInboxThreadsByReturn,
   sortWorkingThreadsBySend,
 } from "@t3tools/client-runtime/state/thread-inbox";
-import { hasUnseenPermissionDenial } from "@t3tools/client-runtime/state/thread-settled";
 
 import { threadKeyOf } from "../../lib/threadKey";
-import { asksInText, readAnswersAtom } from "../../state/plainQuestions";
-import { useUiStateStore } from "../../uiStateStore";
 import {
   orderItemsByPreferredIds,
   type resolveSidebarDropTarget,
-  resolveThreadLastVisitedAt,
   type SidebarSection,
 } from "../Sidebar.logic";
 import type { SidebarThreadTree } from "./SidebarThreadTree";
@@ -42,13 +37,18 @@ interface Holds {
  * have a heading in both. In Working are those in which something goes on and nothing waits for the
  * user. T3 Code itself leaves the threads of a group in Active.
  */
-function placeByWork<Lists extends WorkLists>(
+export function placeByWork<Lists extends WorkLists>(
   lists: Lists,
   tree: Tree,
-  onlyWaits: (thread: Thread) => boolean,
-  { dropOrder, renamingRow }: Holds,
+  input: Holds & {
+    /** The parents that sleep for their children and still need the user themselves. */
+    readonly sleepersInNeed: ReadonlySet<string>;
+  },
 ): Lists {
+  const { dropOrder, renamingRow, sleepersInNeed } = input;
   const { activeThreads, workingThreads, isWorking } = lists;
+  const onlyWaits = (thread: Thread) =>
+    tree.sleepers.has(threadKeyOf(thread)) && !sleepersInNeed.has(threadKeyOf(thread));
   // A done thread below another one is in Settled, which does not tell where its tree was.
   const held =
     renamingRow?.section === "active" || renamingRow?.section === "working" ? renamingRow : null;
@@ -86,35 +86,6 @@ function placeByWork<Lists extends WorkLists>(
     activeThreads: active.filter((thread) => !busy.has(thread)),
     workingThreads: adjacentGroupMembers(sortWorkingThreadsBySend(working), true),
   };
-}
-
-/** The lists with every tree in Active or Working as a whole. */
-export function useTreesByWork<Lists extends WorkLists>(
-  lists: Lists,
-  tree: Tree,
-  input: Holds & { readonly isOn: boolean },
-): Lists {
-  // As text, so that an answer or a visit renders the sidebar again only if it changes something here.
-  const sleepersThat = (needTheUser: (key: string, thread: Thread) => boolean) =>
-    [...tree.sleepers]
-      .filter(([key, thread]) => needTheUser(key, thread))
-      .map(([key]) => key)
-      .join("\n");
-  const asking = useAtomValue(readAnswersAtom, (answers) =>
-    sleepersThat((key, thread) => asksInText(thread, answers[key])),
-  );
-  const blocked = useUiStateStore(({ threadLastVisitedAtById: visits }) =>
-    sleepersThat((key, thread) => {
-      const lastVisitedAt = resolveThreadLastVisitedAt(thread.lastVisitedAt, visits[key]);
-      return hasUnseenPermissionDenial({ ...thread, lastVisitedAt });
-    }),
-  );
-  if (!input.isOn) return lists;
-  // A parent that sleeps for its children can still need the user itself.
-  const needTheUser = new Set(`${asking}\n${blocked}`.split("\n"));
-  const onlyWaits = (thread: Thread) =>
-    tree.sleepers.has(threadKeyOf(thread)) && !needTheUser.has(threadKeyOf(thread));
-  return placeByWork(lists, tree, onlyWaits, input);
 }
 
 type OrderKeys = ReadonlyMap<string, string | null>;
