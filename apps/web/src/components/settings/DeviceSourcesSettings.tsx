@@ -1,7 +1,7 @@
 import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
 import { useAtomValue } from "@effect/atom-react";
 import type { Popover as PopoverPrimitive } from "@base-ui/react/popover";
-import { Fragment, useRef, useState, type ReactNode, type RefObject } from "react";
+import { useRef, useState, type ReactNode, type RefObject } from "react";
 import { type M, mSource, msg, T, useGT, useMessages, plural, part } from "gt-react";
 import type { MessageResolver } from "../../i18n/messages";
 import * as Cause from "effect/Cause";
@@ -792,7 +792,7 @@ function PlatformIcon(props: {
           />
         ) : null}
       </PopoverTrigger>
-      <PopoverPopup side="top" align="end" width="sm">
+      <PopoverPopup side="top" align="end" width="sm" className="break-words">
         <p className="text-sm font-medium">
           {available
             ? partial
@@ -828,7 +828,7 @@ function PlatformIcon(props: {
                             : undefined;
                         return (
                           <dd key={environment.environmentId}>
-                            <span dir="auto" className="block truncate">
+                            <span dir="auto" className="block">
                               {environment.label}
                             </span>
                             {reason ? (
@@ -844,18 +844,18 @@ function PlatformIcon(props: {
             ) : null}
           </>
         ) : several ? (
-          <dl className="mt-2 grid grid-cols-[auto_1fr] gap-x-4 gap-y-1 text-xs">
+          <dl className="mt-2 space-y-1.5 text-xs">
             {props.known.map((environment) => {
               const entry = availability(environment);
               return (
-                <Fragment key={environment.environmentId}>
-                  <dt className="text-muted-foreground">{environment.label}</dt>
-                  <dd className={entry?.available ? "" : "text-muted-foreground"}>
+                <div key={environment.environmentId}>
+                  <dt dir="auto">{environment.label}</dt>
+                  <dd className="text-muted-foreground">
                     {entry?.available
                       ? gt({ context: "device platform status" })`Available`
                       : (entry?.reason ?? gt`Not available`)}
                   </dd>
-                </Fragment>
+                </div>
               );
             })}
           </dl>
