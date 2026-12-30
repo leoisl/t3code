@@ -1183,6 +1183,7 @@ export const ThreadComposer = function ThreadComposer(props: ThreadComposerProps
                       navigation.navigate("NewTaskFile", {
                         environmentId: String(props.environmentId),
                         cwd: props.projectCwd ?? undefined,
+                        projectName: project?.title,
                         path: fileRoutePathSegments(path),
                       });
                     } else {

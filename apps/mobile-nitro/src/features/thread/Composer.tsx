@@ -19,6 +19,7 @@ import {
   readDraftSelection,
   saveDraftSelection,
 } from "@t3tools/client-runtime/composer-editor/selection";
+import { projectOpenPath } from "@t3tools/client-runtime/project-entry-path";
 import {
   atomCommandFailureMessage,
   executeAtomQuery,
@@ -1889,7 +1890,7 @@ export const Composer = memo(function Composer(props: {
     const path =
       record?.kind === "mention" ? record.path : token?.type === "mention" ? token.value : null;
     if (path !== null && props.run !== undefined) {
-      navigation.push("ThreadFile", { ...props.threadRef, path });
+      navigation.push("ThreadFile", { ...props.threadRef, path: projectOpenPath(path, cwd) });
     }
   };
 

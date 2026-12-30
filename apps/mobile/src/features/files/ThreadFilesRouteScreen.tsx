@@ -1,5 +1,9 @@
 import { formatFilePathForClipboard } from "@t3tools/client-runtime/media-actions";
-import { projectEntryPath, projectPanelPath } from "@t3tools/client-runtime/project-entry-path";
+import {
+  projectEntryPath,
+  projectOpenPath,
+  projectPanelPath,
+} from "@t3tools/client-runtime/project-entry-path";
 import { resolvePathLinkTarget } from "@t3tools/shared/fileLinks";
 import { resolveFilesystemReadAccess } from "@t3tools/client-runtime/state/filesystem";
 import { environmentSession } from "../../state/session";
@@ -246,6 +250,7 @@ function FileContent(props: {
   readonly resolveVideoUri: () => Promise<string | null>;
   readonly fileContents: string | null;
   readonly fileError: string | null;
+  readonly projectName: string;
   readonly relativePath: string;
   readonly threadId: ThreadId | null;
   readonly initialLine: number | null;
@@ -376,6 +381,7 @@ function FileContent(props: {
           cwd={props.cwd}
           environmentId={props.environmentId}
           markdown={props.fileContents}
+          projectName={props.projectName}
           relativePath={props.relativePath}
           threadId={props.threadId}
           onRefresh={props.onRefresh}
@@ -435,12 +441,14 @@ function useThreadFilesWorkspace(params: {
     readonly title?: string;
     readonly workspaceRoot?: string;
   } | null;
+  const cwd = routeCwd ?? selectedThreadCwd ?? project?.workspaceRoot ?? null;
+  const path = normalizeRoutePath(params.path);
 
   return {
-    cwd: routeCwd ?? selectedThreadCwd ?? project?.workspaceRoot ?? null,
+    cwd,
     environmentId,
     projectName: routeProjectName ?? project?.title ?? "Files",
-    relativePath: normalizeRoutePath(params.path),
+    relativePath: path && projectOpenPath(path, cwd),
     selectedThread,
     threadId,
   };
@@ -1249,6 +1257,7 @@ export function ThreadFileScreen(props: ThreadFileRouteScreenProps) {
           fileContents={fileContents}
           fileError={decodedTextPending ? null : fileQuery.error}
           initialLine={targetLine}
+          projectName={projectName}
           relativePath={relativePath}
           threadId={threadId}
           truncated={fileTruncated}

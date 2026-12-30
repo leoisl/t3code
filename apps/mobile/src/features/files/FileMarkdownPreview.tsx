@@ -125,6 +125,7 @@ export function FileMarkdownPreview(props: {
   readonly captured?: boolean;
   readonly environmentId: EnvironmentId;
   readonly markdown: string;
+  readonly projectName?: string;
   readonly relativePath: string;
   readonly threadId: ThreadId | null;
   readonly onRefresh?: () => Promise<void> | void;
@@ -260,7 +261,13 @@ export function FileMarkdownPreview(props: {
       if (props.threadId) {
         navigation.navigate("ThreadFile", { ...params, threadId: String(props.threadId) });
       } else {
-        navigation.dispatch(StackActions.push("NewTaskFile", { ...params, cwd: props.cwd }));
+        navigation.dispatch(
+          StackActions.push("NewTaskFile", {
+            ...params,
+            cwd: props.cwd,
+            projectName: props.projectName,
+          }),
+        );
       }
       return true;
     }
