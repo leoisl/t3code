@@ -83,7 +83,7 @@ Stored: `t3code:sidebar-profile-colors:v1`.
 
 - Files: `state/threadTree*`, `state/startThreadTree`, `state/threadParentLookups`, `state/childHandoff`, `state/automaticMessage`, `components/sidebar/SidebarThreadTree`, `components/sidebar/sleepingParents`, `components/sidebar/threadTreeRow`, `components/chat/useChildrenSnoozeLabel`, `hooks/threadFollowers`
 - Names: `childrenWait`, `childrenWaitText`, `needsUser`, `countYields`, `isDoneChild`, `parkedKeys`, `leftKey`, `withoutWaiting`, `showUndo`, `onlyAtRest`, `keepsRequests`, `ThreadSettleBlockedError`, `acceptPendingCommand`, `openFamily`, `openGroup`, `startedBy`, `inProfile`, `knownThreads`
-- Commits: `e2678e1517`, `b772d9c133`, `7a389aadab`, `3a813cbbbe`, `798208dc5b`, `7dbd815ca2`, `ba68c58061`, `3cc0b7f973`, `830a05dc50`, `81514f78eb`, `fbf05d1e67`, `794e0be516`
+- Commits: `e2678e1517`, `b772d9c133`, `7a389aadab`, `3a813cbbbe`, `798208dc5b`, `7dbd815ca2`, `ba68c58061`, `3cc0b7f973`, `830a05dc50`, `81514f78eb`, `fbf05d1e67`, `794e0be516`, `07fc5cb3de`
 
 Take out `stuck-children quiet-children child-threads` together. Muting and the profile rule for alerts
 stay.
