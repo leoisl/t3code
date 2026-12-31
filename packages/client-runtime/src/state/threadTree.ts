@@ -145,33 +145,32 @@ export function shouldSleepForChildren(
   if (ms(parent.snoozedUntil) > ms(now) || !isIdleParent(parent, now)) return false;
   // The user took it out of a sleep or out of Settled. It stays awake until it gets something new.
   // The server also ends a sleep when the user pins the thread, which asks for no wake.
-  const releasedAt = Math.max(
+  const wokenAt = Math.max(
     ms(parent.lastSnoozeWakeAt === parent.pinnedAt ? null : parent.lastSnoozeWakeAt),
-    ms(parent.snoozedUntil),
     ms(parent.unsettledAt),
   );
-  // While it worked, that ended a snooze of the user and no wait for its children.
-  const isReleasedInTurn = releasedAt > ms(run.requestedAt) && releasedAt <= ms(run.completedAt);
-  const askedSince = isReleasedInTurn || ms(parent.latestUserAuthoredMessageAt) >= releasedAt;
-  // Also news when it settled during the turn, or while the app was closed.
-  const isUnheard = (child: TreeChild & ChildHistory) => {
+  return children.some((child) => {
+    const isSettled = child.settledOverride === "settled";
+    // After a time that the user picked, it goes back to sleep, but only for what is still open.
+    const releasedAt = isSettled ? Math.max(wokenAt, ms(parent.snoozedUntil)) : wokenAt;
+    // While it worked, that ended a snooze of the user and no wait for its children.
+    const isReleasedInTurn = releasedAt > ms(run.requestedAt) && releasedAt <= ms(run.completedAt);
+    const askedSince = isReleasedInTurn || ms(parent.latestUserAuthoredMessageAt) >= releasedAt;
     const owed = owedSince(child.reported);
-    return (
+    // Also news when it settled during the turn, or while the app was closed.
+    const isUnheard =
       child.reported !== childWorkStartedAt(child) &&
-      ((owed !== null && ms(owed) >= releasedAt) || ms(child.settledAt) >= ms(run.requestedAt))
-    );
-  };
-  return children.some(
-    (child) =>
+      ((owed !== null && ms(owed) >= releasedAt) || ms(child.settledAt) >= ms(run.requestedAt));
+    return (
       child.since !== undefined &&
       ms(child.createdAt) > ms(child.since) &&
       (askedSince || ms(child.createdAt) > releasedAt) &&
       // A child reopened after the turn is the user looking at it, not work the parent waits for.
       // One seen open during the turn is work, whatever its machine's clock says.
-      (owedSince(child.reported) === run.requestedAt ||
-        ms(child.unsettledAt) <= ms(run.completedAt)) &&
-      (child.settledOverride !== "settled" || isUnheard(child)),
-  );
+      (owed === run.requestedAt || ms(child.unsettledAt) <= ms(run.completedAt)) &&
+      (!isSettled || isUnheard)
+    );
+  });
 }
 
 /** A child as its server has it at the moment of waking. Null when it was deleted. */

@@ -7,6 +7,20 @@ exports.run = async (app) => {
     start("Written to", "tree_work", `launch Quick${app.run}`),
     start("Busy", "tree_work", `launch Slow${app.run}`),
   ]);
+  // Beside the other cases. The app looks at every parent each 30 seconds, which would be too late.
+  const napping = (async () => {
+    const napper = await start("Napper", "tree_work", `launch Long${app.run} [wait 25]`);
+    await app.until("a third sleeping parent", () => app.sleepsForChildren(napper));
+    await app.send(napper, "snooze 8");
+    const isForATime = () => app.isAsleep(napper) && !app.sleepsForChildren(napper);
+    const until = await app.until(
+      "a snooze for a time",
+      () => isForATime() && Date.parse(app.thread(napper).snoozedUntil),
+    );
+    await becomes(() => app.sleepsForChildren(napper), 20_000);
+    const late = Date.parse(app.thread(napper).snoozedAt) - until;
+    return app.sleepsForChildren(napper) && told(napper).length === 0 ? late : "awake";
+  })().catch((error) => error.message);
   const slept = await becomes(() => [parent, written, busy].every(app.sleepsForChildren), 15_000);
   const family = app.row("Parent");
   const below = () => family.locator("ul [data-thread-item]").count();
@@ -76,5 +90,11 @@ exports.run = async (app) => {
     "and if the last one was settled while it answered the user",
     once(busy),
     `${told(busy).length} messages`,
+  );
+  const late = await napping;
+  report(
+    "a parent that was snoozed for a time sleeps for its children again when that is over",
+    late >= 0 && late < 8000,
+    late,
   );
 };

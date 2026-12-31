@@ -172,6 +172,26 @@ describe("startThreadTree", () => {
     expect(window.sent[0]).toBe("sleep");
   });
 
+  it("puts a parent back to sleep as soon as a time that the user picked is over", async () => {
+    const until = (iso: string) => parent({ snoozedUntil: DateTime.makeUnsafe(iso), snoozedAt });
+    const child = row("new", { createdAt: time("10:16:00") });
+    // Longer than any timer can run.
+    using window = openWindow([until("2027-03-01T10:00:00Z"), row("old", {})]);
+    await vi.advanceTimersByTimeAsync(1_000);
+    window.show(until("2027-03-01T10:00:00Z"), child);
+    await vi.advanceTimersByTimeAsync(29_000);
+    window.show(until("2026-12-25T11:00:50Z"), child);
+    await vi.advanceTimersByTimeAsync(10_000);
+    // They want it to sleep for longer.
+    window.show(until("2026-12-25T11:01:20Z"), child);
+    await vi.advanceTimersByTimeAsync(39_500);
+    expect(window.sent).toEqual([]);
+    // Nobody asked its server about it meanwhile, except for who started it.
+    expect(window.read.filter((id) => id === "parent")).toHaveLength(1);
+    await vi.advanceTimersByTimeAsync(1_000);
+    expect(window.sent[0]).toBe("sleep");
+  });
+
   it("continues a sleeping parent only while every child stays settled", async () => {
     using window = openWindow([parent(), row("child", settled)]);
     await vi.advanceTimersByTimeAsync(5_500);

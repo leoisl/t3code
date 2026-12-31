@@ -1,7 +1,7 @@
 // A free ACP agent. Prompts: "start A, B" (create_threads), "start 30 idle", "launch A, B" (t3_thread_launch), "wait 5",
 // "say <text>" up to a line with only a dot, "question" (plain text), "ask" (a card with three), "ask loose" (a card
 // with two that need no answer, like Claude's), "ask one" (your own words; also "ask one then approve"), "run A, B" and "approve" (approvals, in Supervised), "fail",
-// "remind 9" (an automation for its own thread, in 9 seconds). It answers anything else at once, as its children do.
+// "remind 9" (an automation for its own thread, in 9 seconds), "snooze 9". It answers anything else at once, as its children do.
 const readline = require("node:readline");
 
 const ON_PURPOSE = "The test agent failed on purpose.";
@@ -134,6 +134,11 @@ async function answer(session, prompt, sessionId) {
       schedule: { type: "once", runAt },
       bindToCurrentThread: true,
     });
+  }
+  const snooze = /^snooze (\d+)$/m.exec(prompt);
+  if (snooze) {
+    const snoozedUntil = new Date(Date.now() + Number(snooze[1]) * 1000).toISOString();
+    return callTool(session, "t3_thread_organize", { action: "snooze", snoozedUntil });
   }
   if (/^question$/m.test(prompt))
     return "I found two ways. Should I use the old one or the new one?";

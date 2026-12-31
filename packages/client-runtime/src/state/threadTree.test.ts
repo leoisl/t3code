@@ -94,6 +94,14 @@ describe("shouldSleepForChildren", () => {
     ["a wake by hand", false, { lastSnoozeWakeAt: at(25) }, child()],
     ["a wake by hand while it worked", true, { lastSnoozeWakeAt: at(16) }, child()],
     ["a time that was over while it worked", true, { snoozedUntil: at(16) }, child()],
+    ["a time that is over", true, { snoozedUntil: at(25) }, child()],
+    [
+      "the same after a wake by hand",
+      false,
+      { lastSnoozeWakeAt: at(22), snoozedUntil: at(25) },
+      child(),
+    ],
+    ["a child that settled in that time", false, { snoozedUntil: at(25) }, child(settled(22))],
     ["a pin, which wakes it too", true, { lastSnoozeWakeAt: at(25), pinnedAt: at(25) }, child()],
     [
       "a message after a wake by hand",
@@ -121,7 +129,7 @@ describe("shouldSleepForChildren", () => {
       { ...child(settled(8)), reported: owed },
     ],
     [
-      "the same after a wake by hand",
+      "such a child after a wake by hand",
       false,
       { lastSnoozeWakeAt: at(9) },
       { ...child(settled(8)), reported: owed },
