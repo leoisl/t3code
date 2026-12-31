@@ -21,6 +21,8 @@ import { type ChildHistories, childHistoryOf, type ThreadFamily } from "./thread
 const SLEEP_DELAY_MS = 1_000;
 // Undo is offered for 5 seconds, in any window or app.
 const WAKE_DELAY_MS = 6_000;
+/** After this time all parents are looked at again, also when nothing changed. */
+export const RETRY_MS = 30_000;
 
 export interface TreePlan {
   readonly kind: "sleep" | "wake";
@@ -94,9 +96,13 @@ export function planForParent(
   if (!canAct(scopeThreadRef(parent.environmentId, parent.id))) return null;
   const childKeys = children.map(({ ref }) => scopedThreadKey(ref)).join();
   if (!isChildrenSnooze(parent.snoozedUntil)) {
-    if (!shouldSleepForChildren(parent, childrenWithHistory(family, history), now)) return null;
+    // Nothing changes when a time that the user picked is over, so that is planned ahead.
+    const until = parent.snoozedUntil ?? now;
+    const rest = Math.max(0, Date.parse(until) - Date.parse(now));
+    const asOf = rest > 0 && rest <= RETRY_MS ? until : now;
+    if (!shouldSleepForChildren(parent, childrenWithHistory(family, history), asOf)) return null;
     const id = `sleep:${parent.latestRun?.runId}:${childKeys}`;
-    return { kind: "sleep", id, delay: SLEEP_DELAY_MS };
+    return { kind: "sleep", id, delay: rest || SLEEP_DELAY_MS };
   }
   const id = `wake:${parent.snoozedAt}:${childKeys}`;
   // This browser may not know the children. But the server also puts a thread to sleep that joins

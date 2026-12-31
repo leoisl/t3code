@@ -25,13 +25,13 @@ import {
   newlyOwed,
   parentsOfMoved,
   planForParent,
+  RETRY_MS,
   type TreePlan,
 } from "./threadTreePlan";
 import { readThreadWait, saveThreadWait } from "./threadWait";
 
 const EVALUATE_DELAY_MS = 250;
 const UNDO_POLL_MS = 1_000;
-const RETRY_MS = 30_000;
 
 /**
  * Finds out who started which thread, puts an idle parent to sleep while it has open children, and
