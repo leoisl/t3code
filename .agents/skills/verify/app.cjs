@@ -408,9 +408,11 @@ function createApp(folder, isDesktop) {
     }
     if (!(await app.isOpen(title))) throw new Error(`"${title}" did not open`);
   };
+  /** The command palette's field. The page can have a hidden one, too: that of a model picker made in advance. */
+  app.paletteInput = () => app.page.locator("[role=dialog] input:visible").first();
   /** Acts on the open thread through the command palette. */
   app.palette = async (query, ...options) => {
-    const input = app.page.locator("[role=dialog] input").first();
+    const input = app.paletteInput();
     await app.page.keyboard.press("ControlOrMeta+k");
     await input.waitFor();
     await input.fill(query);
@@ -422,7 +424,7 @@ function createApp(folder, isDesktop) {
   app.snoozeUntil = async (title, blocker) => {
     await app.select(title);
     await app.page.keyboard.press("ControlOrMeta+k");
-    const input = app.page.locator("[role=dialog] input").first();
+    const input = app.paletteInput();
     await input.fill("snooze until");
     const choice = app.page.getByRole("option", { name: /Until thread settles/ }).first();
     await choice.click();

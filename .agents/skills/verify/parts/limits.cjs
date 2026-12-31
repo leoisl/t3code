@@ -9,7 +9,7 @@ exports.run = async (app) => {
     .first()
     .click();
   // The palette gives the focus back to the message box when it is gone, which closes an open picker.
-  await page.locator("[role=dialog] input").first().waitFor({ state: "detached" });
+  await app.paletteInput().waitFor({ state: "detached" });
   const picker = page.locator("[data-chat-provider-model-picker]").last();
   const bars = async (low) =>
     (await picker.locator("[data-provider-usage-bars]").count()) === 1 &&
