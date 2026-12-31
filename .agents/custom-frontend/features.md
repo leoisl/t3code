@@ -283,7 +283,7 @@ Stored: `t3code:settle-waits:v1`.
 
 - Files: `state/wakeOnWork`
 - Names: `startWakingOnWork`
-- Commits: `COMMIT`
+- Commits: `977f3dac0c`
 
 T3 Code lets them work in their sleep on purpose, since its pull requests
 [43139](https://redirect.github.com/pingdotgg/t3code/pull/43139) and
