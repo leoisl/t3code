@@ -203,7 +203,11 @@ describe("the account of a new thread in a sidebar profile", () => {
       expect(await offers()).toEqual(offered);
       await userEvent.click(page.getByLabelText("Edit queued message"));
       await expect.element(editor).toHaveTextContent("Queued message");
-      expect(await offers()).toEqual(offered);
+      // It starts a turn of its own, so the running one doesn't lock its account.
+      expect(await offers()).toEqual({
+        tabs: ["Codex", "Personal Claude"],
+        found: ["Claude", "GPT"],
+      });
     }
     await using _app = await openDraft("draft-that-offers");
     await expect.element(model).toHaveAccessibleName(/^Claude Opus/);
