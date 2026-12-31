@@ -42,9 +42,15 @@ export function ownFolderOfDragged(
     : null;
 }
 
+/** A row below another one belongs where the outermost one does. */
+function outermostRow(element: Element): Element | null {
+  const row = element.closest("li");
+  return (row?.parentElement && outermostRow(row.parentElement)) ?? row;
+}
+
 /**
- * Folders own the list's order, so a drop inside it only changes the group: a group's heading or
- * rows take the threads in, and the threads' own folder takes them out.
+ * Folders own the list's order below Pinned, so a drop there only changes the group: a group's
+ * heading or rows take the threads in, and the threads' own folder takes them out.
  */
 export function useFolderGroupMoves(input: {
   /** Null without folders, where the list sorts and a group takes a thread in at its place. */
@@ -65,9 +71,12 @@ export function useFolderGroupMoves(input: {
       const section = input.sectionByThreadKey.get(dragKey ?? "");
       if (dragKey === null || folders === null) return null;
       if (section !== "pinned" && section !== "active") return null;
-      let item = document.elementFromPoint(point.x, point.y)?.closest("li");
-      // A row below another one belongs where the outermost one does.
-      for (let up = item; up; up = up.parentElement?.closest("li")) item = up;
+      // A lifted pinned row lies between the pointer and what takes it.
+      const lifted = `[data-sidebar-row="${CSS.escape(dragKey)}"]`;
+      const item = document
+        .elementsFromPoint(point.x, point.y)
+        .map(outermostRow)
+        .find((row) => row && !row.querySelector(lifted));
       const over = item?.querySelector<HTMLElement>("[data-sidebar-row]");
       const targetId = over?.dataset.sidebarParent ?? over?.dataset.sidebarRow ?? "";
       const row = input.listRef.current?.querySelector<HTMLElement>(
@@ -78,6 +87,9 @@ export function useFolderGroupMoves(input: {
         .flatMap((ref) => readThreadShell(ref) ?? [])
         .filter((thread) => isInProfile?.(thread) ?? true);
       const outline = groupOutlines.get(targetId);
+      // The list itself sorts a pinned thread into and out of a pinned group. It moves only that one.
+      if (section === "pinned" && outline?.section === "pinned" && dragged.length === 1)
+        return null;
       const folder = folders.find(
         (candidate) => sidebarFolderRowId(candidate.group.projectKey) === targetId,
       )?.group;
@@ -144,12 +156,14 @@ export function useFolderGroupMoves(input: {
  */
 export function useFolderDrag(input: {
   readonly hasFolders: boolean;
+  /** Pinned sorts also between folders, below a label that shows for the drag only. */
+  readonly isSorting: boolean;
   readonly isOutsideList: boolean;
   readonly autoScroll: AutoScrollOptions;
   readonly onMove: (point: { x: number; y: number }) => boolean;
   readonly onFinish: (started: boolean) => void;
 }) {
-  const { hasFolders, isOutsideList } = input;
+  const { hasFolders, isOutsideList, isSorting } = input;
   const lastPointRef = useRef<{ x: number; y: number } | null>(null);
   return {
     onMove: useStableCallback((point: { x: number; y: number }) => {
@@ -168,7 +182,7 @@ export function useFolderDrag(input: {
      * stays.
      */
     autoScroll: hasFolders
-      ? { ...input.autoScroll, layoutShiftCompensation: false, enabled: !isOutsideList }
+      ? { ...input.autoScroll, layoutShiftCompensation: isSorting, enabled: !isOutsideList }
       : null,
   };
 }

@@ -2262,56 +2262,68 @@ describe("sidebar thread groups", () => {
     );
   });
 
-  it("drags threads into and out of a group with Boring sidebar folders", async () => {
-    using stack = new DisposableStack();
+  const [inbox, billing] = [project("inbox"), project("billing")];
+  const release = { id: "release-checks", name: "Release checks" };
+  const thread = (
+    id: string,
+    owner: Project,
+    group: typeof release | null,
+    pinOrderKey: string | null = null,
+  ) =>
+    makeThreadFixture({
+      environmentId: owner.environmentId,
+      projectId: owner.id,
+      id: ThreadId.make(id),
+      title: id,
+      group,
+      pinnedAt: pinOrderKey && "2026-01-02T00:00:00.000Z",
+      pinOrderKey,
+    });
+  const openFolders = async (
+    stack: DisposableStack,
+    threads: ReadonlyArray<EnvironmentThreadShell>,
+  ) => {
+    const style = document.createElement("style");
+    style.textContent = appCss;
+    document.head.append(style);
+    stack.defer(() => style.remove());
     const previousSettings = getClientSettings();
     stack.defer(() => __setClientSettingsForTests(previousSettings));
     __setClientSettingsForTests({ ...DEFAULT_CLIENT_SETTINGS, boringSidebarEnabled: true });
-    const [inbox, billing] = [project("inbox"), project("billing")];
-    const release = { id: "release-checks", name: "Release checks" };
-    const thread = (id: string, owner: Project, group: typeof release | null) =>
-      makeThreadFixture({
-        environmentId: owner.environmentId,
-        projectId: owner.id,
-        id: ThreadId.make(id),
-        title: id,
-        group,
-      });
-    // Every inbox thread is grouped, so inbox has no folder until one of them is dragged.
-    const [member, ungrouped] = [thread("member", inbox, release), thread("loose", billing, null)];
-    const setGroup = vi.fn().mockResolvedValue(AsyncResult.success(undefined));
+    const command = vi.fn().mockResolvedValue(AsyncResult.success(undefined));
     vi.mocked(useProjects).mockReturnValue([inbox, billing]);
-    vi.mocked(useQuietThreadShells).mockReturnValue([member, ungrouped]);
+    vi.mocked(useQuietThreadShells).mockReturnValue(threads);
     vi.mocked(useServerConfigEnvironmentIds).mockReturnValue(new Set([inbox.environmentId]));
     vi.mocked(useThreadRouteTarget).mockReturnValue(null);
     vi.mocked(useConnectedEnvironmentIds).mockReturnValue([inbox.environmentId]);
-    vi.mocked(useOrchestrationCommand).mockReturnValue(setGroup);
+    vi.mocked(useOrchestrationCommand).mockReturnValue(command);
     vi.mocked(useEnvironmentScope).mockReturnValue(true);
+    vi.mocked(useEnvironmentsWithScope).mockReturnValue(new Set([inbox.environmentId]));
+    vi.mocked(readEnvironmentServerConfigLoaded).mockReturnValue(true);
     vi.mocked(readEnvironmentScope).mockReturnValue(true);
     vi.mocked(readEnvironmentThreadGroupsEnabled).mockReturnValue(true);
     vi.mocked(readThreadShell).mockImplementation(
-      (ref) => [member, ungrouped].find((candidate) => candidate.id === ref.threadId) ?? null,
+      (ref) => threads.find((candidate) => candidate.id === ref.threadId) ?? null,
     );
     stack.defer(() => {
       vi.mocked(useConnectedEnvironmentIds).mockReset();
       vi.mocked(useOrchestrationCommand).mockReset();
       vi.mocked(useEnvironmentScope).mockReset();
+      vi.mocked(useEnvironmentsWithScope).mockReset();
+      vi.mocked(readEnvironmentServerConfigLoaded).mockReset();
       vi.mocked(readEnvironmentScope).mockReset();
       vi.mocked(readEnvironmentThreadGroupsEnabled).mockReset();
       vi.mocked(readThreadShell).mockReset();
     });
-    await using screen = await render(
+    const screen = await render(
       <SidebarProvider>
         <Sidebar routeReveal={{ observedKey: null, pendingKey: null }} />
       </SidebarProvider>,
     );
     const row = (id: string) =>
       screen.container.querySelector<HTMLElement>(`[data-sidebar-row="${CSS.escape(id)}"]`);
-    const rowOf = ({ environmentId, id }: typeof member) =>
-      row(scopedThreadKey(scopeThreadRef(environmentId, id)));
-    await expect.element(screen.getByText("loose", { exact: true })).toBeVisible();
-
-    const inboxFolder = () => row(`folder:local:/projects/${inbox.id}`);
+    const rowOf = (of: EnvironmentThreadShell) => row(threadShellKey(of));
+    await vi.waitFor(() => expect(threads.map(rowOf)).not.toContain(null));
     const drag = async (from: HTMLElement, to: () => HTMLElement | null) => {
       const pointer = (type: string, target: HTMLElement, offsetY: number) => {
         const { left, top } = target.getBoundingClientRect();
@@ -2328,25 +2340,60 @@ describe("sidebar thread groups", () => {
       await act(() => from.dispatchEvent(pointer("pointerdown", from, 4)));
       await act(() => document.dispatchEvent(pointer("pointermove", from, 16)));
       const target = to()!;
+      // A sorted row goes along with the pointer, and then lies on top of the target.
+      await act(() => document.dispatchEvent(pointer("pointermove", target, -12)));
       await act(() => document.dispatchEvent(pointer("pointermove", target, 8)));
       await act(() => document.dispatchEvent(pointer("pointerup", target, 8)));
       // The drag swallows the click a browser ends the press with, or else the next one.
       await act(() => from.dispatchEvent(new MouseEvent("click", { bubbles: true })));
     };
+    return {
+      drag,
+      rowOf,
+      folderOf: (owner: Project) => row(`folder:local:/projects/${owner.id}`),
+      heading: () => row(`group:active:${release.id}`),
+      sent: () => command.mock.calls.map(([{ input }]) => input),
+      [Symbol.asyncDispose]: () => screen[Symbol.asyncDispose](),
+    };
+  };
 
+  it("drags threads into and out of a group with Boring sidebar folders", async () => {
+    using stack = new DisposableStack();
+    // Every inbox thread is grouped, so inbox has no folder until one of them is dragged.
+    const [member, ungrouped] = [thread("member", inbox, release), thread("loose", billing, null)];
+    await using sidebar = await openFolders(stack, [member, ungrouped]);
+    const { drag, folderOf, rowOf, sent } = sidebar;
+    const joins = { threadId: ungrouped.id, group: release, expectedGroup: null };
     await drag(rowOf(ungrouped)!, () => rowOf(member));
-    expect(setGroup).toHaveBeenLastCalledWith({
-      environmentId: billing.environmentId,
-      input: { threadId: ungrouped.id, group: release, expectedGroup: null },
+    expect(sent()).toEqual([joins]);
+
+    expect(folderOf(inbox)).toBeNull();
+    await drag(rowOf(member)!, () => folderOf(inbox));
+    expect(sent()).toEqual([joins, { threadId: member.id, group: null, expectedGroup: release }]);
+  });
+
+  describe("pinned threads above the folders", () => {
+    const first = thread("first", billing, null, "ir");
+    const second = thread("second", billing, null, "rj");
+    const threads = [first, second, thread("member", inbox, release)];
+
+    it("sort when one is dragged over another", async () => {
+      using stack = new DisposableStack();
+      await using sidebar = await openFolders(stack, threads);
+      await sidebar.drag(sidebar.rowOf(second)!, () => sidebar.rowOf(first));
+      await vi.waitFor(() => expect(sidebar.sent()).toHaveLength(1));
+      const { threadId, orderKey } = sidebar.sent()[0];
+      expect(threadId).toBe(second.id);
+      expect(orderKey < "ir").toBe(true);
     });
 
-    expect(inboxFolder()).toBeNull();
-    await drag(rowOf(member)!, inboxFolder);
-    expect(setGroup).toHaveBeenLastCalledWith({
-      environmentId: inbox.environmentId,
-      input: { threadId: member.id, group: null, expectedGroup: release },
+    it("join a group below that one is dropped on, and leave Pinned", async () => {
+      using stack = new DisposableStack();
+      await using sidebar = await openFolders(stack, threads);
+      await sidebar.drag(sidebar.rowOf(first)!, sidebar.heading);
+      const joins = { threadId: first.id, group: release, expectedGroup: null };
+      await vi.waitFor(() => expect(sidebar.sent()).toEqual([joins, { threadId: first.id }]));
     });
-    expect(setGroup).toHaveBeenCalledTimes(2);
   });
 });
 
@@ -3294,6 +3341,20 @@ describe("sidebar thread group collapse", () => {
     await userEvent.click(heading("snoozed"));
     await expect.element(heading("snoozed")).toHaveAttribute("aria-expanded", "true");
     expect(heading("active").getAttribute("aria-expanded")).toBe("true");
+
+    // A bulk delete must spare selected rows the heading hides.
+    const selection = useThreadSelectionStore.getState();
+    stack.defer(() => selection.clearSelection());
+    const modifier = isMacPlatform(navigator.platform) ? "Meta" : "Control";
+    for (const id of ["active-1", "snoozed-1"]) {
+      await userEvent.click(screen.getByText(id, { exact: true }), { modifiers: [modifier] });
+    }
+    expect(useThreadSelectionStore.getState().selectedThreadKeys.size).toBe(2);
+    await userEvent.click(heading("snoozed"));
+    await expect.element(heading("snoozed")).toHaveAttribute("aria-expanded", "false");
+    await userEvent.click(screen.getByText("active-1", { exact: true }), { button: "right" });
+    await expect.element(page.getByText("Delete (1)", { exact: true })).toBeVisible();
+    await userEvent.keyboard("{Escape}");
   });
 });
 

@@ -223,6 +223,7 @@ store.
 ## Account limits in the model picker (`limits`)
 
 - Files: `components/chat/ProviderUsageBars`, `components/chat/useFreshLimits`
+- Names: `**In the model picker**`
 - Commits: `77ff73de23`
 
 Nothing by hand. Nothing is stored.
