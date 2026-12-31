@@ -279,6 +279,18 @@ By hand:
 
 Stored: `t3code:settle-waits:v1`.
 
+## Snoozed threads wake when they work (`wake-on-work`)
+
+- Files: `state/wakeOnWork`
+- Names: `startWakingOnWork`
+- Commits: `COMMIT`
+
+T3 Code lets them work in their sleep on purpose, since its pull requests
+[43139](https://redirect.github.com/pingdotgg/t3code/pull/43139) and
+[44949](https://redirect.github.com/pingdotgg/t3code/pull/44949).
+
+Nothing is stored, and nothing is left to do by hand.
+
 ## Reschedule (`reschedule`)
 
 - Names: `rescheduleItems`

@@ -1,4 +1,4 @@
-// "Until thread settles", "Reschedule" and "Until the pull request changes".
+// "Until thread settles", "Reschedule", "Until the pull request changes", and snoozed threads that work again.
 exports.before = ({ start }) =>
   Promise.all([
     start("Waiting task", "tree_work"),
@@ -46,5 +46,28 @@ exports.run = async (app, [waiting, blocker, reviewed]) => {
     "it wakes with the reason",
     await becomes(async () => /#123: checks failed/.test(await app.label("Reviewed task")), 5000),
     await app.label("Reviewed task"),
+  );
+
+  // T3 Code itself lets a snoozed thread work in its sleep.
+  const [reminded, busy] = await Promise.all([
+    app.start("Reminded task", "tree_work", "remind 10"),
+    app.start("Busy task", "tree_work", "wait 7"),
+  ]);
+  for (const title of ["Busy task", "Reminded task"]) {
+    await app.select(title);
+    await app.palette("snooze", /^Snooze$/, /3 hours/);
+  }
+  const bothSlept = (await asleep(busy)) && (await asleep(reminded)) && !app.isDone(busy);
+  await app.until("the end of the work", () => app.isDone(busy), 15_000);
+  report(
+    "a thread that is snoozed at work finishes that in its sleep",
+    bothSlept && (await app.stays(() => isAsleep(busy), 1500)),
+  );
+  await app.until("the automation", () => app.turns(reminded).length === 2, 20_000);
+  const wokeAtWork = (await awake(reminded)) && !app.isDone(reminded, 2);
+  await app.until("the end of the automation", () => app.isDone(reminded, 2), 15_000);
+  report(
+    "a snoozed thread wakes when an automation gives it work, and stays awake",
+    bothSlept && wokeAtWork && (await app.stays(() => !isAsleep(reminded), 1500)),
   );
 };

@@ -85,6 +85,7 @@ import { startAwayTime } from "./state/awayTime";
 import { startPlainQuestions } from "./state/plainQuestions";
 import { startThreadTreeService } from "./state/threadTreeService";
 import { startThreadWaits } from "./state/threadWaits";
+import { startWakingOnWork } from "./state/wakeOnWork";
 
 /** Writes appearance settings onto the document, touching only the groups that changed. */
 function startClientAppearance(): void {
@@ -369,6 +370,7 @@ export function startAppServices(): AppRouter {
   startWorkspaceFocus(router);
   startThreadVisitedMigration(appAtomRegistry);
   startThreadWaits(appAtomRegistry, environmentShell.stateValueAtom, threadEnvironment);
+  startWakingOnWork();
   startThreadTreeService();
   startPlainQuestions();
   startAwayTime();
