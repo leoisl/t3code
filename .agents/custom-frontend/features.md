@@ -280,6 +280,17 @@ By hand:
 
 Stored: `t3code:settle-waits:v1`.
 
+## Snooze until the next automation (`snooze-automation`)
+
+- Files: `state/threadAutomations`
+- Names: `nextAutomation`, `readAutomations`, `startThreadAutomations`, `snoozeWhenLabel`
+- Commits: `415305c186`
+
+It is a snooze with a time like any other, so no thread has to be woken first. Nothing is stored.
+
+By hand: `resolveSnoozePresets` in `Sidebar.snooze.ts` loses `threadId`, and the four menus no longer
+pass it.
+
 ## Snoozed threads wake when they work (`wake-on-work`)
 
 - Files: `state/wakeOnWork`
