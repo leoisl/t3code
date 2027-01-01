@@ -518,6 +518,7 @@ function SnoozeMenuButton(props: {
   onDismissWoke: (() => void) | null;
 }) {
   const { open, onOpenChange, onSnooze, timestampFormat, environmentId, onDismissWoke } = props;
+  const threadId = props.thread.id;
   const gt = useGT();
   const messages = useMessages();
   // Keep a native tab stop in every row. A reverse Tab or direct focus can
@@ -587,7 +588,7 @@ function SnoozeMenuButton(props: {
   const waits = open ? pullRequestSnoozePresets([props.thread], messages) : undefined;
   const presets = open
     ? // oxlint-disable-next-line react/purity -- Presets are resolved only while the menu is open, so each opening reads a fresh time.
-      resolveSnoozePresets(new Date(), timestampFormat, environmentId, messages, waits)
+      resolveSnoozePresets(new Date(), timestampFormat, environmentId, messages, waits, threadId)
     : [];
   return (
     <Menu open={open} onOpenChange={onOpenChange}>

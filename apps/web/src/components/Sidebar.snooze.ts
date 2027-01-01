@@ -1,10 +1,12 @@
-import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
+import type { EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
 import type { TimestampFormat } from "@t3tools/contracts/settings";
 import { mSource, msg } from "gt-react";
+import { nextAutomationAt } from "@t3tools/client-runtime/state/thread-automations";
 import {
   pickSnoozePreset as pickSharedSnoozePreset,
   resolveSnoozePresets as resolveSharedSnoozePresets,
   snoozeWakeLabel,
+  snoozeWhenLabel,
   type SnoozePreset,
 } from "@t3tools/client-runtime/state/thread-settled";
 
@@ -12,21 +14,38 @@ import type { MessageResolver } from "../i18n/messages";
 import { getFormattingLocale } from "../i18n/runtime";
 import { appAtomRegistry } from "../rpc/atomRegistry";
 import { serverEnvironment } from "../state/server";
+import { readAutomations } from "../state/threadAutomations";
 import { formatShortTimestamp } from "../timestampFormat";
 import { toastManager } from "./ui/toast";
 
 export { snoozeWakeLabel, type SnoozePreset };
 
-/** The snooze menu for a thread, from its environment's presets, read when the menu opens. */
+/** The snooze menu, read when it opens. With `threadId`, for one thread, it can offer its automation. */
 export function resolveSnoozePresets(
   now: Date,
   timestampFormat: TimestampFormat,
   environmentId: EnvironmentId,
   resolve: MessageResolver = mSource,
   waits: ReadonlyArray<SnoozePreset> = [],
+  threadId?: ThreadId,
 ): ReadonlyArray<SnoozePreset> {
   const options = snoozeOptions(timestampFormat, environmentId);
-  return [...resolveSharedSnoozePresets(now, options, resolve), ...waits];
+  const nextAutomation =
+    threadId && nextAutomationAt(readAutomations(environmentId), threadId, now);
+  return [
+    ...(nextAutomation
+      ? [
+          {
+            id: "automation",
+            label: resolve(msg("Until the next automation")),
+            whenLabel: snoozeWhenLabel(nextAutomation, now, options.formatTime, options.locale),
+            snoozedUntil: nextAutomation.toISOString(),
+          },
+        ]
+      : []),
+    ...resolveSharedSnoozePresets(now, options, resolve),
+    ...waits,
+  ];
 }
 
 /** A shown menu choice as picked; see the shared `pickSnoozePreset`. */

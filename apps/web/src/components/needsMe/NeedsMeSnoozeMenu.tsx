@@ -29,7 +29,7 @@ export function NeedsMeSnoozeMenu({
   const { environmentId } = thread;
   const presets = open
     ? // oxlint-disable-next-line react/purity -- read only while the menu is open, so each opening has a fresh time
-      resolveSnoozePresets(new Date(), timestampFormat, environmentId, m)
+      resolveSnoozePresets(new Date(), timestampFormat, environmentId, m, [], thread.id)
     : [];
   return (
     <Menu open={open && !disabled} onOpenChange={onOpenChange}>

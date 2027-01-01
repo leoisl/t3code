@@ -3713,6 +3713,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
           thread.environmentId,
           messages,
           threadWaitPresets(thread, messages),
+          thread.id,
         );
         const canOperate = readEnvironmentScope(
           threadRef.environmentId,

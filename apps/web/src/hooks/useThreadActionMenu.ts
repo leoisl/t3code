@@ -179,6 +179,7 @@ export function useThreadActionMenu(input: {
       threadRef.environmentId,
       m,
       threadWaitPresets(thread, m),
+      thread.id,
     );
     const groups = joinableGroups([thread]);
     const canOperate = readEnvironmentScope(threadRef.environmentId, AuthOrchestrationOperateScope);

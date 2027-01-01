@@ -87,6 +87,7 @@ import {
 import { resolveActiveThreadRouteRef, resolveThreadRouteTarget } from "./threadRoutes";
 import { startAwayTime } from "./state/awayTime";
 import { startPlainQuestions } from "./state/plainQuestions";
+import { startThreadAutomations } from "./state/threadAutomations";
 import { startThreadTreeService } from "./state/threadTreeService";
 import { startThreadWaits } from "./state/threadWaits";
 import { startWakingOnWork } from "./state/wakeOnWork";
@@ -393,6 +394,7 @@ export function startAppServices(): AppRouter {
   startThreadVisitedMigration(appAtomRegistry);
   startThreadWaits(appAtomRegistry, environmentShell.stateValueAtom, threadEnvironment);
   startWakingOnWork();
+  startThreadAutomations();
   startThreadTreeService();
   startPlainQuestions();
   startAwayTime();

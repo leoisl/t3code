@@ -129,6 +129,8 @@ Choose **Reschedule** from a snoozed thread's menu to change its wake time.
 
 On web and desktop, a snoozed thread also wakes, and stays awake, when it takes up new work: a scheduled task or another agent writes to it, or something it watches changes. What it was already working on when you snoozed it, it finishes in its sleep. A parent that sleeps for its child threads goes back to sleep after such work. The app has to be open for this. If it wasn't, the thread wakes when you open it.
 
+On web and desktop, a thread with a [scheduled task](./project-settings.md#scheduled-tasks-and-webhooks) of its own starts its **Snooze** menu with **Until the next automation**, with the time next to it. The thread comes back when that run starts. Paused tasks, webhooks, and tasks that start a new thread for each run don't count. If you change or delete the task afterwards, the thread still wakes at the time you picked.
+
 On web and desktop, pick **Snooze → Until thread settles…** to keep a thread snoozed until another thread is settled, archived, deleted, or moved to another machine. The menu lists up to 12 open threads: those in the same group first, then those in the same project. The choice is saved in the app or browser where you made it, so the thread wakes while that one is open, or the next time you open it.
 
 On web and desktop, a thread with an open linked pull request also has **Snooze → Until the pull request changes**. The thread wakes, without starting a turn, when one of its open pull requests:
