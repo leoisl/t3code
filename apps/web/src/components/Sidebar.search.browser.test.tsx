@@ -126,7 +126,8 @@ it("reopens and clears recent searches", async () => {
   await userEvent.tab({ shift: true });
   await expect.element(search).toHaveFocus();
   await expect.element(threads).toHaveLength(2);
-  await userEvent.keyboard("{Tab}{Tab}{Tab}");
+  // "Needs me" is one stop on the way.
+  await userEvent.keyboard("{Tab}{Tab}{Tab}{Tab}");
   await expect.element(threads.first()).toHaveFocus();
 
   await search.click();

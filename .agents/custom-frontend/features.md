@@ -140,7 +140,7 @@ Stored: nothing of its own, but `t3code:sidebar:collapsed-groups` can have entri
 ## Needs me (`needs-me`)
 
 - Files: `components/needsMe/*`, `components/sidebar/SidebarNeedsMeRow`, `shortcuts/needsMeShortcut`, `routes/_chat.needs-me`, `state/awayTime`, `state/needsMe`
-- Names: `InboxIcon`
+- Names: `InboxIcon`, `"Needs me" is one stop`
 - Commits: `6c6f9310c7`, `a59d877d6b`, `85e88de376`, `7da4857760`, `64d9ff0c71`, `d7437daf5d`, `ebc1050ee1`, `1931e5d10a`, `cae17b63c9`, `96892015cd`, `4590c23943`, `778b537c29`, `f3f5ae7d9d`, `6ac376e2d4`, `c07f4e93df`, `87edeff7c9`, `694cdf9dd7`, `9bd082548a`, `73b710ecfc`, `b667e7c882`, `47fd4b971a`, `3ded568a2d`, `99e62d4ef0`
 
 The files of `answers` stay, because the chats of managers use them.
@@ -338,10 +338,11 @@ By hand: the summary in `ChildThreadApprovals.tsx`. Nothing is stored.
 
 ## Enter confirms (`multi-answer`)
 
+- Names: `onSubmit={advance}`
 - Commits: `9d3c7504d3`
 
-By hand: `onSubmit`, which `ThreadQuestion.tsx` and `besideFocus.browser.test.tsx` give to the answer
-panel. Enter then only ticks the option in focus, as in upstream's version. Nothing is stored.
+By hand: `onSubmit`, which `ThreadQuestion.tsx`, `CaptainRequests.tsx` and
+`besideFocus.browser.test.tsx` give to the answer panel. Enter then only ticks the option in focus, as in upstream's version. Nothing is stored.
 
 ## Skill file (`skill-file`)
 

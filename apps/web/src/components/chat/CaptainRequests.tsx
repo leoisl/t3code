@@ -218,6 +218,7 @@ function QuestionBody({
           return true;
         }}
         onAdvance={advance}
+        onSubmit={advance}
         onDismiss={NO_DISMISS}
         showHeader={false}
       />
