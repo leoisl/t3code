@@ -50,6 +50,20 @@ export const mayHaveParent = (
   thread.delegatedFrom === undefined &&
   thread.workflowRun === undefined;
 
+/**
+ * Whether it left the thread that started it: it moved to another machine, or to a captain, who
+ * hears of it from the server.
+ */
+export const hasLeftParent = (
+  child: Pick<OrchestrationV2ThreadShell, "lineage"> & {
+    readonly handoff?: OrchestrationV2ThreadShell["handoff"] | null;
+    readonly delegatedFrom?: OrchestrationV2ThreadShell["delegatedFrom"] | null;
+  },
+): boolean =>
+  child.handoff?.state === "departed" ||
+  !isListedThreadLineage(child.lineage) ||
+  child.delegatedFrom?.claimId !== undefined;
+
 // Missing times sort before every real one.
 const ms = (iso: string | null | undefined) =>
   iso == null ? Number.NEGATIVE_INFINITY : Date.parse(iso);
@@ -178,7 +192,7 @@ export type ChildRecord = {
   readonly ref: ScopedThreadRef;
   readonly history: ChildHistory;
   readonly thread:
-    | (Pick<OrchestrationV2AppThread, "title" | "handoff"> &
+    | (Pick<OrchestrationV2AppThread, "title" | "handoff" | "lineage" | "delegatedFrom"> &
         TreeChild & { readonly archivedAt: string | null })
     | null;
 };
@@ -195,7 +209,7 @@ export function planContinuation(
   const lines: Array<string> = [];
   for (const child of children) {
     const { ref, history, thread } = child;
-    if (thread === null || thread.handoff?.state === "departed") continue;
+    if (thread === null || hasLeftParent(thread)) continue;
     const isSettled = thread.archivedAt === null;
     if (isSettled && thread.settledOverride !== "settled") return null;
     if (!isNewsToParent(parent, thread, history)) continue;
@@ -381,7 +395,7 @@ const isAsleepByUser = ({ snoozedUntil }: Shell, now: string) =>
   ms(snoozedUntil) > ms(now) && !isChildrenSnooze(snoozedUntil);
 
 function follows(action: TreeAction, thread: Shell, child: Shell, now: string): boolean {
-  if (child.handoff?.state === "departed") return false;
+  if (hasLeftParent(child)) return false;
   if ((child.archivedAt !== null) !== (action === "restore")) return false;
   const isSettled = child.settledOverride === "settled";
   switch (action) {

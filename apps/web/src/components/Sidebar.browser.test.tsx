@@ -1487,6 +1487,27 @@ describe("threads that work in a group, or below the thread that started them", 
     };
   };
 
+  it("leaves captains on top of Active while they and their children work", async () => {
+    using stack = new DisposableStack();
+    startedBy({ "local:launched": "local:captain" });
+    const captain = { captain: { promotedAt: "2026-01-01T00:00:00.000Z" } };
+    const before = [
+      thread("busy", null, works),
+      thread("quiet", null),
+      thread("captain", null, { ...works, ...captain }),
+      thread("launched", null, works),
+    ];
+    await using sidebar = await open(stack, before);
+    await expect.element(sidebar.screen.getByText("busy", { exact: true })).toBeVisible();
+    const top = ["top > local:captain", "local:captain > local:launched"];
+    expect(sidebar.rows()).toEqual([...top, "top > local:quiet", "shelf:working > local:busy"]);
+    // Now it works below one that does not, so it comes back to Active, which is sorted anew.
+    startedBy({ "local:launched": "local:captain", "local:busy": "local:quiet" });
+    await sidebar.update([...before]);
+    const all = [...top, "top > local:quiet", "local:quiet > local:busy"];
+    await vi.waitFor(() => expect(sidebar.rows()).toEqual(all));
+  });
+
   it("lists each of them in Working, but a family only as a whole", async () => {
     using stack = new DisposableStack();
     startedBy({

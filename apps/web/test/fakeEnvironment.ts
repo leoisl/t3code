@@ -260,6 +260,7 @@ export interface FakeThread {
   readonly linkOrigin?: OrchestrationV2ThreadShell["linkOrigin"];
   readonly delegatedFrom?: OrchestrationV2ThreadShell["delegatedFrom"];
   readonly runs: ReadonlyArray<OrchestrationV2Run>;
+  /** An item of another thread shows as inherited, as in a fork of that thread. */
   readonly items: ReadonlyArray<OrchestrationV2TurnItem>;
   readonly runtimeRequests?: OrchestrationV2ThreadProjection["runtimeRequests"];
   /** What else differs from an idle thread in its row, such as its mode or an open request. */
@@ -352,8 +353,8 @@ function projectionOf(thread: FakeThread): OrchestrationV2ThreadProjection {
   const visibleTurnItems: OrchestrationV2ProjectedTurnItem[] = thread.items.map(
     (item, position) => ({
       position,
-      visibility: "local",
-      sourceThreadId: thread.id,
+      visibility: item.threadId === thread.id ? "local" : "inherited",
+      sourceThreadId: item.threadId,
       sourceItemId: item.id,
       item,
     }),

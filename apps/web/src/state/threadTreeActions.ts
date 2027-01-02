@@ -156,6 +156,8 @@ async function readChildren(
           title: child.title,
           settledOverride: child.settledOverride,
           handoff: child.handoff,
+          lineage: child.lineage,
+          delegatedFrom: child.delegatedFrom,
           createdAt: DateTime.formatIso(child.createdAt),
           updatedAt: DateTime.formatIso(child.updatedAt),
           unsettledAt: isoOf(child.unsettledAt),

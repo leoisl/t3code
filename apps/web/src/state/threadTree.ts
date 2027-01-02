@@ -14,6 +14,7 @@ import {
 import type { EnvironmentShellState } from "@t3tools/client-runtime/state/shell";
 import {
   type ChildHistory,
+  hasLeftParent,
   isChildrenSnooze,
   owedSince,
   type ReportedChildren,
@@ -173,9 +174,7 @@ export const threadKeyOf = (
 ) => scopedThreadKey(scopeThreadRef(environmentId, thread.id));
 
 export const isOpen = (thread: EnvironmentThreadShell) =>
-  thread.archivedAt === null &&
-  thread.settledOverride !== "settled" &&
-  thread.handoff?.state !== "departed";
+  thread.archivedAt === null && thread.settledOverride !== "settled" && !hasLeftParent(thread);
 
 /**
  * How much it is worth to know a child's parent at the next start: most while the child is open or

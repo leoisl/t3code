@@ -58,6 +58,7 @@ export interface SideChatParentPanel {
   readonly hostRef: ScopedThreadRef;
   readonly openToolDiff: (target: ToolCallDiffTarget) => void;
   readonly runShellCommand: (command: string) => void;
+  readonly focusComposer: () => void;
   /** An ordinary thread beside another one: its pane also takes the open thread's shortcuts. */
   readonly beside?: boolean;
 }

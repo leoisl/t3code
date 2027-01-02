@@ -151,6 +151,7 @@ describe("planContinuation", () => {
     thread: thread && {
       title: id,
       handoff: undefined,
+      lineage: parent.lineage,
       settledOverride: null,
       createdAt: at(15),
       updatedAt: at(30),
@@ -292,6 +293,12 @@ describe("threadsThatFollow", () => {
       "cd",
       "settle",
       { b: { handoff: { state: "departed" } as TreeParent["handoff"] } },
+    ],
+    [
+      "not one that a captain runs",
+      "cd",
+      "settle",
+      { b: { delegatedFrom: { claimId: "claim" } as TreeParent["delegatedFrom"] } },
     ],
     ["a snooze: open ones", "cd", "snooze", { b: settled(5) }],
     ["a snooze: also one that sleeps already", "bcd", "snooze", { b: asleep(at(50)) }],

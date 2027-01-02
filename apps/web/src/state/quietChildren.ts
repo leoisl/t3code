@@ -13,7 +13,11 @@ import {
   hasUnseenPermissionDenial,
 } from "@t3tools/client-runtime/state/thread-settled";
 import { resolveThreadListStatus } from "@t3tools/client-runtime/state/thread-status";
-import { isChildrenSnooze, mayHaveParent } from "@t3tools/client-runtime/state/thread-tree";
+import {
+  hasLeftParent,
+  isChildrenSnooze,
+  mayHaveParent,
+} from "@t3tools/client-runtime/state/thread-tree";
 import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import type { OrchestrationV2ThreadShell } from "@t3tools/contracts/orchestrationV2";
 import * as DateTime from "effect/DateTime";
@@ -140,7 +144,7 @@ export function createQuietChildren(registry: AtomRegistry.AtomRegistry) {
     // What was on hold is dealt with now, so it does not alert.
     if ((prior === "hold" || prior === "asks") && (isSettled || isPutAside(environmentId, thread)))
       return prior;
-    if (isSettled) return "normal";
+    if (isSettled || hasLeftParent(thread)) return "normal";
     const threadKey = keyOf(environmentId, thread);
     const parentKey = get(threadParentsAtom)[threadKey];
     if (parentKey === undefined && prior !== undefined && mayHaveParent(thread)) {

@@ -2,6 +2,7 @@ import { scopedThreadKey, scopeThreadRef } from "@t3tools/client-runtime/environ
 import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/models";
 import { isIndefiniteSnooze } from "@t3tools/client-runtime/state/thread-settled";
 import {
+  hasLeftParent,
   isChildrenSnooze,
   isIdleParent,
   isTogether,
@@ -48,9 +49,7 @@ interface Knowledge {
  */
 export const childrenWithHistory = (family: ThreadFamily, history: ChildHistories) =>
   family.children.flatMap(({ ref, row }) =>
-    row === null || row.handoff?.state === "departed"
-      ? []
-      : [{ ...row, ref, ...childHistoryOf(history, ref) }],
+    row === null || hasLeftParent(row) ? [] : [{ ...row, ref, ...childHistoryOf(history, ref) }],
   );
 
 const joinedSleepingGroup = (families: Families, thread: EnvironmentThreadShell) =>

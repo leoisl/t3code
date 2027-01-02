@@ -32,6 +32,8 @@ export function besideThreadPanel(threadRef: ScopedThreadRef) {
     },
     // No terminal is in sight here, so the pane offers no Run button.
     runShellCommand: () => undefined,
+    // Only a captain's pane asks for it, and this one is its own host.
+    focusComposer: () => undefined,
   } satisfies SideChatParentPanel;
 }
 

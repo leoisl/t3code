@@ -253,6 +253,36 @@ describe("startThreadTree", () => {
     expect(window.sent[0]).toMatch(/^wake/);
   });
 
+  const captain = ThreadId.make("captain");
+  it.each<[string, Row]>([
+    [
+      "here",
+      {
+        lineage: {
+          parentThreadId: captain,
+          relationshipToParent: "subagent",
+          rootThreadId: captain,
+        },
+      },
+    ],
+    [
+      "on another machine",
+      {
+        delegatedFrom: {
+          environmentId: EnvironmentId.make("far"),
+          threadId: captain,
+          claimId: "claim",
+        } as NonNullable<Row["delegatedFrom"]>,
+      },
+    ],
+  ])("no longer waits for a child that moved to a captain %s", async (_, taken) => {
+    using window = openWindow([parent(), row("child", {}), row("taken", {})]);
+    await vi.advanceTimersByTimeAsync(1_000);
+    window.show(parent(), row("child", settled), row("taken", taken));
+    await vi.advanceTimersByTimeAsync(7_000);
+    expect(window.sent[0]).toBe(continued);
+  });
+
   it("tells of a child that settled before another turn, for a stuck child or the user", async () => {
     using window = openWindow([parent()]);
     await vi.advanceTimersByTimeAsync(1_000);

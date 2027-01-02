@@ -4,6 +4,7 @@ import {
   sortInboxThreadsByReturn,
   sortWorkingThreadsBySend,
 } from "@t3tools/client-runtime/state/thread-inbox";
+import { captainsFirst } from "@t3tools/client-runtime/state/thread-list";
 
 import { threadKeyOf } from "../../lib/threadKey";
 import {
@@ -35,7 +36,7 @@ interface Holds {
 /**
  * Lists each thread with all below it in either Active or Working, also in a group, which can then
  * have a heading in both. In Working are those in which something goes on and nothing waits for the
- * user. T3 Code itself leaves the threads of a group in Active.
+ * user. T3 Code itself leaves the threads of a group in Active, and a captain, which stays there.
  */
 export function placeByWork<Lists extends WorkLists>(
   lists: Lists,
@@ -56,6 +57,7 @@ export function placeByWork<Lists extends WorkLists>(
     const all = [root, ...tree.descendantsOf(root)];
     if (held && all.some((thread) => threadKeyOf(thread) === held.key))
       return held.section === "working";
+    if (all.some((thread) => thread.captain)) return false;
     const open = all.filter((thread) => thread.settledOverride !== "settled");
     return open.some(isWorking) && open.every((thread) => isWorking(thread) || onlyWaits(thread));
   };
@@ -69,11 +71,14 @@ export function placeByWork<Lists extends WorkLists>(
     back.size === 0
       ? activeThreads
       : orderItemsByPreferredIds({
-          items: adjacentGroupMembers(
-            sortInboxThreadsByReturn(
-              [...activeThreads, ...back],
-              lists.inboxReturnAt,
-              lists.visibleThreads,
+          items: captainsFirst(
+            adjacentGroupMembers(
+              sortInboxThreadsByReturn(
+                [...activeThreads, ...back],
+                lists.inboxReturnAt,
+                lists.visibleThreads,
+              ),
+              true,
             ),
             true,
           ),
