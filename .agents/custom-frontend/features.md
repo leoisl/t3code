@@ -116,7 +116,7 @@ Stored: `t3code:thread-parents:v1`, `t3code:thread-tree-…:v1` (`since`, `sleep
 ## Working section for groups and families (`working`)
 
 - Files: `components/sidebar/workingTrees`
-- Names: `workingTrees`, `placeByWork`, `dropBesideWorking`, `fitsDrop`, `rowsByPlace`, `orderedRows`, `movableByKey`, `workingCount`, `workingKeys`, `writtenKeys`, `const found = resolveSidebarDropTarget`, `isWorking: inboxObservation`
+- Names: `workingTrees`, `placeByWork`, `dropBesideWorking`, `fitsDrop`, `rowsByPlace`, `orderedRows`, `movableByKey`, `workingCount`, `workingKeys`, `writtenKeys`, `const found = resolveSidebarDropTarget`, `isWorking: inboxObservation`, `export const captainsFirst`
 - Commits: `85fdc511cd`
 
 T3 Code keeps the threads of a group in Active on purpose. It let them leave
@@ -352,6 +352,7 @@ Nothing by hand. Nothing is stored.
 
 ## Account names (`account-names`)
 
+- Names: `resolveProviderInstanceDisplayName(provider, providers)`
 - Commits: `534f03302e`
 
 By hand: `providerInstanceProfile.ts`. The rule that sorts accounts into Work and Personal has to treat
