@@ -5,10 +5,12 @@ import { watchBack } from "./components/ui/open-popups";
 import { trackSafePolygon, type SafePolygonSide } from "./lib/safePolygon";
 import { windowControlsOverlayHeight } from "./lib/windowControlsOverlay";
 import { lastInputThreadPopout, onInputWindowChange } from "./threadPopoutStore";
+import { CUSTOM_MENU_ICON_PATHS } from "./components/customMenuIcons";
 
 const SVG_NS = "http://www.w3.org/2000/svg";
 
 const ICON_PATHS: Record<string, ReadonlyArray<{ tag: string; attrs: Record<string, string> }>> = {
+  ...CUSTOM_MENU_ICON_PATHS,
   archive: [
     { tag: "rect", attrs: { width: "20", height: "5", x: "2", y: "3", rx: "1" } },
     { tag: "path", attrs: { d: "M4 8v11a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8" } },
@@ -61,6 +63,18 @@ const ICON_PATHS: Record<string, ReadonlyArray<{ tag: string; attrs: Record<stri
     { tag: "line", attrs: { x1: "4", x2: "20", y1: "15", y2: "15" } },
     { tag: "line", attrs: { x1: "10", x2: "8", y1: "3", y2: "21" } },
     { tag: "line", attrs: { x1: "16", x2: "14", y1: "3", y2: "21" } },
+  ],
+  "ship-wheel": [
+    { tag: "circle", attrs: { cx: "12", cy: "12", r: "8" } },
+    { tag: "path", attrs: { d: "M12 2v7.5" } },
+    { tag: "path", attrs: { d: "m19 5-5.23 5.23" } },
+    { tag: "path", attrs: { d: "M22 12h-7.5" } },
+    { tag: "path", attrs: { d: "m19 19-5.23-5.23" } },
+    { tag: "path", attrs: { d: "M12 14.5V22" } },
+    { tag: "path", attrs: { d: "M10.23 13.77 5 19" } },
+    { tag: "path", attrs: { d: "M9.5 12H2" } },
+    { tag: "path", attrs: { d: "M10.23 10.23 5 5" } },
+    { tag: "circle", attrs: { cx: "12", cy: "12", r: "2.5" } },
   ],
   "list-tree": [
     { tag: "path", attrs: { d: "M21 12h-8" } },
@@ -393,6 +407,7 @@ export function showContextMenuFallback<T extends string>(
           break;
         case " ":
         case "Enter":
+          if (event.repeat) break;
           // Keyboard activation must not depend on the opening pointer gesture's frame.
           canDismissFromPointer = true;
           buttons[index]?.click();
@@ -401,6 +416,7 @@ export function showContextMenuFallback<T extends string>(
           if (level === 0) return;
         // Fall through to cancel this submenu only.
         case "Escape":
+          if (event.key === "Escape" && event.repeat) break;
           closeMenu(level);
           break;
         case "Tab":
@@ -757,6 +773,19 @@ export function showContextMenuFallback<T extends string>(
         inner.appendChild(button);
       }
 
+      // Hover moves focus. A wheel scroll can hide that action without moving the pointer,
+      // leaving Enter to activate an invisible row or its detached submenu.
+      inner.addEventListener("scroll", () => {
+        const focused = ownerDocument.activeElement;
+        const trigger = submenuTriggerStack[level + 1];
+        const row = focused && inner.contains(focused) ? focused : trigger;
+        if (!row) return;
+        const bounds = inner.getBoundingClientRect();
+        const rect = row.getBoundingClientRect();
+        if (rect.bottom > bounds.top && rect.top < bounds.bottom) return;
+        closeMenusFromLevel(level + 1);
+        menu.focus({ preventScroll: true });
+      });
       menu.appendChild(inner);
 
       menu.addEventListener("mouseenter", () => {

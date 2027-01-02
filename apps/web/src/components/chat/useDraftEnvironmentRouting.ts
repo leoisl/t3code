@@ -46,6 +46,7 @@ import { readInitialBranchRefs } from "../../state/queries";
 import { resolveDefaultWorktreeBaseBranch } from "@t3tools/client-runtime/state/vcs";
 import { seedDraftModelSelection } from "../../lib/seedDraftModelSelection";
 import { draftFanoutSelectionsAtom } from "./chatViewSend";
+import { readDraftProfile, useStaysInProfile } from "../../lib/newThreadProfile";
 
 interface DraftEnvironmentRoutingInput {
   readonly draftId: DraftId | null;
@@ -144,6 +145,12 @@ export function useDraftEnvironmentRouting(input: DraftEnvironmentRoutingInput) 
       (!composerHasAttachments &&
         !draftThread?.promotedTo &&
         environmentById.get(balancedId)?.connection.phase !== "connected"));
+  // On another machine the same id can name an account of the other profile.
+  const staysInProfile = useStaysInProfile({
+    draft: draftThread,
+    instanceId: activeProviderInstanceId,
+    providersByEnvironment,
+  });
   const eligibleEnvironmentIds = automaticEnvironment
     ? logicalProjectEnvironments
         .filter((candidate) => {
@@ -158,6 +165,7 @@ export function useDraftEnvironmentRouting(input: DraftEnvironmentRoutingInput) 
                   (activeProviderInstanceId === null ||
                     provider.instanceId === activeProviderInstanceId) &&
                   provider.driver === selectedProvider &&
+                  staysInProfile(candidate.environmentId, provider.instanceId) &&
                   (environment.serverConfig?.settings
                     ? resolveReportedProviderEnabled(
                         environment.serverConfig.settings,
@@ -603,6 +611,7 @@ export function useDraftEnvironmentRouting(input: DraftEnvironmentRoutingInput) 
         if (nextPrompt !== prompt) setPrompt(draftId, nextPrompt);
       }
       const moved = changesProject(currentDraft, projectRef);
+      const profile = readDraftProfile(draftId);
       const keptBase =
         moved &&
         base !== null &&
@@ -632,7 +641,7 @@ export function useDraftEnvironmentRouting(input: DraftEnvironmentRoutingInput) 
           ...keptBase,
         });
       }
-      if (moved) seedDraftModelSelection(draftId, projectRef);
+      if (moved) seedDraftModelSelection(draftId, projectRef, profile);
     };
     const finish = () => {
       if (environmentChangeRef.current === request) environmentChangeRef.current = null;

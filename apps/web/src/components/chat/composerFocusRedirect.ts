@@ -1,6 +1,7 @@
 import { surfaceShortcutKey } from "~/lib/surfaceShortcutKey";
 import { OPEN_MODAL_DIALOG_SELECTOR, OPEN_SHEET_SELECTOR } from "~/lib/openModal";
 import { eventDocument, isElementOfAnyWindow } from "~/lib/ownerWindow";
+import { isInSideChatPane, sideChatPaneOf } from "~/lib/sideChatPane";
 import { splitTransferredFiles } from "./workspaceFileDrop";
 
 export const TYPE_TO_FOCUS_EDITABLE_SELECTOR = [
@@ -37,6 +38,15 @@ export const TYPE_TO_FOCUS_FLOATING_LAYER_SELECTOR = [
   '[data-slot="autocomplete-popup"]:is([data-open],[data-ending-style])',
   '[data-context-menu="true"]',
 ].join(",");
+
+/** Whether a dialog, menu or other popup covers the Settings or Usage modal. Layers left open behind that modal are inert. */
+export function isLayerOpenAboveAppModal(): boolean {
+  return Array.from(
+    document.querySelectorAll(
+      `:is(${TYPE_TO_FOCUS_FLOATING_LAYER_SELECTOR}):not([data-app-modal])`,
+    ),
+  ).some((layer) => layer.closest("[inert], [data-base-ui-inert]") === null);
+}
 
 /** Whether a modal covers a chat's composer. The right panel's sheet can hold a side chat, so it covers only the main chat. */
 export function isComposerBehindModal(doc: Document, chat: { readonly embedded: boolean }) {
@@ -77,6 +87,10 @@ const SECRET_REQUEST_SELECTOR = '[data-v2-item-type="secret_request"]';
 const SURFACE_LAUNCHER_KEYS_ATTRIBUTE = "data-surface-launcher-keys";
 const PENDING_USER_INPUT_OPTIONS_ATTRIBUTE = "data-pending-user-input-options";
 
+export function pendingUserInputOptionsHaveFocus(doc: Document): boolean {
+  return doc.activeElement?.closest(`[${PENDING_USER_INPUT_OPTIONS_ATTRIBUTE}]`) != null;
+}
+
 // The right-panel launcher registers its own window capture listener when it
 // mounts. When the panel opens after page load that listener runs after ours,
 // so we must leave its letters alone or the composer takes them first.
@@ -93,8 +107,11 @@ function isSurfaceLauncherKey(event: KeyboardEvent): boolean {
 // shortcuts, so leave active option digits alone instead of typing into the composer.
 function isPendingUserInputOptionKey(event: KeyboardEvent): boolean {
   if (!/^[1-9]$/.test(event.key)) return false;
-  const rawCount = eventDocument(event)
-    .querySelector(`[${PENDING_USER_INPUT_OPTIONS_ATTRIBUTE}]`)
+  const pane = sideChatPaneOf(event.target);
+  const rawCount = Array.from(
+    eventDocument(event).querySelectorAll(`[${PENDING_USER_INPUT_OPTIONS_ATTRIBUTE}]`),
+  )
+    .find((options) => sideChatPaneOf(options) === pane)
     ?.getAttribute(PENDING_USER_INPUT_OPTIONS_ATTRIBUTE);
   if (!rawCount) return false;
   const optionCount = Number.parseInt(rawCount, 10);
@@ -139,8 +156,8 @@ export function shouldRedirectInputToComposer(event: Event): boolean {
   const doc = eventDocument(event);
   if (doc.fullscreenElement) return false;
   if (doc.querySelector(TYPE_TO_FOCUS_FLOATING_LAYER_SELECTOR)) return false;
-  if (doc.querySelector('[data-chat-column-maximized-away="true"]')) return false;
-  return true;
+  if (isInSideChatPane(event.target)) return true;
+  return doc.querySelector('[data-chat-column-maximized-away="true"]') === null;
 }
 
 export function shouldTypeToFocusComposer(event: KeyboardEvent): boolean {

@@ -15,17 +15,38 @@ function humanizeSlug(slug: string): string {
     .replace(/\b\w/g, (char) => char.toUpperCase());
 }
 
+type ProviderInstanceNameSource = Pick<ServerProvider, "instanceId" | "driver" | "displayName">;
+
+/** The name provider settings shows: the configured one, else the driver label. */
+function providerSettingsName(snapshot: ProviderInstanceNameSource): string {
+  return (
+    snapshot.displayName?.trim() ||
+    PROVIDER_DISPLAY_NAMES[snapshot.driver] ||
+    humanizeSlug(snapshot.driver)
+  );
+}
+
+/**
+ * Pass the environment's `providers` wherever they are at hand: accounts of one provider that share
+ * a name then read "Codex" and "Codex (pool)", from the instance id `codex_pool`. As with badges, a
+ * disabled account only counts beside another disabled one.
+ */
 export function resolveProviderInstanceDisplayName(
-  snapshot: Pick<ServerProvider, "instanceId" | "driver" | "displayName">,
+  snapshot: ProviderInstanceNameSource & Partial<Pick<ServerProvider, "enabled">>,
+  providers: ReadonlyArray<ProviderInstanceNameSource & Pick<ServerProvider, "enabled">> = [],
 ): string {
-  const trimmedSnapshotName = snapshot.displayName?.trim();
-  const kindLabel = PROVIDER_DISPLAY_NAMES[snapshot.driver] ?? humanizeSlug(snapshot.driver);
-  if (trimmedSnapshotName && trimmedSnapshotName !== kindLabel) return trimmedSnapshotName;
-  if (snapshot.instanceId !== defaultInstanceIdForDriver(snapshot.driver)) {
-    const humanized = humanizeSlug(snapshot.instanceId);
-    if (humanized.length > 0) return humanized;
-  }
-  return trimmedSnapshotName || kindLabel;
+  const { driver, instanceId } = snapshot;
+  const name = providerSettingsName(snapshot);
+  if (instanceId === defaultInstanceIdForDriver(driver)) return name;
+  const isShared = providers.some(
+    (other) =>
+      other.instanceId !== instanceId &&
+      other.driver === driver &&
+      (other.enabled || snapshot.enabled === false) &&
+      providerSettingsName(other) === name,
+  );
+  if (!isShared) return name;
+  return `${name} (${instanceId.startsWith(`${driver}_`) ? instanceId.slice(driver.length + 1) : instanceId})`;
 }
 
 // Stripping punctuation from "#️⃣ Work" leaves marks that cannot supply an initial.
@@ -52,7 +73,8 @@ function providerInstanceWords(label: string): string[] {
       .split(/\s+/u)
       .map((word) => word.replace(/^['’]+|['’]+$/gu, ""))
       .filter(hasVisibleGlyph);
-  let words = toWords(label.normalize("NFC").replace(/[^\P{P}'’]+/gu, " "));
+  // Hermes never matches [^\P{P}'’], so a lookahead keeps the apostrophes.
+  let words = toWords(label.normalize("NFC").replace(/(?:(?!['’])\p{P})+/gu, " "));
   if (words.length === 1) words = toWords(words[0]!.replace(/(\p{Ll})(\p{Lu})/gu, "$1 $2"));
   return words;
 }
@@ -98,13 +120,17 @@ function distinguishingInitials(
  * Siblings sharing a logo can share initials too ("Job Harness · Owen" and "Job Harness · Angel"
  * are both JH), so their badges drop the words they all start with and read OW and AN. Every
  * sibling is assigned at once, reserving each pick, so no two badges end up on the same pair.
+ * The default account picks first, so every client gives an account the same letters.
  */
 export function resolveProviderInstanceInitials(
   entry: ProviderInstanceInitialsEntry,
   entries: Iterable<ProviderInstanceInitialsEntry>,
 ): string {
   const initials = providerInstanceInitials(entry.displayName);
-  const siblings = Array.from(entries).filter((candidate) => isBadgeSibling(entry, candidate));
+  const defaultId = defaultInstanceIdForDriver(entry.driverKind);
+  const siblings = Array.from(entries)
+    .filter((candidate) => isBadgeSibling(entry, candidate))
+    .sort((a, b) => Number(b.instanceId === defaultId) - Number(a.instanceId === defaultId));
   const siblingInitials = siblings.map((sibling) => providerInstanceInitials(sibling.displayName));
   const taken = new Set(siblingInitials);
   for (const [index, sibling] of siblings.entries()) {

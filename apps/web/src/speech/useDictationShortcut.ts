@@ -5,6 +5,7 @@ import { useEffect, useRef, type RefObject } from "react";
 import { isCommandPaletteOpen } from "../commandPaletteBus";
 import {
   ESCAPE_LAYER_SELECTOR,
+  isComposerBehindModal,
   threadFindTakesEscape,
 } from "../components/chat/composerFocusRedirect";
 import { stashDrawerTakesEscape } from "../components/chat/ComposerStashMenu";
@@ -23,6 +24,7 @@ function shouldFinishDictationOnRelease(mode: "auto" | "hold" | "toggle", elapse
 
 type SpeechActions = {
   available: boolean;
+  setup?: { open: boolean };
   state: VoiceInputState;
   start(): Promise<void>;
   stop(): Promise<void>;
@@ -66,7 +68,13 @@ function ownsShortcut(targets: ShortcutTargets, id: symbol, view: Window) {
   if (busy) return busy[0] === id;
   const focused =
     entries.find(([, read]) => read().ownsFocus?.()) ??
-    entries.find(([, read]) => read().targetRef?.current?.contains(view.document.activeElement));
+    entries.find(([, read]) => read().targetRef?.current?.contains(view.document.activeElement)) ??
+    // Focus on the messages of a thread in the side panel means that thread's composer.
+    entries.find(([, read]) =>
+      read()
+        .targetRef?.current?.closest("[data-side-chat-pane]")
+        ?.contains(view.document.activeElement),
+    );
   if (focused) return focused[0] === id;
   return entries.find(([, read]) => !read().targetRef && !read().ownsFocus)?.[0] === id;
 }
@@ -252,6 +260,11 @@ export function useDictationShortcut(input: ShortcutInput) {
       event.preventDefault();
       event.stopPropagation();
       if (event.repeat || (!canStart && speech.state.phase !== "recording")) return;
+      // A dialog covers the main composer (the untargeted editor), except its own voice setup.
+      const { targetRef, ownsFocus } = current.current;
+      const canBeCovered = !targetRef && !ownsFocus && !speech.setup?.open;
+      if (canStart && canBeCovered && isComposerBehindModal(view.document, { embedded: false }))
+        return;
       // macOS may omit the previous non-modifier keyup while Command is held.
       endHold();
       holdGeneration += 1;

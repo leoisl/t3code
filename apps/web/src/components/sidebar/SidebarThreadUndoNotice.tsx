@@ -30,6 +30,14 @@ const SHORT_SUMMARY = {
         other: part`Snoozed ${{ count }},`,
       },
     )}`,
+  Rescheduled: ({ count }: { count: number }) =>
+    msg`${plural(
+      { count },
+      {
+        "=1": "Rescheduled,",
+        other: part`Rescheduled ${{ count }},`,
+      },
+    )}`,
   Unpinned: ({ count }: { count: number }) =>
     msg`${plural(
       { count },
@@ -44,6 +52,22 @@ const SHORT_SUMMARY = {
       {
         "=1": "Archived,",
         other: part`Archived ${{ count }},`,
+      },
+    )}`,
+  MovedToCaptain: ({ count }: { count: number }) =>
+    msg`${plural(
+      { count },
+      {
+        "=1": "Moved,",
+        other: part`Moved ${{ count }},`,
+      },
+    )}`,
+  RemovedFromCaptain: ({ count }: { count: number }) =>
+    msg`${plural(
+      { count },
+      {
+        "=1": "Removed,",
+        other: part`Removed ${{ count }},`,
       },
     )}`,
   Discarded: ({ count }: { count: number }) =>

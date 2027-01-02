@@ -6,31 +6,14 @@ import {
 } from "@t3tools/client-runtime/state/project-grouping";
 import type { EnvironmentProject } from "@t3tools/client-runtime/state/shell";
 
-import { hasPendingKeys } from "../components/chat/pendingKeys";
-import { countPreparingComposerImages } from "../components/chat/preparingComposerImages";
 import { carryFanoutSelections } from "../components/chat/useDraftEnvironmentRouting";
-import {
-  composerDraftHasUserContent,
-  composerTargetKey,
-  type DraftId,
-  useComposerDraftStore,
-} from "../composerDraftStore";
+import { type DraftId, useComposerDraftStore } from "../composerDraftStore";
+import { draftHasUnsentWork } from "./draftHasUnsentWork";
 import { getClientSettings } from "../hooks/useSettings";
-import { hasActiveVoiceInput } from "../speech/voiceInputSession";
 import { trackPendingWorkspaceDefault } from "./draftWorkspaceDefaults";
+import { readDraftProfile } from "./newThreadProfile";
 import { retargetDraftWorkspace } from "./retargetDraftWorkspace";
 import { seedDraftModelSelection } from "./seedDraftModelSelection";
-
-/** Whether a draft holds content, preparing images, pending keys or active dictation. */
-export function draftHasUnsentWork(draftId: DraftId): boolean {
-  const key = composerTargetKey(draftId);
-  return (
-    composerDraftHasUserContent(useComposerDraftStore.getState().getComposerDraft(draftId)) ||
-    countPreparingComposerImages(key) > 0 ||
-    hasPendingKeys(key) ||
-    hasActiveVoiceInput(key)
-  );
-}
 
 /**
  * Moves an unsent draft with content, preparing images, pending keys or active dictation to
@@ -51,6 +34,7 @@ export function moveDraftToProject(draftId: DraftId, project: EnvironmentProject
     return false;
   }
   const projectRef = scopeProjectRef(project.environmentId, project.id);
+  const profile = readDraftProfile(draftId);
   carryFanoutSelections(session, project.environmentId);
   store.setLogicalProjectDraftThreadId(
     deriveLogicalProjectKeyFromSettings(
@@ -73,6 +57,6 @@ export function moveDraftToProject(draftId: DraftId, project: EnvironmentProject
       })),
     );
   }
-  seedDraftModelSelection(draftId, projectRef);
+  seedDraftModelSelection(draftId, projectRef, profile);
   return true;
 }

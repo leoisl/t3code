@@ -1,5 +1,6 @@
 // oxlint-disable effecttsgo/global-date -- UI snooze presets use local calendar boundaries and Intl labels.
 import * as DateTime from "effect/DateTime";
+import type { ScopedThreadRef } from "@t3tools/contracts/environment";
 import {
   DEFAULT_SNOOZE_PRESETS,
   INDEFINITE_SNOOZE_UNTIL,
@@ -213,7 +214,7 @@ const WEEKDAY_INDEX = {
   saturday: 6,
 } as const;
 
-function isIndefiniteSnooze(snoozedUntil: string): boolean {
+export function isIndefiniteSnooze(snoozedUntil: string): boolean {
   return Date.parse(snoozedUntil) >= Date.parse(INDEFINITE_SNOOZE_UNTIL);
 }
 
@@ -222,6 +223,15 @@ export interface SnoozePreset {
   readonly label: string;
   readonly whenLabel: string;
   readonly snoozedUntil: string;
+  /** The snooze also ends once this thread settles, or one of its open pull requests changes. */
+  readonly wait?:
+    | {
+        readonly blocker: ScopedThreadRef;
+        readonly blockerTitleSnapshot: string;
+        readonly wakesWithBlocker?: boolean;
+      }
+    | "pull-request"
+    | undefined;
 }
 
 export interface SnoozePresetOptions {
@@ -235,6 +245,27 @@ let timeOfDayFormat: Intl.DateTimeFormat | undefined;
 function snoozeTimeOfDayLabel(date: Date): string {
   timeOfDayFormat ??= new Intl.DateTimeFormat(undefined, { hour: "numeric", minute: "2-digit" });
   return timeOfDayFormat.format(date);
+}
+
+const isSameLocalDay = (a: Date, b: Date) =>
+  a.getDate() === b.getDate() &&
+  a.getMonth() === b.getMonth() &&
+  a.getFullYear() === b.getFullYear();
+
+const snoozeDayFormats = new Map<string, Intl.DateTimeFormat>();
+/** Reuses its formatters, like the time above. In UTC, so that they outlive a time zone change. */
+function snoozeDayLabel(
+  date: Date,
+  locale: string | undefined,
+  options: Intl.DateTimeFormatOptions,
+): string {
+  const key = `${locale}:${Object.keys(options).join()}`;
+  let format = snoozeDayFormats.get(key);
+  if (!format) {
+    format = new Intl.DateTimeFormat(locale, { ...options, timeZone: "UTC" });
+    snoozeDayFormats.set(key, format);
+  }
+  return format.format(Date.UTC(date.getFullYear(), date.getMonth(), date.getDate()));
 }
 
 // Build the local date and time in one constructor call: advancing a Date that sits
@@ -341,6 +372,28 @@ function nextSnoozeOccurrence(wake: Date, now: Date): Date {
   return later.getTimezoneOffset() === laterOffset ? later : wake;
 }
 
+/** The wake's time, with its day unless that is today. */
+export function snoozeWhenLabel(
+  wake: Date,
+  now: Date,
+  formatTime: (date: Date) => string = snoozeTimeOfDayLabel,
+  locale?: string,
+): string {
+  const time = formatTime(wake);
+  if (isSameLocalDay(wake, now)) return time;
+  // A weekday alone is ambiguous a week or more out ("Thu" on a Thursday), so name the date.
+  const weekOut = snoozeDateAt(now, 7, 0, 0);
+  const day: Intl.DateTimeFormatOptions =
+    wake < weekOut
+      ? { weekday: "short" }
+      : {
+          month: "short",
+          day: "numeric",
+          ...(wake.getFullYear() === now.getFullYear() ? {} : { year: "numeric" }),
+        };
+  return `${snoozeDayLabel(wake, locale, day)} ${time}`;
+}
+
 export function resolveSnoozePreset(
   setting: SnoozePresetSetting,
   now: Date,
@@ -367,24 +420,10 @@ export function resolveSnoozePreset(
   const label = snoozePresetLabel(setting, daysAhead, resolve);
   // Durations and "Next week" don't name the wake day, so a wake on another day shows it.
   const labelNamesDay = setting.kind === "at" && !(daysAhead > 1 && setting.day === "monday");
-  const time = formatTime(wake);
-  // A weekday alone is ambiguous a week or more out ("Thu" on a Thursday), so name the date.
-  const weekOut = snoozeDateAt(now, 7, 0, 0);
-  const day: Intl.DateTimeFormatOptions =
-    wake < weekOut
-      ? { weekday: "short" }
-      : {
-          month: "short",
-          day: "numeric",
-          year: wake.getFullYear() === now.getFullYear() ? undefined : "numeric",
-        };
   return {
     id: snoozePresetId(setting),
     label,
-    whenLabel:
-      labelNamesDay || wake.toDateString() === now.toDateString()
-        ? time
-        : `${wake.toLocaleDateString(locale, day)} ${time}`,
+    whenLabel: labelNamesDay ? formatTime(wake) : snoozeWhenLabel(wake, now, formatTime, locale),
     snoozedUntil: wake.toISOString(),
   };
 }

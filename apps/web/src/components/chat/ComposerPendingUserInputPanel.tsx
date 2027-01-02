@@ -8,13 +8,14 @@ import {
   useEffect,
   useEffectEvent,
   useId,
+  useLayoutEffect,
   useRef,
   useState,
   useSyncExternalStore,
 } from "react";
-import { flushSync } from "react-dom";
-import { BackgroundThreadContext } from "./backgroundThread";
+import { BackgroundThreadContext, HiddenThreadContext } from "./backgroundThread";
 import { useStableCallback } from "~/hooks/useStableCallback";
+import { isCommandPaletteOpen } from "../../commandPaletteBus";
 import { type PendingUserInput } from "../../session-logic";
 import type { PendingUserInputDraftAnswer } from "@t3tools/client-runtime/state/pending-user-input";
 import { derivePendingUserInputProgress } from "../../pendingUserInput";
@@ -41,7 +42,11 @@ interface PendingUserInputPanelProps {
   /** False when the option could not be taken; the panel then neither selects nor advances. */
   onToggleOption: (questionId: string, optionValue: string) => boolean;
   onAdvance: () => void;
+  /** Does what the composer's Submit button does. */
+  onSubmit: () => void;
   onDismiss: (requestId: RuntimeRequestId) => void;
+  /** False where a card around the question has a header of its own. */
+  showHeader?: boolean;
 }
 
 export const ComposerPendingUserInputPanel = memo(function ComposerPendingUserInputPanel({
@@ -55,7 +60,9 @@ export const ComposerPendingUserInputPanel = memo(function ComposerPendingUserIn
   questionIndex,
   onToggleOption,
   onAdvance,
+  onSubmit,
   onDismiss,
+  showHeader = true,
 }: PendingUserInputPanelProps) {
   if (pendingUserInputs.length === 0) return null;
   const activePrompt = pendingUserInputs[0];
@@ -74,10 +81,14 @@ export const ComposerPendingUserInputPanel = memo(function ComposerPendingUserIn
       questionIndex={questionIndex}
       onToggleOption={onToggleOption}
       onAdvance={onAdvance}
+      onSubmit={onSubmit}
       onDismiss={onDismiss}
+      showHeader={showHeader}
     />
   );
 });
+
+const ENTER_IGNORED_AFTER_MOVE_MS = 500;
 
 const ComposerPendingUserInputCard = memo(function ComposerPendingUserInputCard({
   embedded,
@@ -90,7 +101,9 @@ const ComposerPendingUserInputCard = memo(function ComposerPendingUserInputCard(
   questionIndex,
   onToggleOption,
   onAdvance,
+  onSubmit,
   onDismiss,
+  showHeader,
 }: {
   embedded: boolean;
   prompt: PendingUserInput;
@@ -102,14 +115,18 @@ const ComposerPendingUserInputCard = memo(function ComposerPendingUserInputCard(
   questionIndex: number;
   onToggleOption: (questionId: string, optionValue: string) => boolean;
   onAdvance: () => void;
+  onSubmit: () => void;
   onDismiss: (requestId: RuntimeRequestId) => void;
+  showHeader: boolean;
 }) {
   const gt = useGT();
   // Message-mode requests remain answerable after their provider turn ends.
   const canRespond = prompt.responseCapability !== "not_resumable";
   const responseDisabled = disabled || isResponding || !canRespond;
   const autoAdvanceTimerRef = useRef<number | null>(null);
+  const ignoreEnterUntilRef = useRef(0);
   const optionsRef = useRef<HTMLDivElement>(null);
+  const focusedQuestionRef = useRef<{ id: string; multiSelect: boolean } | null>(null);
   const questionTextId = useId();
   const advance = useStableCallback(onAdvance);
   const [optimisticSingleSelect, setOptimisticSingleSelect] = useState<{
@@ -159,7 +176,28 @@ const ComposerPendingUserInputCard = memo(function ComposerPendingUserInputCard(
   }, [progress.customAnswer]);
 
   // The panel's own window: a thread pop-out has its own keys and focus.
-  const ownerDocument = useOwnerWindow().document;
+  const ownerWindow = useOwnerWindow();
+  const ownerDocument = ownerWindow.document;
+
+  const activeQuestionId = activeQuestion?.id;
+  const activeQuestionMultiSelect = activeQuestion?.multiSelect === true;
+  // Submit can wait for an image, so focus follows the question change, not the key press.
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- the next question's options replace the focused one, so focus would fall to <body>
+  useLayoutEffect(() => {
+    const previous = focusedQuestionRef.current;
+    if (!previous || previous.id === activeQuestionId) return;
+    focusedQuestionRef.current = null;
+    const options = optionsRef.current;
+    if (!options || ownerDocument.activeElement !== ownerDocument.body) return;
+    (
+      options.querySelector<HTMLElement>('[aria-pressed="true"]') ??
+      options.querySelector<HTMLElement>("button")
+    )?.focus();
+    // A quick second Enter was meant for the previous question, not for one nobody has read.
+    if (previous.multiSelect || activeQuestionMultiSelect) {
+      ignoreEnterUntilRef.current = performance.now() + ENTER_IGNORED_AFTER_MOVE_MS;
+    }
+  }, [activeQuestionId, activeQuestionMultiSelect, ownerDocument]);
 
   const handleOptionSelection = (questionId: string, optionValue: string) => {
     if (disabled || isResponding) return;
@@ -174,27 +212,21 @@ const ComposerPendingUserInputCard = memo(function ComposerPendingUserInputCard(
     }
     autoAdvanceTimerRef.current = window.setTimeout(() => {
       autoAdvanceTimerRef.current = null;
-      const hadFocus = optionsRef.current?.contains(ownerDocument.activeElement) ?? false;
-      flushSync(advance);
-      // The next question's options replace the focused one, so focus would fall to <body>.
-      const options = optionsRef.current;
-      if (!hadFocus || !options || options.contains(ownerDocument.activeElement)) return;
-      (
-        options.querySelector<HTMLElement>('[aria-pressed="true"]') ??
-        options.querySelector<HTMLElement>("button")
-      )?.focus();
+      advance();
     }, 200);
   };
 
   const selectOptionFromShortcut = useEffectEvent(handleOptionSelection);
-  const backgroundThread = use(BackgroundThreadContext);
+  // A thread in sight that stands down is the one on the right: it takes the keys of its pane.
+  const inPane = use(BackgroundThreadContext);
+  const hiddenThread = use(HiddenThreadContext);
   const shortcutOptionCount =
-    activeQuestion && !responseDisabled && !isCollapsed && !backgroundThread
+    activeQuestion && !responseDisabled && !isCollapsed && !hiddenThread
       ? Math.min(activeQuestion.options.length, 9)
       : 0;
   const answerBoxFocused = useSyncExternalStore(
     (onChange) => subscribeToDocumentFocus(ownerDocument, onChange),
-    () => isComposerEditorElement(ownerDocument.activeElement),
+    () => isComposerEditorElement(ownerDocument.activeElement, inPane),
   );
   const shortcutBadgePrefix =
     shortcutOptionCount > 0 && answerBoxFocused
@@ -209,10 +241,10 @@ const ComposerPendingUserInputCard = memo(function ComposerPendingUserInputCard(
     const handler = (event: globalThis.KeyboardEvent) => {
       if (event.defaultPrevented) return;
       const target = event.target;
-      if (isInSideChatPane(target)) return;
+      if (isInSideChatPane(target) !== inPane) return;
       // Focus starts in the answer box, where a bare digit types, so a modifier selects there.
       let digit: number;
-      if (isComposerEditorElement(target)) {
+      if (isComposerEditorElement(target, inPane)) {
         digit = answerBoxShortcutDigit(event);
       } else {
         if (event.metaKey || event.ctrlKey || event.altKey) return;
@@ -232,14 +264,18 @@ const ComposerPendingUserInputCard = memo(function ComposerPendingUserInputCard(
       if (optionIndex >= activeQuestion.options.length) return;
       const option = activeQuestion.options[optionIndex];
       if (!option) return;
-      if (ownerDocument.querySelector(ESCAPE_LAYER_SELECTOR) !== null) return;
+      if (
+        isCommandPaletteOpen(ownerWindow) ||
+        ownerDocument.querySelector(ESCAPE_LAYER_SELECTOR) !== null
+      )
+        return;
       event.preventDefault();
       if (event.repeat) return;
       selectOptionFromShortcut(activeQuestion.id, option.value ?? option.label);
     };
     ownerDocument.addEventListener("keydown", handler);
     return () => ownerDocument.removeEventListener("keydown", handler);
-  }, [activeQuestion, shortcutOptionCount, ownerDocument]);
+  }, [activeQuestion, inPane, shortcutOptionCount, ownerDocument, ownerWindow]);
 
   if (!activeQuestion) {
     return null;
@@ -263,67 +299,69 @@ const ComposerPendingUserInputCard = memo(function ComposerPendingUserInputCard(
         setCollapsedQuestionId(open ? null : activeQuestion.id);
       }}
     >
-      <CollapsibleTrigger
-        render={<ComposerBanner.Row render={<button type="button" />} />}
-        title={
-          isCollapsed
-            ? gt`Show the question and its options`
-            : gt`Hide the question and its options`
-        }
-        data-pending-user-input-toggle={isCollapsed ? "collapsed" : "expanded"}
-        className="px-4 py-1.5"
-      >
-        <ComposerBanner.Content>
-          <span
-            className={cn(
-              "min-w-0 text-muted-foreground",
-              isCollapsed ? "max-w-1/2 truncate" : "wrap-anywhere",
-            )}
-            dir={textDirection(activeQuestion.header)}
-          >
-            {activeQuestion.header}
-          </span>
-          {isCollapsed ? (
-            <>
-              <ComposerBanner.Separator />
-              <span
-                className={cn("min-w-0 flex-1 truncate text-secondary-label", questionTextAlign)}
-                dir={markdownProseDirection(activeQuestion.question)}
-              >
-                {activeQuestion.question}
-              </span>
-            </>
-          ) : null}
-        </ComposerBanner.Content>
-        <ComposerBanner.Actions className="gap-0">
-          {prompt.questions.length > 1 ? (
-            <ComposerBanner.Count>
-              {questionIndex + 1}/{prompt.questions.length}
-            </ComposerBanner.Count>
-          ) : null}
-          <ComposerBanner.ToggleIcon expanded={!isCollapsed} />
-          {prompt.dismissible ? (
-            <ComposerBanner.Dismiss
-              render={<span role="button" tabIndex={0} />}
-              aria-label={gt`Dismiss question without answering`}
-              title={gt`Dismiss question without answering`}
-              disabled={isResponding}
-              data-pending-user-input-dismiss
-              onClick={(event) => {
-                event.preventDefault();
-                event.stopPropagation();
-                onDismiss(prompt.requestId);
-              }}
-              onKeyDown={(event) => {
-                if (event.key !== "Enter" && event.key !== " ") return;
-                event.preventDefault();
-                event.stopPropagation();
-                onDismiss(prompt.requestId);
-              }}
-            />
-          ) : null}
-        </ComposerBanner.Actions>
-      </CollapsibleTrigger>
+      {showHeader ? (
+        <CollapsibleTrigger
+          render={<ComposerBanner.Row render={<button type="button" />} />}
+          title={
+            isCollapsed
+              ? gt`Show the question and its options`
+              : gt`Hide the question and its options`
+          }
+          data-pending-user-input-toggle={isCollapsed ? "collapsed" : "expanded"}
+          className="px-4 py-1.5"
+        >
+          <ComposerBanner.Content>
+            <span
+              className={cn(
+                "min-w-0 text-muted-foreground",
+                isCollapsed ? "max-w-1/2 truncate" : "wrap-anywhere",
+              )}
+              dir={textDirection(activeQuestion.header)}
+            >
+              {activeQuestion.header}
+            </span>
+            {isCollapsed ? (
+              <>
+                <ComposerBanner.Separator />
+                <span
+                  className={cn("min-w-0 flex-1 truncate text-secondary-label", questionTextAlign)}
+                  dir={markdownProseDirection(activeQuestion.question)}
+                >
+                  {activeQuestion.question}
+                </span>
+              </>
+            ) : null}
+          </ComposerBanner.Content>
+          <ComposerBanner.Actions className="gap-0">
+            {prompt.questions.length > 1 ? (
+              <ComposerBanner.Count>
+                {questionIndex + 1}/{prompt.questions.length}
+              </ComposerBanner.Count>
+            ) : null}
+            <ComposerBanner.ToggleIcon expanded={!isCollapsed} />
+            {prompt.dismissible ? (
+              <ComposerBanner.Dismiss
+                render={<span role="button" tabIndex={0} />}
+                aria-label={gt`Dismiss question without answering`}
+                title={gt`Dismiss question without answering`}
+                disabled={isResponding}
+                data-pending-user-input-dismiss
+                onClick={(event) => {
+                  event.preventDefault();
+                  event.stopPropagation();
+                  onDismiss(prompt.requestId);
+                }}
+                onKeyDown={(event) => {
+                  if (event.key !== "Enter" && event.key !== " ") return;
+                  event.preventDefault();
+                  event.stopPropagation();
+                  onDismiss(prompt.requestId);
+                }}
+              />
+            ) : null}
+          </ComposerBanner.Actions>
+        </CollapsibleTrigger>
+      ) : null}
       <CollapsiblePanel>
         {/* A new question starts at the top, not at the previous question's scroll offset. */}
         <ComposerBanner.ScrollGroup key={activeQuestion.id}>
@@ -351,6 +389,15 @@ const ComposerPendingUserInputCard = memo(function ComposerPendingUserInputCard(
                 ref={optionsRef}
                 role="group"
                 aria-labelledby={questionTextId}
+                onFocus={() => {
+                  focusedQuestionRef.current = {
+                    id: activeQuestion.id,
+                    multiSelect: activeQuestionMultiSelect,
+                  };
+                }}
+                onBlur={() => {
+                  focusedQuestionRef.current = null;
+                }}
                 className="-ms-2 mt-1.5 sm:-ms-1.5"
               >
                 {activeQuestion.options.map((option, index) => {
@@ -405,6 +452,19 @@ const ComposerPendingUserInputCard = memo(function ComposerPendingUserInputCard(
                         type="button"
                         aria-pressed={isSelected}
                         disabled={disabled || isResponding}
+                        // Like a checkbox: Space toggles, Enter confirms the question.
+                        onKeyDown={(event) => {
+                          if (event.key !== "Enter") return;
+                          if (event.metaKey || event.ctrlKey || event.altKey || event.shiftKey)
+                            return;
+                          if (event.repeat || performance.now() < ignoreEnterUntilRef.current) {
+                            event.preventDefault();
+                            return;
+                          }
+                          if (!activeQuestionMultiSelect) return;
+                          event.preventDefault();
+                          onSubmit();
+                        }}
                         onClick={() => {
                           handleOptionSelection(activeQuestion.id, optionValue);
                         }}
@@ -451,10 +511,10 @@ function OptionRadio({ checked }: { checked: boolean }) {
   );
 }
 
-function isComposerEditorElement(target: EventTarget | null): boolean {
+function isComposerEditorElement(target: EventTarget | null, inPane: boolean): boolean {
   return (
     isElementOfAnyWindow(target) &&
-    !isInSideChatPane(target) &&
+    isInSideChatPane(target) === inPane &&
     target.closest('[data-testid="composer-editor"]') !== null
   );
 }

@@ -19,6 +19,7 @@ import type { ThreadFindPositionReader, ThreadFindStart } from "./threadFind";
 
 export interface ThreadFindLocalSelection {
   readonly theme: ThemeAppearance;
+  readonly skipCaptainWork: boolean;
   readonly base: OrchestrationV2SearchThreadResult;
   readonly baseNavigationId: number;
   readonly activeIndex: number;
@@ -31,6 +32,8 @@ export interface ThreadFindState {
   readonly threadKey: string | null;
   readonly query: string;
   readonly seed: { readonly threadKey: string; readonly query: string } | null;
+  /** A sidebar search result opened this find, and the user has not reopened or edited it. */
+  readonly fromSidebar?: boolean;
   readonly offset: number;
   readonly start: ThreadFindStart | undefined;
   readonly focusRequestId: number;
@@ -126,6 +129,7 @@ export function openThreadFind(threadKey: string): void {
     threadKey,
     query: value,
     seed: previous.seed?.threadKey === threadKey ? null : previous.seed,
+    fromSidebar: false,
     focusRequestId: previous.focusRequestId + 1,
     ...(query
       ? {
@@ -160,6 +164,7 @@ export function openThreadFindOnQuery(threadKey: string, find: PendingThreadFind
     threadKey,
     query: find.query,
     seed: previous.seed?.threadKey === threadKey ? null : previous.seed,
+    fromSidebar: false,
     offset: 0,
     start: find.start,
     localSelection: null,
@@ -180,6 +185,7 @@ export function setThreadFindQuery(threadKey: string, query: string): void {
   const start = readThreadFindPosition(threadKey, query.trim());
   findStoreFor(threadKey).setState((previous) => ({
     query,
+    fromSidebar: false,
     offset: 0,
     start,
     localSelection: null,

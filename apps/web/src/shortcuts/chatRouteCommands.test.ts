@@ -7,6 +7,7 @@ import * as commandPalette from "../commandPaletteBus";
 import * as newThread from "../hooks/useHandleNewThread";
 import * as settings from "../hooks/useSettings";
 import * as storage from "../hooks/useLocalStorage";
+import * as besideFocus from "../lib/besideFocus";
 import * as threadActions from "../lib/chatThreadActions";
 import * as entities from "../state/entities";
 import * as projectsState from "../state/projects";
@@ -125,5 +126,29 @@ describe("new thread commands", () => {
       environmentId: "studio",
       projectId: "remote",
     });
+  });
+
+  it("starts next to the thread that has the keyboard, left or right", () => {
+    using _projects = vi.spyOn(entities, "readProjects").mockReturnValue([]);
+    using _shells = vi
+      .spyOn(entities, "readThreadShell")
+      .mockImplementation(({ threadId }) => ({ projectId: `${threadId}-project` }) as never);
+    using beside = vi.spyOn(besideFocus, "readFocusedBesideRef").mockReturnValue(null);
+    using startLocal = vi.spyOn(threadActions, "startNewThreadFromContext").mockResolvedValue(true);
+    using register = vi.spyOn(dispatcher, "registerCommands").mockReturnValue(() => {});
+    const open = { environmentId: "local", threadId: "left" };
+    using stack = new DisposableStack();
+    stack.defer(
+      installChatRouteCommands({ state: { matches: [{ params: open }] } } as unknown as AnyRouter),
+    );
+    const start = () => {
+      const event = { preventDefault: vi.fn(), stopPropagation: vi.fn() };
+      register.mock.calls[0]![0]["chat.newLocal"]!(event as unknown as KeyboardEvent);
+      return startLocal.mock.lastCall![0].activeThread?.projectId;
+    };
+
+    expect(start()).toBe("left-project");
+    beside.mockReturnValue({ ...open, threadId: "right" } as never);
+    expect(start()).toBe("right-project");
   });
 });

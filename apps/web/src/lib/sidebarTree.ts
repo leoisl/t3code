@@ -108,6 +108,8 @@ export function installSidebarTree(root: HTMLElement) {
     const rows = visibleRows();
     const index = rows.indexOf(row);
     if (index < 0) return;
+    // A thread's row opens the thread, so the threads below it fold with a button of their own.
+    const fold = row.querySelector<HTMLElement>("[data-sidebar-fold]") ?? row;
     let target: HTMLElement | undefined;
     switch (event.key) {
       case "ArrowDown":
@@ -123,14 +125,14 @@ export function installSidebarTree(root: HTMLElement) {
         target = rows.at(-1);
         break;
       case "ArrowRight":
-        if (row.getAttribute("aria-expanded") === "false") row.click();
+        if (fold.getAttribute("aria-expanded") === "false") fold.click();
         else
           target = rows.find(
             (candidate) => candidate.dataset.sidebarParent === row.dataset.sidebarRow,
           );
         break;
       case "ArrowLeft":
-        if (row.getAttribute("aria-expanded") === "true") row.click();
+        if (fold.getAttribute("aria-expanded") === "true") fold.click();
         else
           target = rows.find(
             (candidate) => candidate.dataset.sidebarRow === row.dataset.sidebarParent,

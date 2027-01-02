@@ -37,6 +37,8 @@ import { shortcutLabelForCommand } from "../../keybindings";
 import { serverEnvironment } from "../../state/server";
 import { useAtomCommand } from "../../state/use-atom-command";
 import { SharedTooltipTrigger } from "../ui/shared-tooltip";
+import { ComposerUsageMeter } from "./ProviderUsageBars";
+import { useFreshLimits } from "./useFreshLimits";
 import { BackgroundThreadContext } from "./backgroundThread";
 
 const preparedDocuments = new WeakSet<Document>();
@@ -110,6 +112,8 @@ export const ProviderModelPicker = memo(function ProviderModelPicker(props: {
   lockedProvider: ProviderDriverKind | null;
   lockedContinuationGroupKey?: string | null;
   instanceEntries: ReadonlyArray<ProviderInstanceEntry>;
+  /** The ones to pick from, if not all. The model on the button can be of another one. */
+  offeredEntries?: ReadonlyArray<ProviderInstanceEntry>;
   keybindings?: ResolvedKeybindingsConfig;
   modelOptionsByInstance: ReadonlyMap<ProviderInstanceId, ReadonlyArray<ModelEsque>>;
   activeProviderIconClassName?: string;
@@ -163,6 +167,7 @@ export const ProviderModelPicker = memo(function ProviderModelPicker(props: {
   useEffect(() => {
     if (isMenuOpen) refreshModelCatalog();
   }, [isMenuOpen]);
+  useFreshLimits(props.environmentId, isMenuOpen);
   const gt = useGT();
   const searchInputRef = useRef<HTMLInputElement>(null);
   const openedOnPress = useRef(false);
@@ -422,7 +427,7 @@ export const ProviderModelPicker = memo(function ProviderModelPicker(props: {
         : {})}
       lockedProvider={props.lockedProvider}
       lockedContinuationGroupKey={props.lockedContinuationGroupKey ?? null}
-      instanceEntries={props.instanceEntries}
+      instanceEntries={props.offeredEntries ?? props.instanceEntries}
       {...(props.keybindings ? { keybindings: props.keybindings } : {})}
       modelOptionsByInstance={props.modelOptionsByInstance}
       terminalOpen={props.terminalOpen ?? false}
@@ -601,6 +606,9 @@ export const ProviderModelPicker = memo(function ProviderModelPicker(props: {
               {triggerText}
             </SharedTooltipTrigger>
           )}
+          {props.isComposerOwned && !selectedEntries ? (
+            <ComposerUsageMeter snapshot={activeEntry?.snapshot} />
+          ) : null}
           {props.triggerSuffix}
           {selectedModel?.isUnavailable && !selectedEntries && props.triggerLabel === undefined ? (
             <Badge variant="outline" size="sm">

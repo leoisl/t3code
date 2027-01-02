@@ -167,8 +167,16 @@ export function useRightPanelActions(input: RightPanelActionsInput) {
     onDiffPanelOpen?.();
   };
   const addDiffSurfaceStable = useStableCallback(addDiffSurface);
-  const openChangesFromThreadPanel = () => {
-    addDiffSurface();
+  const openChangesFromThreadPanel = (
+    repositoryPath: string | null,
+    scope: "branch" | "unstaged",
+  ) => {
+    if (!activeThreadRef) return;
+    const diff = useDiffPanelStore.getState();
+    if (repositoryPath === null) diff.selectDefaultScope(activeThreadRef, null);
+    else diff.selectGitScope(activeThreadRef, scope, repositoryPath);
+    useRightPanelStore.getState().open(activeThreadRef, "diff");
+    onDiffPanelOpen?.();
   };
   const openChangesFromThreadPanelStable = useStableCallback(openChangesFromThreadPanel);
   const addFilesSurface = () => {
@@ -255,9 +263,9 @@ export function useRightPanelActions(input: RightPanelActionsInput) {
       const kind = sideThreadKindOf(
         readThreadShell(scopeThreadRef(activeThreadRef.environmentId, surface.threadId)),
       );
-      // A thread with no composer, or one not known yet, takes focus as any other tab does.
+      // A thread with no composer takes focus as any other tab does.
       requestWorkspaceFocus(
-        kind !== null && sideThreadComposer(kind) === "composer"
+        kind === null || sideThreadComposer(kind) === "composer"
           ? {
               area: "panel",
               selector: `[data-side-chat-pane="${CSS.escape(surface.threadId)}"] [data-workspace-area="composer"] [contenteditable="true"]`,

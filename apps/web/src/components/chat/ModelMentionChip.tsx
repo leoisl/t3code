@@ -48,10 +48,10 @@ const modelMentionPresentationAtom = Atom.family((key: string) =>
       .map((slug) => provider?.models.find((candidate) => candidate.slug === slug))
       .find((candidate) => candidate !== undefined);
     if (!config || !provider || !option) return null;
-    const [entry] = brandProviderInstanceEntries(
-      deriveProviderInstanceEntries([provider]),
+    const entry = brandProviderInstanceEntries(
+      deriveProviderInstanceEntries(config.providers),
       config.settings,
-    );
+    ).find((candidate) => candidate.instanceId === instanceId);
     if (!entry) return null;
     const next: ModelMentionPresentation = {
       slug: option.slug,

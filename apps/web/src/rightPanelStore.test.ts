@@ -1,3 +1,4 @@
+import { nextTerminalId } from "@t3tools/shared/terminalLabels";
 import { scopeThreadRef } from "@t3tools/client-runtime/environment";
 import { EnvironmentId, RunId, ThreadId } from "@t3tools/contracts/baseSchemas";
 import { beforeEach, describe, expect, it, vi } from "vite-plus/test";
@@ -12,6 +13,7 @@ import {
   pullRequestSurface,
   pullRequestSurfaceId,
   withPullRequestUrlHost,
+  reservedPanelTerminalIds,
   selectActiveRightPanel,
   selectActiveRightPanelSurface,
   selectThreadPanelOpen,
@@ -97,7 +99,7 @@ describe("rightPanelStore", () => {
 
   it("keeps the panels another browser tab saved, closed or removed after this tab loaded", async () => {
     const localStorage = createMemoryStorage();
-    vi.stubGlobal("window", { localStorage });
+    vi.stubGlobal("window", { localStorage, addEventListener: () => {} });
     const openTab = async () => {
       vi.resetModules();
       return (await import("./rightPanelStore")).useRightPanelStore;
@@ -394,6 +396,18 @@ describe("rightPanelStore", () => {
     store.closeSurface(refA, "diff");
     store.open(refA, "diff");
     expect(selectActiveRightPanel(useRightPanelStore.getState().byThreadKey, refA)).toBe("diff");
+  });
+
+  it("never takes the place of a thread the user may be typing in", () => {
+    const store = useRightPanelStore.getState();
+    store.openThread(refA, ThreadId.make("beside"));
+    const offers = [completedDiff, linkedPullRequest] as const;
+    for (const offer of offers)
+      expect(store.openProactive(refA, offer, store.getUserActionRevision(refA))).toBe(true);
+
+    const panel = selectThreadRightPanelState(useRightPanelStore.getState().byThreadKey, refA);
+    expect(panel.surfaces).toHaveLength(3);
+    expect(panel.activeSurfaceId).toBe("thread:beside");
   });
 
   it("does not treat resource reconciliation as a manual choice", () => {
@@ -958,6 +972,17 @@ describe("rightPanelStore", () => {
       terminalIds: ["term-2"],
       activeTerminalId: "term-2",
     });
+  });
+
+  it("opens a new terminal after closing the original pane of a split tab", () => {
+    const store = useRightPanelStore.getState();
+    store.openTerminal(refA, "term-1");
+    store.splitTerminal(refA, "terminal:term-1", "term-2");
+    store.closeTerminal(refA, "terminal:term-1", "term-1");
+    const surfaces = () =>
+      selectThreadRightPanelState(useRightPanelStore.getState().byThreadKey, refA).surfaces;
+    store.openTerminal(refA, nextTerminalId(surfaces().flatMap(reservedPanelTerminalIds)));
+    expect(surfaces()).toMatchObject([{ terminalIds: ["term-2"] }, { terminalIds: ["term-3"] }]);
   });
 
   it("closing the final terminal pane removes its surface and closes the panel", () => {

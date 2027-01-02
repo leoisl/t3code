@@ -36,7 +36,9 @@ Dates are inclusive UTC. Check `unpricedRecords` for missing prices and `accessR
 
 **Usage → Limits** pools subscription quotas per provider across connected environments and hubs (deduplicating the same account signed in on multiple machines).
 
-Use `/usage-limits` for the current model. Pure API keys rarely report quotas. Antigravity can count the same Google account once per environment. **Use reset** spends banked Codex or Claude reset credits where supported.
+**In the model picker** (web/desktop): Two thin bars under an account show its 5-hour and weekly limits, and the composer's model button shows them for the current account. Hover an account in the picker for the numbers, when each limit resets, and when it was last checked. A bar warns when 15% or less is left, and fades once its limit has reset after that check. Opening the picker checks again, at most every five minutes. The bars follow **Settings → Appearance → Show usage consumed**. Accounts that report no limit for the whole account, such as Antigravity, have no bars.
+
+Use `/usage-limits` for the current model. Pure API keys rarely report quotas. Antigravity can count the same Google account once per environment. It hides Claude and GPT limits until you use some of them. To always see them, turn on **Other models** in the **…** menu next to Antigravity. **Use reset** spends banked Codex or Claude reset credits where supported.
 
 ## Connect a CLIProxyAPI hub
 

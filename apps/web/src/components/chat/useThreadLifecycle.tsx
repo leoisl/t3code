@@ -214,7 +214,14 @@ export function useThreadLifecycle(input: ThreadLifecycleInput) {
   const navigate = useNavigate();
   const view = useOwnerWindow();
   const router = useRouter();
-  const { settleThread, pinThread, confirmAndUnpinThread, markThreadUnread } = useThreadActions();
+  const {
+    settleThread,
+    unsettleThread,
+    unsnoozeThread,
+    pinThread,
+    confirmAndUnpinThread,
+    markThreadUnread,
+  } = useThreadActions();
   const returnToMainWindow = useReturnToMainWindow();
   const canWriteSourceControl = useEnvironmentScope(environmentId, AuthSourceControlWriteScope);
   const canTriageThread = !useEnvironmentScopeDenied(environmentId, AuthOrchestrationOperateScope);
@@ -268,11 +275,6 @@ export function useThreadLifecycle(input: ThreadLifecycleInput) {
   });
   const activeThreadSettled =
     serverConfigLoaded && activeThreadShell?.settledOverride === "settled";
-  const unsettleThreadMutation = useOrchestrationCommand(
-    threadEnvironment.unsettle,
-    { reportFailure: false },
-    threadTriagePermitted,
-  );
   const [unsettlingThreadKey, setUnsettlingThreadKey] = useState<string | null>(null);
   const isUnsettling = unsettlingThreadKey !== null && unsettlingThreadKey === activeThreadKey;
   const handleUnsettleActiveThread = async () => {
@@ -280,10 +282,7 @@ export function useThreadLifecycle(input: ThreadLifecycleInput) {
     const threadKey = scopedThreadKey(activeThreadRef);
     setUnsettlingThreadKey(threadKey);
     // Commands settle into a result, so this always runs.
-    const result = await unsettleThreadMutation({
-      environmentId: activeThreadRef.environmentId,
-      input: { threadId: activeThreadRef.threadId, reason: "user" },
-    });
+    const result = await unsettleThread(activeThreadRef);
     if (result._tag === "Failure" && !isAtomCommandInterrupted(result)) {
       const error = squashAtomCommandFailure(result);
       toastManager.add(
@@ -297,11 +296,6 @@ export function useThreadLifecycle(input: ThreadLifecycleInput) {
     setUnsettlingThreadKey((current) => (current === threadKey ? null : current));
   };
   const handleUnsettleActiveThreadStable = useStableCallback(handleUnsettleActiveThread);
-  const unsnoozeThreadMutation = useOrchestrationCommand(
-    threadEnvironment.unsnooze,
-    { reportFailure: false },
-    threadTriagePermitted,
-  );
   const [unsnoozingThreadKey, setUnsnoozingThreadKey] = useState<string | null>(null);
   const isUnsnoozing = unsnoozingThreadKey !== null && unsnoozingThreadKey === activeThreadKey;
   const handleUnsnoozeActiveThread = async () => {
@@ -323,10 +317,7 @@ export function useThreadLifecycle(input: ThreadLifecycleInput) {
             limitRecovery: { runId: recovery.runId, resetAt: recovery.resetAt, snooze: false },
           },
         })
-      : await unsnoozeThreadMutation({
-          environmentId: activeThreadRef.environmentId,
-          input: { threadId: activeThreadRef.threadId, reason: "user" },
-        });
+      : await unsnoozeThread(activeThreadRef);
     if (result._tag === "Failure" && !isAtomCommandInterrupted(result)) {
       const error = squashAtomCommandFailure(result);
       toastManager.add(
@@ -594,16 +585,21 @@ export function useThreadLifecycle(input: ThreadLifecycleInput) {
   };
   const onOpenRelatedThreadStable = useStableCallback(onOpenRelatedThread);
   const childThreadInputs = useChildThreadInputs(activeThreadRef);
-  const childInputNow = childInputNowItem(
-    {
-      childThreadInputs,
-      parentAwaitingUser: Boolean(
-        activePendingApproval || activePendingUserInput || activeThreadShell?.hasPendingUserInput,
-      ),
-      onOpenThread: onOpenRelatedThreadStable,
-    },
-    messages,
-  );
+  // A captain's chat shows the requests themselves, above its composer.
+  const childInputNow = activeThreadShell?.captain
+    ? null
+    : childInputNowItem(
+        {
+          childThreadInputs,
+          parentAwaitingUser: Boolean(
+            activePendingApproval ||
+            activePendingUserInput ||
+            activeThreadShell?.hasPendingUserInput,
+          ),
+          onOpenThread: onOpenRelatedThreadStable,
+        },
+        messages,
+      );
 
   const sendStandaloneCommand = async (text: string, failureMessage: string) => {
     if (!activeThread || !clientSettingsHydrated || sendInFlightRef.current) return;
@@ -724,6 +720,7 @@ export function useThreadLifecycle(input: ThreadLifecycleInput) {
   const threadStatusLine = activeThreadSnoozed ? (
     limitRecoveryHoldsSnooze ? null : (
       <SnoozedThreadStatusLine
+        threadKey={activeThreadKey}
         snoozedUntil={snoozedUntil}
         isUnsnoozing={isUnsnoozing}
         actionDisabled={!canTriageThread || isUnsnoozing}

@@ -17,6 +17,11 @@ function deferred<T>() {
 const state = vi.hoisted(() => ({
   granted: new Set<string>(),
   effects: [] as string[],
+  snoozeCalls: [] as unknown[][],
+  reviewWait: {
+    blocker: { environmentId: "secondary", threadId: "review" },
+    blockerTitleSnapshot: "Review",
+  },
   latestRun: null as { readonly status: string; readonly completedAt: string | null } | null,
   completed: deferred<void>(),
   show: vi.fn<
@@ -49,6 +54,13 @@ vi.mock("react", () => ({
   useCallback: (callback: unknown) => callback,
   useMemo: (factory: () => unknown) => factory(),
 }));
+vi.mock("../components/customThreadMenu", () => ({
+  readAlertsMuted: () => undefined,
+  runCustomThreadMenuItem: () => false,
+  withOpenBeside: (items: unknown) => items,
+}));
+vi.mock("../components/threadWaitPresets", () => ({ threadWaitPresets: () => [] }));
+vi.mock("./threadFollowers", () => ({ archiveNote: () => [] }));
 vi.mock("../threadPopoutActions", () => ({ popOutThread: vi.fn() }));
 vi.mock("@tanstack/react-router", () => ({
   useRouter: () => ({ navigate: async () => recordEffect("project-settings") }),
@@ -59,6 +71,7 @@ vi.mock("../state/session", () => ({
   readEnvironmentScopeDenied: (environmentId: string) => !state.granted.has(environmentId),
 }));
 vi.mock("../state/entities", () => ({
+  readEnvironmentCaptainsEnabled: () => false,
   readEnvironmentServerConfigLoaded: () => true,
   readEnvironmentSupportsAutoSettleOptOut: () => true,
   readThreadShell: () => ({
@@ -111,10 +124,13 @@ vi.mock("../sidebarProjectGrouping", () => ({
   buildPhysicalToLogicalProjectKeyMap: () => new Map(),
 }));
 vi.mock("../uiStateStore", () => ({
-  useUiStateStore: (select: (store: unknown) => unknown) =>
-    select({
-      markThreadUnread: () => recordEffect("mark-unread"),
-    }),
+  useUiStateStore: Object.assign(
+    (select: (store: unknown) => unknown) =>
+      select({
+        markThreadUnread: () => recordEffect("mark-unread"),
+      }),
+    { getState: () => ({ threadLastVisitedAtById: {} }) },
+  ),
 }));
 vi.mock("../components/ui/toast", () => ({
   stackedThreadToast: (toast: unknown) => toast,
@@ -123,6 +139,13 @@ vi.mock("../components/ui/toast", () => ({
 vi.mock("../components/Sidebar.snooze", () => ({
   resolveSnoozePresets: () => [
     { id: "hour", label: "In 1 hour", whenLabel: "3 PM", snoozedUntil: "2099-01-01T00:00:00Z" },
+    {
+      id: "until:secondary:review",
+      label: "Review",
+      whenLabel: "",
+      snoozedUntil: "9999-12-31T00:00:00Z",
+      wait: state.reviewWait,
+    },
   ],
   pickSnoozePreset: (presets: ReadonlyArray<{ readonly id: string }>, id: string) =>
     presets.find((preset) => preset.id === id),
@@ -142,6 +165,11 @@ vi.mock("./useSettings", () => ({
       timestampFormat: "12-hour",
     }),
 }));
+vi.mock("./useMoveToCaptain", () => ({
+  captainRefOf: vi.fn(),
+  readCaptainsFor: () => [],
+  useMoveToCaptain: () => vi.fn(),
+}));
 vi.mock("./useThreadActions", () => ({
   canTurnThreadIntoProject: () => false,
   useThreadActions: () =>
@@ -158,7 +186,8 @@ vi.mock("./useThreadActions", () => ({
         "deleteThread",
       ].map((action) => [
         action,
-        async () => {
+        async (...args: unknown[]) => {
+          if (action === "snoozeThread") state.snoozeCalls.push(args);
           recordEffect(action === "markThreadUnread" ? "mark-unread" : action);
           return AsyncResult.success(undefined);
         },
@@ -186,6 +215,7 @@ const createMenu = (options: { readonly onFind?: (threadRef: typeof target) => v
 beforeEach(() => {
   state.granted = new Set(["primary"]);
   state.effects = [];
+  state.snoozeCalls = [];
   state.latestRun = null;
   state.completed = deferred<void>();
   state.show.mockReset().mockResolvedValue(null);
@@ -253,9 +283,12 @@ describe("thread menu snooze", () => {
 
   it("snoozes in place when no sidebar is mounted", async () => {
     state.granted.add("secondary");
-    state.show.mockResolvedValue("snooze:hour");
+    state.show.mockResolvedValue("snooze:until:secondary:review");
     createMenu().openMenu(position);
     await state.completed.promise;
     expect(state.effects).toEqual(["snoozeThread"]);
+    expect(state.snoozeCalls).toEqual([
+      [target, "9999-12-31T00:00:00Z", { wait: state.reviewWait }],
+    ]);
   });
 });

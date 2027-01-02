@@ -19,6 +19,7 @@ import {
 } from "./linkedThreadSurface";
 import type { ThreadPanelPresentation } from "./rightPanelLayout";
 import type { ChatFileAttachment } from "./types";
+import { isThreadTabInUse } from "./lib/besideThreadTab";
 
 const RIGHT_PANEL_KINDS = [
   "diff",
@@ -235,6 +236,7 @@ interface RightPanelStoreState {
     relativePath: string,
     line?: number,
     tabMode?: FileTabMode,
+    dialogRequestId?: number,
   ) => void;
   keepFile: (ref: ScopedThreadRef, relativePath: string) => void;
   /** Drops the file's line reveal once the user dismisses it, only while it is still `revealRequestId`. */
@@ -411,6 +413,11 @@ const attachmentSurface = (attachment: ChatFileAttachment): RightPanelSurface =>
   revealRequestId: 0,
   attachment,
 });
+
+export function reservedPanelTerminalIds(surface: RightPanelSurface): string[] {
+  // A split tab keeps the original pane’s id even after that pane closes.
+  return surface.kind === "terminal" ? [surface.resourceId, ...surface.terminalIds] : [];
+}
 
 const terminalSurface = (terminalId: string): RightPanelSurface => ({
   id: `terminal:${terminalId}`,
@@ -1111,6 +1118,9 @@ export const useRightPanelStore = create<RightPanelStoreState>()(
         let opened = false;
         set((state) => {
           const threadKey = scopedThreadKey(ref);
+          const activates =
+            activateExisting ||
+            !isThreadTabInUse(ref, selectActiveRightPanelSurface(state.byThreadKey, ref));
           if (request.kind === "diff") {
             const current = selectThreadRightPanelState(state.byThreadKey, ref);
             if (current.proactiveDiffTurnId === request.turnId) return state;
@@ -1124,7 +1134,7 @@ export const useRightPanelStore = create<RightPanelStoreState>()(
               !pullRequestActive;
             // Record the offer even when refused, so a revisit does not retry this turn.
             return automaticUpdate(state, threadKey, (thread) => ({
-              ...(opened ? upsertSurface(thread, singletonSurface("diff")) : thread),
+              ...(opened ? upsertSurface(thread, singletonSurface("diff"), activates) : thread),
               proactiveDiffTurnId: request.turnId,
             }));
           }
@@ -1170,7 +1180,7 @@ export const useRightPanelStore = create<RightPanelStoreState>()(
             request.kind === "pull-requests" ? { id: request.id, kind: request.kind } : request;
           // Record the offer even when refused, so a revisit does not reopen a closed tab.
           return automaticUpdate(state, threadKey, (thread) => ({
-            ...(opened ? upsertSurface(thread, surface) : thread),
+            ...(opened ? upsertSurface(thread, surface, activates) : thread),
             proactivePullRequestsKey: offerKey,
           }));
         });
@@ -1373,7 +1383,7 @@ export const useRightPanelStore = create<RightPanelStoreState>()(
             ),
           }));
         }),
-      openFile: (ref, requestedPath, line, tabMode = "kept") =>
+      openFile: (ref, requestedPath, line, tabMode = "kept", dialogRequestId) =>
         set((state) =>
           userAction(state, scopedThreadKey(ref), (current) => {
             if (requestedPath === ".") {
@@ -1392,7 +1402,7 @@ export const useRightPanelStore = create<RightPanelStoreState>()(
             const surface = fileSurface(
               relativePath,
               normalizeRevealLine(line),
-              nextFileRevealRequestId(),
+              dialogRequestId ?? nextFileRevealRequestId(),
               preview ? "preview" : "kept",
             );
             const previewIndex = preview

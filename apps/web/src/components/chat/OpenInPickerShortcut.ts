@@ -9,6 +9,7 @@ import { editorLabelForPlatform } from "../../editorLabels";
 import { isOpenFavoriteEditorShortcut } from "../../keybindings";
 
 import { announce } from "../../lib/announce";
+import { isInBesidePane } from "../../lib/besideFocus";
 import { useOwnerWindow } from "../../lib/ownerWindow";
 import { openRemoteEditorUrl, useRemoteCapableEditors, useRemoteOpenState } from "../../remoteOpen";
 import { registerCommands } from "../../shortcuts/dispatcher";
@@ -27,7 +28,7 @@ export function registerOpenFavoriteEditorCommand(view: Window = window): () => 
   return registerCommands(
     {
       "editor.openFavorite": (event) => {
-        if (event.repeat) return false;
+        if (event.repeat || isInBesidePane(event.target)) return false;
         const button = [
           ...view.document.querySelectorAll<HTMLButtonElement>(
             `[${OPEN_FAVORITE_EDITOR_ATTRIBUTE}]`,
@@ -48,8 +49,11 @@ export function useOpenFavoriteEditorShortcut({
   keybindings,
   availableEditors,
   openInCwd,
+  beside = false,
 }: {
   enabled: boolean;
+  /** The thread on the right, which hears the chord only from its own pane. */
+  beside?: boolean;
   environmentId: EnvironmentId;
   keybindings: ResolvedKeybindingsConfig;
   availableEditors: ReadonlyArray<EditorId>;
@@ -73,6 +77,7 @@ export function useOpenFavoriteEditorShortcut({
       if (
         event.repeat ||
         event.defaultPrevented ||
+        isInBesidePane(event.target) !== beside ||
         !isOpenFavoriteEditorShortcut(event, keybindings)
       )
         return;
@@ -108,6 +113,7 @@ export function useOpenFavoriteEditorShortcut({
   }, [
     m,
     view,
+    beside,
     enabled,
     environmentId,
     keybindings,

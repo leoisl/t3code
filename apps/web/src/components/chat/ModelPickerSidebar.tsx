@@ -12,6 +12,13 @@ import {
   shouldShowInstanceBadge,
   type ProviderInstanceEntry,
 } from "../../providerInstances";
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
+import {
+  ProviderUsageMeter,
+  ProviderUsageTooltip,
+  useProviderUsageBars,
+  useUsageBarsLines,
+} from "./ProviderUsageBars";
 
 function describeUnavailableInstance(
   entry: ProviderInstanceEntry,
@@ -50,6 +57,7 @@ const RAIL_BUTTON_CLASS_NAME =
   "relative isolate flex w-full cursor-pointer aspect-square items-center justify-center rounded-md transition-colors hover:bg-foreground/10 focus-visible:bg-foreground/10 focus-visible:outline-none";
 
 const ModelPickerSidebarItem = memo(function ModelPickerSidebarItem(props: {
+  environmentId: EnvironmentId | null;
   entry: ProviderInstanceEntry;
   instanceEntries: ReadonlyArray<ProviderInstanceEntry>;
   badgeText: string | undefined;
@@ -68,6 +76,8 @@ const ModelPickerSidebarItem = memo(function ModelPickerSidebarItem(props: {
     props.selectableUnavailableInstanceIds?.has(props.entry.instanceId) ?? false;
   const isDisabled = (isUnavailable && !unavailableSelectionIsReachable) || isContextDisabled;
   const showInstanceBadge = shouldShowInstanceBadge(props.entry, props.instanceEntries);
+  const usageBars = useProviderUsageBars(props.entry.snapshot);
+  const usageLines = useUsageBarsLines(usageBars);
   const tooltip = isUnavailable
     ? describeUnavailableInstance(props.entry, props.messageResolver)
     : isContextDisabled
@@ -78,6 +88,7 @@ const ModelPickerSidebarItem = memo(function ModelPickerSidebarItem(props: {
     <Toolbar.Button
       className={cn(
         RAIL_BUTTON_CLASS_NAME,
+        usageBars.length > 0 && "aspect-auto flex-col gap-2 pt-1 pb-1.5",
         isDisabled && "opacity-50 cursor-not-allowed hover:bg-transparent",
       )}
       data-provider-accent-color={props.entry.accentColor}
@@ -98,7 +109,11 @@ const ModelPickerSidebarItem = memo(function ModelPickerSidebarItem(props: {
       focusableWhenDisabled={!isDisabled}
       aria-pressed={props.selected}
       type="button"
-      aria-label={isUnavailable || isContextDisabled ? tooltip : props.entry.displayName}
+      aria-label={
+        isUnavailable || isContextDisabled
+          ? tooltip
+          : [props.entry.displayName, ...usageLines].join(", ")
+      }
     >
       <ProviderInstanceIcon
         driverKind={props.entry.driverKind}
@@ -118,6 +133,7 @@ const ModelPickerSidebarItem = memo(function ModelPickerSidebarItem(props: {
               : "color-mix(in oklab, var(--muted) 30%, transparent)"
         }
       />
+      <ProviderUsageMeter bars={usageBars} className="w-6" />
     </Toolbar.Button>
   );
 
@@ -133,6 +149,13 @@ const ModelPickerSidebarItem = memo(function ModelPickerSidebarItem(props: {
           align="center"
         >
           {tooltip}
+          {props.environmentId !== null && usageLines.length > 0 ? (
+            <ProviderUsageTooltip
+              environmentId={props.environmentId}
+              snapshot={props.entry.snapshot}
+              lines={usageLines}
+            />
+          ) : null}
         </TooltipPopup>
       </Tooltip>
     </div>
@@ -140,6 +163,7 @@ const ModelPickerSidebarItem = memo(function ModelPickerSidebarItem(props: {
 });
 
 export const ModelPickerSidebar = memo(function ModelPickerSidebar(props: {
+  environmentId: EnvironmentId | null;
   selectedInstanceId: ProviderInstanceId | "favorites";
   onSelectInstance: (instanceId: ProviderInstanceId | "favorites") => void;
   onFocusSearch: () => void;
@@ -236,6 +260,7 @@ export const ModelPickerSidebar = memo(function ModelPickerSidebar(props: {
           {props.instanceEntries.map((entry) => (
             <ModelPickerSidebarItem
               key={entry.instanceId}
+              environmentId={props.environmentId}
               entry={entry}
               instanceEntries={props.instanceEntries}
               badgeText={props.badgeTextByInstanceId.get(entry.instanceId)}

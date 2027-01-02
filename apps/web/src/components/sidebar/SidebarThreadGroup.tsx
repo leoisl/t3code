@@ -55,7 +55,6 @@ import {
   SIDEBAR_GROUP_DRAG_OFFSET,
   SIDEBAR_SORTABLE_DRAG_DISABLED,
   SIDEBAR_SORTABLE_DRAG_ENABLED,
-  SnoozeWakeLabel,
   TopStatusIcon,
   resolveThreadStatusPresentation,
 } from "./SidebarThreadRow";
@@ -73,6 +72,7 @@ import {
   MenuSubPopup,
   MenuItemDetail,
 } from "../ui/menu";
+import { ThreadWakeLabel, useSharedWaker } from "./ThreadWakeLabel";
 
 type Thread = EnvironmentThreadShell;
 interface Outline {
@@ -85,6 +85,8 @@ interface Outline {
   readonly active: boolean;
   readonly collapsed: boolean;
   readonly sharedWakeAt: string | null;
+  /** The thread that waits for it. The others can be along with that one. */
+  readonly sharedWaker: Thread | undefined;
 }
 
 // Lower is more urgent. A status left out, like offline, leaves the heading its count.
@@ -102,7 +104,7 @@ const HEADING_STATUS_RANK: Partial<Record<ThreadListStatus, number>> = {
 const UNREAD_DONE_RANK = 6;
 
 /** The status of the member whose row status is most urgent, or null when none has one. */
-function resolveHeadingStatus(
+export function resolveHeadingStatus(
   members: readonly Thread[],
   localLastVisitedAtById: Readonly<Record<string, string>>,
 ) {
@@ -135,10 +137,10 @@ const startsCollapsed = (section: SidebarSection) => section === "snoozed" || se
 
 // A saved key is a group toggled away from how its section starts. Pinned and Active cannot
 // list the same group together, so sharing the bare group id preserves the state across
-// pin/unpin and keeps existing saved entries working. Parked shelves keep section-scoped keys
+// pin/unpin and keeps existing saved entries working. The shelves keep section-scoped keys
 // so toggling there never collapses or expands the same group above the viewport.
 function collapseKey(section: SidebarSection, groupId: string) {
-  return startsCollapsed(section) ? `${section}:${groupId}` : groupId;
+  return section === "pinned" || section === "active" ? groupId : `${section}:${groupId}`;
 }
 
 // One outline for each group in each section. `toggled` holds collapse keys.
@@ -148,6 +150,7 @@ function sidebarOutlines(
   activeKey: string | null,
   settledThreads: readonly Thread[],
   loadedThreads: readonly Thread[],
+  wakerOf: ReturnType<typeof useSharedWaker>,
 ) {
   const result = new Map<string, Outline>();
   const settledGroups = threadGroups(settledThreads);
@@ -163,6 +166,7 @@ function sidebarOutlines(
       const id = `group:${section}:${groupId}`;
       const group = members[0]!.group!;
       const icon = groupIcons.get(groupId);
+      const sharedWaker = section === "snoozed" ? wakerOf(members) : undefined;
       const outline = {
         id,
         group: icon ? { ...group, icon } : group,
@@ -172,10 +176,8 @@ function sidebarOutlines(
           section === "settled" && (settledGroups.get(groupId)?.length ?? 0) > members.length,
         active: activeKey !== null && keys.includes(activeKey),
         collapsed: toggled.has(collapseKey(section, groupId)) !== startsCollapsed(section),
-        sharedWakeAt:
-          section === "snoozed" && members.every((t) => t.snoozedUntil === members[0]!.snoozedUntil)
-            ? (members[0]!.snoozedUntil ?? null)
-            : null,
+        sharedWakeAt: sharedWaker?.snoozedUntil ?? null,
+        sharedWaker,
       };
       for (const key of keys) result.set(key, outline);
     }
@@ -196,6 +198,8 @@ const NO_COLLAPSED_GROUPS: ReadonlyArray<string> = [];
 export function useSidebarOutlines(input: {
   readonly sections: ReadonlyArray<readonly [SidebarSection, readonly Thread[]]>;
   readonly routeKey: string | null;
+  /** The rows a collapsed group keeps in sight: the open thread and those around it in its tree. */
+  readonly routeRowKeys: ReadonlySet<string>;
   /** Every thread key the sections list, in order. */
   readonly threadKeys: readonly string[];
   /** Every loaded settled thread, to tell a group the Settled page shows in part. */
@@ -203,7 +207,8 @@ export function useSidebarOutlines(input: {
   /** Every loaded thread, so a heading finds its group's icon in a closed section. */
   readonly loadedThreads: readonly Thread[];
 }) {
-  const { routeKey, threadKeys } = input;
+  const { routeKey, routeRowKeys, threadKeys } = input;
+  const wakerOf = useSharedWaker();
   const [stored, setStored] = useLocalStorage(
     COLLAPSED_GROUPS_KEY,
     NO_COLLAPSED_GROUPS,
@@ -224,6 +229,7 @@ export function useSidebarOutlines(input: {
     routeKey,
     input.settledThreads,
     input.loadedThreads,
+    wakerOf,
   );
   return {
     /** By thread key. */
@@ -237,7 +243,7 @@ export function useSidebarOutlines(input: {
     toggleGroup,
     // A collapsed group still shows the open thread's row, so settling it finds the thread after it.
     orderedThreadKeys: threadKeys.filter(
-      (key) => key === routeKey || !outlines.get(key)?.collapsed,
+      (key) => routeRowKeys.has(key) || !outlines.get(key)?.collapsed,
     ),
   };
 }
@@ -249,7 +255,7 @@ export function SidebarThreadGroup(props: {
   canPin: boolean;
   /** Pins the threads under the heading, or in Pinned unpins every pinned thread of the group. */
   onPin: (outlineId: string) => void;
-  /** Dragging the heading moves the group. */
+  /** Dragging the heading moves the group, or its threads to a captain. */
   draggable: boolean;
   /** The drag left the list, so the heading stays in place. */
   contextDrag: boolean;
@@ -385,6 +391,7 @@ export function SidebarThreadGroup(props: {
         className={cn(
           // The count ends where the rows' status icons end. A touch screen shows the menu button beside it.
           "flex h-full min-w-0 flex-1 cursor-pointer items-center gap-2 rounded-md ps-1.5 pe-2.5 any-pointer-coarse:pe-9 text-left text-sm font-medium outline-none hover:bg-sidebar-row-hover focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring",
+          "data-thread-move-over:bg-sidebar-row-hover data-thread-move-over:ring-1 data-thread-move-over:ring-inset data-thread-move-over:ring-primary/70",
           active
             ? "text-sidebar-foreground"
             : "text-sidebar-foreground/75 hover:text-sidebar-foreground",
@@ -414,9 +421,9 @@ export function SidebarThreadGroup(props: {
           {group.name}
         </SharedTooltipTrigger>
         {sharedWake ? (
-          <span className="flex shrink-0 items-center gap-1 text-xs font-normal text-info-foreground">
-            <ClockIcon className="size-3" />
-            <SnoozeWakeLabel snoozedUntil={sharedWake} />
+          <span className="flex max-w-1/2 shrink-0 items-center gap-1 text-xs font-normal text-info-foreground">
+            <ClockIcon className="size-3 shrink-0" />
+            <ThreadWakeLabel snoozedUntil={sharedWake} thread={props.outline.sharedWaker!} />
           </span>
         ) : null}
         {pullRequestCount > 0 ? (

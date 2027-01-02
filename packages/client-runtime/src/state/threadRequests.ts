@@ -26,6 +26,7 @@ import type { AtomCommandResult } from "./runtime.ts";
 import type { ThreadStructure, ThreadStructureVisibleTurnItem } from "./models.ts";
 import { mSource, msg } from "gt-i18n";
 import type { M } from "gt-i18n";
+import { approvalCommandSummary } from "./approvalCommandSummary.ts";
 
 export type ApprovalResponder = (
   requestId: RuntimeRequestId,
@@ -57,12 +58,24 @@ export async function declinePendingApprovals(
   return true;
 }
 
+/**
+ * True when an approval arrived after a send was asked for, such as while dictation was being
+ * transcribed. Sending would decline a request the user never saw, so the draft stays unsent.
+ */
+export function hasNewApproval(
+  atSend: ReadonlyArray<Pick<ThreadPendingApproval, "requestId">>,
+  now: ReadonlyArray<Pick<ThreadPendingApproval, "requestId">>,
+): boolean {
+  return now.some((approval) => !atSend.some((seen) => seen.requestId === approval.requestId));
+}
+
 export interface ThreadPendingApproval {
   readonly requestId: RuntimeRequestId;
   readonly requestKind: ProviderRequestKind;
   readonly createdAt: string;
   readonly detail?: string;
   readonly reason?: string;
+  readonly commandSummary?: string;
   readonly fullAccessOverride?: ProviderApprovalFullAccessOverride;
   readonly appName?: string;
   /** Set when T3 Code itself asks to run a repository's push hooks; `detail` is the same in one sentence. */
@@ -585,6 +598,7 @@ export function derivePendingThreadRequests(
       createdAt: DateTime.formatIso(request.createdAt),
       ...(item?.type === "approval_request" && item.prompt ? { detail: item.prompt } : {}),
       ...(item?.type === "approval_request" && item.reason ? { reason: item.reason } : {}),
+      ...approvalCommandSummary(projection, request, item),
       ...(item?.type === "approval_request" && item.fullAccessOverride
         ? { fullAccessOverride: item.fullAccessOverride }
         : {}),

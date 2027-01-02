@@ -25,6 +25,7 @@ import { act, render } from "../../../test/render";
 import { DraftId, useComposerDraftStore } from "../../composerDraftStore";
 import { useDraftEnvironmentRouting } from "./useDraftEnvironmentRouting";
 import { appAtomRegistry, AppAtomRegistryProvider } from "../../rpc/atomRegistry";
+import { useSidebarProfileStore } from "../../sidebarProfile";
 import { draftFanoutSelectionsAtom } from "./chatViewSend";
 
 const resources = vi.hoisted(() => ({
@@ -272,6 +273,23 @@ it("moves an automatic draft off the preferred machine when it goes offline", as
     loadBalancedEnvironmentId: b,
   });
   expect(store.getComposerDraft(draftId)?.prompt).toBe("Keep this prompt");
+});
+
+it("keeps an automatic draft off a machine where its account is in the other profile", async () => {
+  const { a, draftId, input, store } = setup();
+  const [account] = input.providersByEnvironment.get(a)!;
+  const providersByEnvironment = new Map(input.providersByEnvironment);
+  providersByEnvironment.set(a, [{ ...account!, displayName: "Personal Codex" }]);
+  const { profile, setProfile } = useSidebarProfileStore.getState();
+  setProfile("personal");
+  try {
+    await using _screen = await render(
+      <Harness input={withOfflineMachine({ ...input, providersByEnvironment }, a)} />,
+    );
+    expect(store.getDraftSession(draftId)?.environmentId).toBe(a);
+  } finally {
+    setProfile(profile);
+  }
 });
 
 interface HarnessProps {

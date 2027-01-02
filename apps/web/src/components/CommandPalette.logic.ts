@@ -247,6 +247,8 @@ export interface CommandPaletteItem {
   readonly shortcutCommand?: KeybindingCommand;
   /** For a command bound only inside a focused panel, the context its shortcut applies in. */
   readonly shortcutContext?: Partial<ShortcutMatchContext>;
+  /** The key of an action that is not a keybinding command. */
+  readonly shortcutLabel?: string;
   readonly secondary?: boolean;
 }
 
@@ -425,6 +427,7 @@ export function buildProjectActionItems(input: {
   runProject: (project: CommandPaletteProject) => Promise<void>;
   searchTerms?: (project: CommandPaletteProject) => ReadonlyArray<string>;
   renderDescription?: (project: CommandPaletteProject) => ReactNode;
+  renderTrailingContent?: (project: CommandPaletteProject) => ReactNode;
   shortcutCommand?: KeybindingCommand;
   pin?: (project: CommandPaletteProject) => CommandPaletteItemPin | null;
 }): CommandPaletteActionItem[] {
@@ -442,6 +445,7 @@ export function buildProjectActionItems(input: {
       ],
       title: project.displayName,
       description: input.renderDescription?.(project) ?? project.workspaceRoot,
+      titleTrailingContent: input.renderTrailingContent?.(project),
       descriptionBelow: true,
       icon: input.icon(project),
       ...(input.shortcutCommand !== undefined ? { shortcutCommand: input.shortcutCommand } : {}),
@@ -619,13 +623,15 @@ export function filterCommandPaletteGroups(
     /** Submenu options join the root search, and a submenu with no match falls back to it. */
     allOptions?: {
       readonly rootGroups: ReadonlyArray<CommandPaletteGroup>;
-      readonly nestedItems: ReadonlyArray<CommandPaletteActionItem>;
+      readonly nestedItems: ReadonlyArray<CommandPaletteActionItem | CommandPaletteSubmenuItem>;
     };
     projectSearchItems: ReadonlyArray<CommandPaletteActionItem>;
     settingsSearchItems?: ReadonlyArray<CommandPaletteActionItem>;
     threadSearchItems: ReadonlyArray<CommandPaletteActionItem>;
     /** Threads whose messages match, best first; threads already listed are skipped. */
     threadMessageItems?: ReadonlyArray<CommandPaletteActionItem>;
+    /** After interaction, only phrases already shown above the other results can stay there. */
+    heldPhraseValues?: ReadonlySet<string> | undefined;
     /** The value of the message item that leads; see `leadFor`. */
     leadingMessageValue?: string | null;
     now?: number;
@@ -704,6 +710,7 @@ export function filterCommandPaletteGroups(
   const phraseItems = messageItems.filter(
     (item) =>
       item.threadContentMatch?.query === currentQuery &&
+      (input.heldPhraseValues === undefined || input.heldPhraseValues.has(item.value)) &&
       isMessagePhraseMatch(item.threadContentMatch.quality),
   );
   const phraseValues = new Set(phraseItems.map((item) => item.value));
@@ -788,7 +795,7 @@ export function filterCommandPaletteGroups(
 export function buildNestedSearchItems(
   items: ReadonlyArray<CommandPaletteActionItem | CommandPaletteSubmenuItem>,
   query: string,
-): CommandPaletteActionItem[] {
+): Array<CommandPaletteActionItem | CommandPaletteSubmenuItem> {
   const nameOf = (item: CommandPaletteItem) =>
     typeof item.title === "string" ? item.title : item.searchTitle;
   const topLevelNames = new Set(items.map(nameOf));
@@ -802,7 +809,7 @@ export function buildNestedSearchItems(
     return parent.groups.flatMap((group) =>
       group.items.flatMap((child) => {
         const name = nameOf(child);
-        if (child.kind !== "action" || name === undefined) return [];
+        if (name === undefined) return [];
         const title = `${prefix}${name}`;
         if (topLevelNames.has(title)) return [];
         const { searchTitle: _searchTitle, ...rest } = child;

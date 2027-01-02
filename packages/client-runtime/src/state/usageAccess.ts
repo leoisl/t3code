@@ -162,10 +162,9 @@ export function usageAccessAgents(
   const agents = new Map<string, UsageAccessAgent>();
   for (const prompt of prompts) {
     const { driver, environmentId, instanceId } = prompt;
-    const provider = providersByEnvironment
-      .get(environmentId)
-      ?.find((candidate) => candidate.instanceId === instanceId);
-    const name = resolveProviderInstanceDisplayName(provider ?? { driver, instanceId });
+    const providers = providersByEnvironment.get(environmentId);
+    const provider = providers?.find((candidate) => candidate.instanceId === instanceId);
+    const name = resolveProviderInstanceDisplayName(provider ?? { driver, instanceId }, providers);
     const key = `${driver}\0${name}`;
     const agent = agents.get(key);
     agents.set(key, {

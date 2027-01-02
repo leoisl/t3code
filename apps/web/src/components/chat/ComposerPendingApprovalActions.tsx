@@ -91,6 +91,7 @@ export const ComposerPendingApprovalActions = memo(function ComposerPendingAppro
         const button = (
           <Button
             key={option.decision}
+            data-decision={option.decision}
             {...buttonProps}
             size="sm-multiline"
             variant={option.decision === "accept" ? "default" : "outline"}

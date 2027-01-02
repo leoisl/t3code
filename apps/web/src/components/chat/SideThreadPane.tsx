@@ -56,6 +56,7 @@ import { Spinner } from "../ui/spinner";
 import { toastManager } from "../ui/toast";
 import { AgentElapsed } from "./AgentElapsed";
 import { BackgroundThreadContext } from "./backgroundThread";
+import { BesideThreadHeader, besideThreadPanel } from "./BesideThreadHeader";
 import { ThreadRelationshipIcon, threadRelationshipStatusLabel } from "./ThreadRelationshipIcon";
 import { closeThreadFindIn } from "./threadFindStore";
 import {
@@ -157,20 +158,6 @@ export default function SideThreadPane(props: {
   const m = useMessages();
   const threadRef = scopeThreadRef(parentRef.environmentId, threadId);
   const poppedOut = useThreadPopout(threadRef) !== undefined;
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- registers the parent panel as host in the panel store, and closes this side chat's find with its pane
-  useEffect(() => {
-    // A popped-out thread is not shown here, so its panel actions stay its own.
-    if (poppedOut) return;
-    const ref = scopeThreadRef(parentRef.environmentId, threadId);
-    const unhost = hostRightPanel(ref, parentRef);
-    return () => {
-      unhost();
-      // Crossing the sheet breakpoint remounts the pane in the same commit, which re-hosts it.
-      queueMicrotask(() => {
-        if (rightPanelHostRef(ref) === ref) closeThreadFindIn(scopedThreadKey(ref));
-      });
-    };
-  }, [parentRef, poppedOut, threadId]);
   const shell = useQuietThreadShell(threadRef);
   const bootstrapComplete = isThreadRouteSnapshotAuthoritative(
     useEnvironmentShellStatus(parentRef.environmentId),
@@ -204,13 +191,28 @@ export default function SideThreadPane(props: {
       ? scopeThreadRef(parentRef.environmentId, ownerParentId)
       : parentRef;
   const ownerParentProjection = useQuietThreadProjection(ownerParentRef)?.projection;
-  // A tab opens for side chats and subagents only, so an unloaded one is still one of them.
-  const liveKind = sideThreadKindOf(threadMeta);
+  const liveKind = threadMeta === null ? null : (sideThreadKindOf(threadMeta) ?? "thread");
   // A deleted thread takes its data with it, so the tab remembers what it showed.
-  const [shownKind, setShownKind] = useState(liveKind);
+  const [shownKind, setShownKind] = useState<typeof liveKind>(liveKind);
   if (liveKind !== null && liveKind !== shownKind) setShownKind(liveKind);
   const kind = liveKind ?? shownKind ?? "subagent";
   const isSideChat = kind === "side-chat";
+  const isOrdinary = kind === "thread";
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- registers the parent panel as host in the panel store, and closes this side chat's find with its pane
+  useEffect(() => {
+    // A popped-out thread is not shown here, so its panel actions stay its own. An ordinary
+    // thread has its own checkout, so it never uses this panel either.
+    if (poppedOut || isOrdinary) return;
+    const ref = scopeThreadRef(parentRef.environmentId, threadId);
+    const unhost = hostRightPanel(ref, parentRef);
+    return () => {
+      unhost();
+      // Crossing the sheet breakpoint remounts the pane in the same commit, which re-hosts it.
+      queueMicrotask(() => {
+        if (rightPanelHostRef(ref) === ref) closeThreadFindIn(scopedThreadKey(ref));
+      });
+    };
+  }, [isOrdinary, parentRef, poppedOut, threadId]);
   // A focused pane stays focusable when its chat comes back, or focus would drop to the page then.
   const [paneFocused, setPaneFocused] = useState(false);
   const canOperate = useEnvironmentScope(parentRef.environmentId, AuthOrchestrationOperateScope);
@@ -353,8 +355,10 @@ export default function SideThreadPane(props: {
     thread === null
       ? isSideChat
         ? gt`Side chat`
-        : gt`Subagent`
-      : isSideChat
+        : isOrdinary
+          ? gt`Thread`
+          : gt`Subagent`
+      : isSideChat || isOrdinary
         ? thread.title
         : formatSubagentDisplayTitle(thread.title);
 
@@ -362,7 +366,9 @@ export default function SideThreadPane(props: {
     <div
       data-side-chat-pane={threadId}
       data-testid="side-thread-pane"
-      tabIndex={paneFocused || thread === null || renderState === "missing" ? -1 : undefined}
+      tabIndex={
+        isOrdinary || paneFocused || thread === null || renderState === "missing" ? -1 : undefined
+      }
       onFocus={(event) => {
         if (event.target === event.currentTarget) setPaneFocused(true);
       }}
@@ -373,7 +379,17 @@ export default function SideThreadPane(props: {
       }}
       className="flex h-full min-h-0 flex-col outline-none"
     >
-      {isSideChat ? (
+      {isOrdinary && thread !== null ? (
+        <BesideThreadHeader
+          threadRef={threadRef}
+          title={thread.title}
+          shell={shell}
+          projectId={thread.projectId}
+          poppedOut={poppedOut}
+          onOpenInMainView={renderState === "missing" ? undefined : props.onOpenInMainView}
+          onClose={props.onClose}
+        />
+      ) : isSideChat ? (
         <div className="flex h-9 shrink-0 items-center gap-1 border-b border-border pr-1 pl-3">
           <h2 className="min-w-0 flex-1 truncate text-xs font-medium" dir={textDirection(title)}>
             {title}
@@ -512,7 +528,7 @@ export default function SideThreadPane(props: {
                 environmentId={parentRef.environmentId}
                 threadId={threadId}
                 routeKind="server"
-                embedded={props.parentPanel}
+                embedded={isOrdinary ? besideThreadPanel(threadRef) : props.parentPanel}
               />
             </div>
           </ComposerHandleContext>

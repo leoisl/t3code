@@ -85,6 +85,12 @@ import {
   threadEnvironment,
 } from "./state/threads";
 import { resolveActiveThreadRouteRef, resolveThreadRouteTarget } from "./threadRoutes";
+import { startAwayTime } from "./state/awayTime";
+import { startPlainQuestions } from "./state/plainQuestions";
+import { startThreadAutomations } from "./state/threadAutomations";
+import { startThreadTreeService } from "./state/threadTreeService";
+import { startThreadWaits } from "./state/threadWaits";
+import { startWakingOnWork } from "./state/wakeOnWork";
 
 /** Writes appearance settings onto the document, touching only the groups that changed. */
 function startClientAppearance(): void {
@@ -386,6 +392,12 @@ export function startAppServices(): AppRouter {
   startMainAppLocationTracking(router);
   startWorkspaceFocus(router);
   startThreadVisitedMigration(appAtomRegistry);
+  startThreadWaits(appAtomRegistry, environmentShell.stateValueAtom, threadEnvironment);
+  startWakingOnWork();
+  startThreadAutomations();
+  startThreadTreeService();
+  startPlainQuestions();
+  startAwayTime();
   startSshPasswordPromptQueue();
 
   return router;

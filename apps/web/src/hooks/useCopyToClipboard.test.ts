@@ -6,6 +6,7 @@ import { COMPOSER_CONTEXT_CLIPBOARD_MIME } from "@t3tools/shared/composerContext
 
 import { toastManager } from "../components/ui/toast";
 import { copyActiveReference, resolveActiveReferenceCopyTarget } from "../lib/copyThreadReference";
+import * as entities from "../state/entities";
 import { writePngToClipboard, writeTextToClipboard } from "./useCopyToClipboard";
 
 describe("writeTextToClipboard", () => {
@@ -306,6 +307,21 @@ describe("resolveActiveReferenceCopyTarget", () => {
       description: "Remote thread",
       successTitle: "Thread copied",
     });
+  });
+
+  it("leaves an ordinary thread in the right panel to that thread's own shortcut", () => {
+    using _shell = vi
+      .spyOn(entities, "readThreadShell")
+      .mockReturnValue({ source: { lineage: { relationshipToParent: null } } } as never);
+
+    expect(
+      resolveActiveReferenceCopyTarget({
+        activeSurface: { id: "thread:beside", kind: "thread", threadId: ThreadId.make("beside") },
+        panelEnvironmentId: envId,
+        sideThreadTitle: "Beside",
+        thread,
+      }),
+    ).toMatchObject({ value: "https://app.t3.codes/threads/env-1/thread-1" });
   });
 
   it("preserves thread and linked PR fallback when the right panel is closed", () => {

@@ -37,6 +37,7 @@ import {
   isDefaultCopiedFile,
 } from "../lib/addProjectToMachine";
 import { formatBytes } from "../lib/formatBytes";
+import { readDraftProfile } from "../lib/newThreadProfile";
 import { seedDraftModelSelection } from "../lib/seedDraftModelSelection";
 import { newProjectId } from "../lib/utils";
 import { readProject, subscribeProject, useProject } from "../state/entities";
@@ -223,12 +224,13 @@ function AddProjectToMachineDialog({ request }: { request: AddProjectToMachineRe
       draft.projectId === request.projectRef.projectId &&
       pastedSecretReferenceFiles(drafts.getComposerDraft(draftId)?.prompt ?? "").length === 0
     ) {
+      const profile = readDraftProfile(draftId);
       drafts.setDraftThreadContext(draftId, {
         projectRef: targetRef,
         environmentSelection: "manual",
         loadBalancedEnvironmentId: null,
       });
-      seedDraftModelSelection(draftId, targetRef);
+      seedDraftModelSelection(draftId, targetRef, profile);
       return;
     }
     void handleNewThread(targetRef);

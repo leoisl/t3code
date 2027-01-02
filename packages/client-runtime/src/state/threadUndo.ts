@@ -42,6 +42,10 @@ export function begin(kind: string, threadKey: string) {
   };
 }
 
+/** Whether an action on the thread can still be undone in this window. */
+export const isUndoable = (kind: string, threadKey: string) =>
+  currentActions.has(JSON.stringify([kind, threadKey]));
+
 export function invalidate(kind: string, threadKey: string) {
   currentActions.delete(JSON.stringify([kind, threadKey]));
   notify();

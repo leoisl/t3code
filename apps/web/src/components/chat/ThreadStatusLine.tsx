@@ -6,6 +6,7 @@ import type { ReactNode } from "react";
 import { useNowMinute } from "../../hooks/useNowMinute";
 import { formatRelativeTimeLabel } from "@t3tools/client-runtime/relative-time";
 import { InlineButton } from "../ui/button";
+import { useChildrenSnoozeLabel } from "./useChildrenSnoozeLabel";
 
 export function ThreadStatusLine(props: {
   readonly icon: ReactNode;
@@ -32,6 +33,7 @@ export function ThreadStatusLine(props: {
 }
 
 export function SnoozedThreadStatusLine(props: {
+  readonly threadKey: string | null;
   readonly snoozedUntil: string | null;
   readonly isUnsnoozing: boolean;
   readonly actionDisabled: boolean;
@@ -40,6 +42,7 @@ export function SnoozedThreadStatusLine(props: {
   const gt = useGT();
   const messages = useMessages();
   const nowMinute = useNowMinute();
+  const childrenLabel = useChildrenSnoozeLabel(props.threadKey, props.snoozedUntil);
   // Same rounding as the sidebar's snoozed shelf, so both read the same hour.
   const label =
     snoozeRemainingLabel(props.snoozedUntil, { now: `${nowMinute}:00.000Z` }, messages) ??
@@ -52,6 +55,7 @@ export function SnoozedThreadStatusLine(props: {
       actionLabel={props.isUnsnoozing ? gt`Waking...` : gt`Wake now`}
       actionDisabled={props.actionDisabled}
       onAction={props.onAction}
+      {...(childrenLabel && { label: childrenLabel })}
     />
   );
 }

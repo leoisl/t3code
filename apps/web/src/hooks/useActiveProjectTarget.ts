@@ -5,6 +5,7 @@ import type { ScopedThreadRef } from "@t3tools/contracts/environment";
 import { useProjects } from "~/state/entities";
 
 import { useHandleNewThread } from "./useHandleNewThread";
+import { useFocusedThread } from "./useFocusedThread";
 
 export interface ActiveProjectTarget {
   readonly environmentId: EnvironmentId;
@@ -14,7 +15,7 @@ export interface ActiveProjectTarget {
 }
 
 export function useActiveProjectTarget(): ActiveProjectTarget | null {
-  const { activeDraftThread, activeThread } = useHandleNewThread();
+  const { activeDraftThread, activeThread } = useFocusedThread(useHandleNewThread());
   const projects = useProjects();
   const thread = activeThread ?? activeDraftThread;
   const threadId = activeThread?.id ?? activeDraftThread?.threadId;
